@@ -364,7 +364,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val count = quickLaunchApps.size.coerceAtLeast(1)
         val slotWidth = availableWidth.toFloat() / count
         val iconSize = (slotWidth * 0.58f)
-            .coerceIn(DisplayUtils.dip2px(30f).toFloat(), DisplayUtils.dip2px(76f).toFloat())
+            .coerceIn(DisplayUtils.dip2px(30f).toFloat(), DisplayUtils.dip2px(56f).toFloat())
             .toInt()
 
         quickLaunchApps.forEach { app ->
