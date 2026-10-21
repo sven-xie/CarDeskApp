@@ -590,7 +590,8 @@ class MainActivity : AppCompatActivity() {
         dockAnimator?.cancel()
         val root = binding.dock.root
         val targetHeight = dp(preferences.bottomBarHeightDp)
-        val collapsedHeightDp = min(76, preferences.bottomBarHeightDp)
+        val collapsedHeightDp =
+            min(dp(18), preferences.bottomBarHeightDp)
         val collapsedHeight = dp(collapsedHeightDp)
         val fromVisible = isDockVisible
         val startHeight = if (fromVisible) {
@@ -745,6 +746,16 @@ class MainActivity : AppCompatActivity() {
         params.height = dp(heightDp * scale)
         view.layoutParams = params
         if (view is ImageView) {
+            if (view == dockBindings.actions.dockLogo) {
+                val context = view.context
+                val drawable = IconUtils.rounded(
+                    context,
+                    ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!,
+                    0.5F
+                )
+                view.setImageDrawable(drawable)
+                return
+            }
             val iconSize = min(params.width, params.height) / 2
             val paddingX = (params.width - iconSize) / 2
             val paddingY = (params.height - iconSize) / 2
@@ -971,14 +982,7 @@ class MainActivity : AppCompatActivity() {
         val emptyWindow = (0..2).firstOrNull {
             preferences.windowPackage(it).isNullOrBlank()
         }
-        openAppDrawerForWindow(emptyWindow ?: targetWindowIndex)
-    }
-
-    private fun openAppDrawerForWindow(index: Int) {
-        targetWindowIndex = index.coerceIn(0, 2)
-        binding.appDrawerTitle.text =
-            getString(R.string.apps_title_window, targetWindowIndex + 1)
-        openAppDrawer()
+        showAllAppsPicker(emptyWindow ?: targetWindowIndex)
     }
 
     private fun openAppDrawer() {

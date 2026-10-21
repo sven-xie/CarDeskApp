@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -19,7 +20,7 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.DialogAppPickerBinding
 
 /**
- * Searchable, alphabetically sorted app picker used by the shortcut-app settings.
+ * Searchable, alphabetically sorted app picker shared by the window and dock entries.
  * It reuses the same AppAdapter / item layout as the full app drawer.
  */
 class AppPickerDialog(
@@ -43,7 +44,7 @@ class AppPickerDialog(
             setDimAmount(0.45f)
             setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             )
             val metrics = context.resources.displayMetrics
             setLayout(
@@ -52,8 +53,9 @@ class AppPickerDialog(
             )
         }
         setCanceledOnTouchOutside(true)
+        binding.root.setOnClickListener { }
 
-        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 110f)
+        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 100f)
             .toInt()
             .coerceIn(4, 8)
         binding.appPickerGrid.layoutManager = GridLayoutManager(context, columns)
@@ -67,6 +69,7 @@ class AppPickerDialog(
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     binding.appPickerSearch.clearFocus()
                     hideKeyboard()
+                    collapseSearchIfEmpty()
                 }
             }
         })
@@ -80,7 +83,47 @@ class AppPickerDialog(
             binding.appPickerEmpty.visibility =
                 if (filtered.isEmpty()) View.VISIBLE else View.GONE
         }
+        binding.appPickerSearch.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                hideKeyboard()
+                collapseSearchIfEmpty()
+            }
+        }
         setOnDismissListener { hideKeyboard() }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            binding.appPickerSearch.visibility == View.VISIBLE &&
+            !isTouchInsideSearch(event)
+        ) {
+            binding.appPickerSearch.clearFocus()
+            hideKeyboard()
+            collapseSearchIfEmpty()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun isTouchInsideSearch(event: MotionEvent): Boolean {
+        val location = IntArray(2)
+        binding.appPickerSearch.getLocationOnScreen(location)
+        val left = location[0]
+        val top = location[1]
+        return event.rawX >= left &&
+                event.rawX <= left + binding.appPickerSearch.width &&
+                event.rawY >= top &&
+                event.rawY <= top + binding.appPickerSearch.height
+    }
+
+    private fun collapseSearchIfEmpty() {
+        if (!binding.appPickerSearch.text.isNullOrBlank()) return
+        binding.appPickerSearch.setText("")
+        binding.appPickerSearch.visibility = View.GONE
+        binding.appPickerSearchToggle.visibility = View.VISIBLE
+        val titleParams = binding.appPickerTitle.layoutParams as LinearLayout.LayoutParams
+        titleParams.width = 0
+        titleParams.weight = 1f
+        binding.appPickerTitle.layoutParams = titleParams
     }
 
     private fun showSearch() {

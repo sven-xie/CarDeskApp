@@ -18,4 +18,15 @@ object IconUtils {
             cornerRadius = ICON_SIZE * 0.22f
         }
     }
+
+    fun rounded(
+        context: Context,
+        drawable: Drawable,
+        cornerRadius: Float = ICON_SIZE * 0.22f
+    ): Drawable {
+        val bitmap = drawable.toBitmap(ICON_SIZE, ICON_SIZE)
+        return RoundedBitmapDrawableFactory.create(context.resources, bitmap).apply {
+            this.cornerRadius = cornerRadius
+        }
+    }
 }
