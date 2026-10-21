@@ -362,21 +362,24 @@ class AppWindowHostView @JvmOverloads constructor(
         val availableWidth = (width - DisplayUtils.dip2px(48f))
             .coerceAtLeast(DisplayUtils.dip2px(60f))
         val count = quickLaunchApps.size.coerceAtLeast(1)
-        val slotWidth = availableWidth.toFloat() / count
-        val iconSize = (slotWidth * 0.58f)
-            .coerceIn(DisplayUtils.dip2px(30f).toFloat(), DisplayUtils.dip2px(56f).toFloat())
-            .toInt()
+        val gap = DisplayUtils.dip2px(10f)
+        val itemPadding = DisplayUtils.dip2px(6f)
+        val maxItemWidth = ((availableWidth - gap * (count - 1)) / count)
+            .coerceAtLeast(DisplayUtils.dip2px(40f))
+        val iconSize = (maxItemWidth - itemPadding * 2)
+            .coerceIn(DisplayUtils.dip2px(26f), DisplayUtils.dip2px(50f))
+        val itemWidth = iconSize + itemPadding * 2
 
-        quickLaunchApps.forEach { app ->
+        quickLaunchApps.forEachIndexed { index, app ->
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
                 setPadding(
-                    DisplayUtils.dip2px(4f),
+                    itemPadding,
                     DisplayUtils.dip2px(2f),
-                    DisplayUtils.dip2px(4f),
+                    itemPadding,
                     DisplayUtils.dip2px(2f)
                 )
             }
@@ -399,13 +402,11 @@ class AppWindowHostView @JvmOverloads constructor(
             item.addView(icon)
             item.addView(label)
             item.setOnClickListener { onQuickLaunchApp?.invoke(app) }
-            content.quickLaunchContainer.addView(
-                item,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = DisplayUtils.dip2px(3f)
-                    marginEnd = DisplayUtils.dip2px(3f)
-                }
-            )
+            val params = LinearLayout.LayoutParams(itemWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (index > 0) {
+                params.marginStart = gap
+            }
+            content.quickLaunchContainer.addView(item, params)
         }
     }
 

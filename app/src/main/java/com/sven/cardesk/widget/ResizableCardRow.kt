@@ -1,7 +1,9 @@
 package com.sven.cardesk.widget
 
 import android.content.Context
+import android.graphics.Rect
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import com.sven.cardesk.R
@@ -24,6 +26,7 @@ class ResizableCardRow @JvmOverloads constructor(
     private var dragStartWidths = FloatArray(3)
     private var dragDelta = 0f
     private var draggingLeft = false
+    private var activeHandle: ResizeHandle? = null
 
     init {
         orientation = HORIZONTAL
@@ -55,6 +58,34 @@ class ResizableCardRow @JvmOverloads constructor(
 
     val secondaryRatio: Float
         get() = currentRatios[2]
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val extra = dp(8f).toInt()
+            val hitHandle = listOfNotNull(leftHandle, rightHandle).firstOrNull { handle ->
+                if (handle.visibility != View.VISIBLE) return@firstOrNull false
+                val hit = Rect()
+                handle.dragHitRect(hit, extra)
+                hit.contains(ev.x.toInt(), ev.y.toInt())
+            }
+            if (hitHandle != null) {
+                activeHandle = hitHandle
+                hitHandle.dispatchTouchEvent(ev)
+                return true
+            }
+        }
+
+        activeHandle?.let { handle ->
+            val handled = handle.dispatchTouchEvent(ev)
+            if (ev.actionMasked == MotionEvent.ACTION_UP ||
+                ev.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                activeHandle = null
+            }
+            return handled || true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     fun setRatios(newRatios: FloatArray, notify: Boolean = false) {
         val normalized = normalize(newRatios)

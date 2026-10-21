@@ -369,6 +369,10 @@ class MainActivity : AppCompatActivity() {
                         if (moved && abs(delta) > dpFloat(10f)) {
                             trySwapWindow(index, delta)
                         }
+                        window.root.postDelayed(
+                            { updateQuickLaunchForEmptyWindows() },
+                            180L
+                        )
                         if (!moved) {
                             view.performClick()
                         }
@@ -413,6 +417,11 @@ class MainActivity : AppCompatActivity() {
 
         val threshold = min(card.width, windowBindings[bestIndex].root.width) / 2f
         if (bestOverlap >= threshold) {
+            if (preferences.windowPackage(index).isNullOrBlank() &&
+                preferences.windowPackage(bestIndex).isNullOrBlank()
+            ) {
+                return
+            }
             swapWindowContents(index, bestIndex)
         }
     }
@@ -528,6 +537,7 @@ class MainActivity : AppCompatActivity() {
             if (isFinal) {
                 preferences.cardRatios = ratios
                 preferences.secondaryWidthRatio = ratios[2]
+                updateQuickLaunchForEmptyWindows()
             }
         }
     }

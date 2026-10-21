@@ -3,6 +3,7 @@ package com.sven.cardesk.widget
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -41,7 +42,7 @@ class ResizeHandle @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val widthPx = DisplayUtils.dip2pxF(4f)
-        val heightPx = min(height * 0.32f, DisplayUtils.dip2pxF(52f))
+        val heightPx = indicatorHeightPx()
         val left = (width - widthPx) / 2f
         val top = (height - heightPx) / 2f
         rect.set(left, top, left + widthPx, top + heightPx)
@@ -54,9 +55,32 @@ class ResizeHandle @JvmOverloads constructor(
         canvas.drawRoundRect(rect, widthPx / 2f, widthPx / 2f, paint)
     }
 
+    fun dragHitRect(out: Rect, horizontalExtraPx: Int) {
+        getHitRect(out)
+        val indicatorHeight = indicatorHeightPx()
+        val top = out.top + (out.height() - indicatorHeight) / 2f
+        out.set(
+            (out.left - horizontalExtraPx),
+            top.toInt(),
+            (out.right + horizontalExtraPx),
+            (top + indicatorHeight).toInt()
+        )
+    }
+
+    fun isInIndicatorBand(y: Float): Boolean {
+        if (height <= 0) return false
+        val indicatorHeight = indicatorHeightPx()
+        val top = (height - indicatorHeight) / 2f
+        return y >= top && y <= top + indicatorHeight
+    }
+
+    private fun indicatorHeightPx(): Float =
+        min(height * 0.32f, DisplayUtils.dip2pxF(52f))
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (!isInIndicatorBand(event.y)) return false
                 isDragging = true
                 lastRawX = event.rawX
                 parent?.requestDisallowInterceptTouchEvent(true)
