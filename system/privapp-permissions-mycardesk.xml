@@ -19,5 +19,7 @@
         <permission name="android.permission.DEVICE_POWER" />
         <!-- Closing a CarDesk window stops the app before releasing its display. -->
         <permission name="android.permission.FORCE_STOP_PACKAGES" />
+        <!-- Silent self-update through PackageInstaller. -->
+        <permission name="android.permission.INSTALL_PACKAGES" />
     </privapp-permissions>
 </permissions>
