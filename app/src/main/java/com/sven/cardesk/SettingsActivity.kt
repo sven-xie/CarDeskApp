@@ -383,7 +383,7 @@ class SettingsActivity : AppCompatActivity() {
             val pending = pendingNavIndex
             if (pending != null) {
                 val reached = kotlin.math.abs(scrollY - pendingScrollY) <= dp(2) ||
-                    (pendingScrollY >= maxScroll - dp(2) && scrollY >= maxScroll - dp(2))
+                        (pendingScrollY >= maxScroll - dp(2) && scrollY >= maxScroll - dp(2))
                 if (reached) {
                     pendingNavIndex = null
                     selectNavigation(navs, pending)

@@ -11,6 +11,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.ActivityLoginQrBinding
+import com.sven.cardesk.utils.DisplayUtils
 import com.tencent.mm.opensdk.diffdev.DiffDevOAuthFactory
 import com.tencent.mm.opensdk.diffdev.IDiffDevOAuth
 import com.tencent.mm.opensdk.diffdev.OAuthErrCode
@@ -30,6 +31,7 @@ class LoginQrActivity : AppCompatActivity() {
         )
         binding = ActivityLoginQrBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyResponsiveLayout()
         binding.qrToolbar.setNavigationOnClickListener { finish() }
         binding.qrRetry.setOnClickListener { loadTicket() }
         loadTicket()
@@ -42,6 +44,21 @@ class LoginQrActivity : AppCompatActivity() {
         auth?.detach()
         auth = null
     }
+
+    private fun applyResponsiveLayout() {
+        val metrics = resources.displayMetrics
+        val maxSize = minOf(
+            dp(320),
+            metrics.widthPixels - dp(48),
+            metrics.heightPixels - dp(164)
+        ).coerceAtLeast(dp(140))
+        binding.qrCard.layoutParams = binding.qrCard.layoutParams.apply {
+            width = maxSize
+            height = maxSize
+        }
+    }
+
+    private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
 
     private fun loadTicket() {
         showLoading()

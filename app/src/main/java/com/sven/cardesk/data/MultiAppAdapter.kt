@@ -60,7 +60,8 @@ class MultiAppAdapter(
         fun bind(app: AppInfo) {
             binding.multiAppIcon.setImageDrawable(app.icon)
             binding.multiAppName.text = app.label
-            binding.multiAppCheck.isChecked = app.packageName in selectedPackages
+            val selected = app.packageName in selectedPackages
+            binding.root.isSelected = selected
             binding.root.contentDescription = app.label
             binding.root.setOnClickListener {
                 val position = bindingAdapterPosition

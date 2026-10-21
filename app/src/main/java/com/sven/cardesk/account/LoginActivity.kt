@@ -2,7 +2,9 @@ package com.sven.cardesk.account
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -13,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.ActivityLoginBinding
+import com.sven.cardesk.utils.DisplayUtils
 import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
@@ -35,6 +38,7 @@ class LoginActivity : AppCompatActivity() {
         )
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyResponsiveLayout()
 
         binding.loginBack.setOnClickListener { finish() }
         binding.loginWechatButton.setOnClickListener {
@@ -61,6 +65,87 @@ class LoginActivity : AppCompatActivity() {
         super.onDestroy()
         WeChatAuthManager.clearListener()
     }
+
+    private fun applyResponsiveLayout() {
+        val metrics = resources.displayMetrics
+        val compact = metrics.heightPixels < dp(450)
+        val horizontalPadding = if (compact) dp(16) else dp(24)
+        val verticalPadding = if (compact) dp(12) else dp(24)
+        binding.loginContainer.setPadding(
+            horizontalPadding,
+            verticalPadding,
+            horizontalPadding,
+            verticalPadding
+        )
+        val cardWidth = minOf(
+            dp(520),
+            metrics.widthPixels - horizontalPadding * 2 - dp(8)
+        ).coerceAtLeast(dp(280))
+        binding.loginCard.layoutParams = binding.loginCard.layoutParams.apply {
+            width = cardWidth
+        }
+        val contentPadding = if (compact) dp(20) else dp(32)
+        binding.loginContent.setPadding(
+            contentPadding,
+            contentPadding,
+            contentPadding,
+            contentPadding
+        )
+        setSize(
+            binding.loginIconBox,
+            if (compact) dp(52) else dp(72),
+            if (compact) dp(52) else dp(72)
+        )
+        binding.loginTitle.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 24f else 30f
+        )
+        binding.loginSubtitle.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 13f else 14f
+        )
+        binding.loginWechatButton.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 14f else 15f
+        )
+        binding.loginQrButton.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 14f else 15f
+        )
+        binding.agreementCheck.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 11f else 12f
+        )
+        setHeight(binding.loginWechatButton, if (compact) dp(48) else dp(54))
+        setHeight(binding.loginQrButton, if (compact) dp(48) else dp(54))
+        setTopMargin(binding.loginTitle, if (compact) dp(10) else dp(16))
+        setTopMargin(binding.loginSubtitle, if (compact) dp(4) else dp(6))
+        setTopMargin(binding.loginWechatButton, if (compact) dp(16) else dp(26))
+        setTopMargin(binding.loginQrButton, if (compact) dp(8) else dp(12))
+        setTopMargin(binding.agreementCheck, if (compact) dp(10) else dp(14))
+        setTopMargin(binding.loginLoading, if (compact) dp(6) else dp(8))
+    }
+
+    private fun setSize(view: View, width: Int, height: Int) {
+        view.layoutParams = view.layoutParams.apply {
+            this.width = width
+            this.height = height
+        }
+    }
+
+    private fun setHeight(view: View, height: Int) {
+        view.layoutParams = view.layoutParams.apply {
+            this.height = height
+        }
+    }
+
+    private fun setTopMargin(view: View, margin: Int) {
+        val params = view.layoutParams as ViewGroup.MarginLayoutParams
+        params.topMargin = margin
+        view.layoutParams = params
+    }
+
+    private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
 
     private fun performWechatLogin() {
         if (!WeChatAuthManager.sendAuth()) {

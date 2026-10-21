@@ -56,7 +56,7 @@ class MultiAppPickerDialog(
             },
             onSelectionChanged = { updateSummary(it) }
         )
-        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 110f)
+        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 100f)
             .toInt()
             .coerceIn(4, 8)
         binding.multiPickerGrid.layoutManager = GridLayoutManager(context, columns)

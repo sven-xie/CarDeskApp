@@ -30,6 +30,7 @@
     <color name="accent_blue">#3D9BFF</color>
     <color name="accent_black">#2C2C30</color>
     <color name="progress_track">#5525D8C8</color>
+    <color name="selection_bg">#3325D8C8</color>
 
     <color name="map_bg">#14171A</color>
     <color name="map_water">#1F3A4A</color>
