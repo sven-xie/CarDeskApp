@@ -42,13 +42,15 @@ class SettingsActivity : AppCompatActivity() {
     private val appRepository by lazy { AppRepository(this) }
     private var allApps: List<AppInfo> = emptyList()
 
-    private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { applyBackground(it) }
-    }
+    private val pickImage =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { applyBackground(it) }
+        }
 
-    private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { applyBackground(it) }
-    }
+    private val pickVideo =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { applyBackground(it) }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +63,7 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(binding.root)
         preferences = DesktopPreferences(this)
 
-        binding.settingsToolbar.setNavigationOnClickListener {
+        binding.settingsToolbar.setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
 
@@ -125,14 +127,16 @@ class SettingsActivity : AppCompatActivity() {
             mimeType.startsWith("image/") -> DesktopPreferences.BackgroundType.IMAGE
             mimeType.startsWith("video/") -> DesktopPreferences.BackgroundType.VIDEO
             fileName.endsWith(".gif") ||
-                fileName.endsWith(".webp") ||
-                fileName.endsWith(".png") ||
-                fileName.endsWith(".jpg") ||
-                fileName.endsWith(".jpeg") -> DesktopPreferences.BackgroundType.IMAGE
+                    fileName.endsWith(".webp") ||
+                    fileName.endsWith(".png") ||
+                    fileName.endsWith(".jpg") ||
+                    fileName.endsWith(".jpeg") -> DesktopPreferences.BackgroundType.IMAGE
+
             fileName.endsWith(".mp4") ||
-                fileName.endsWith(".webm") ||
-                fileName.endsWith(".mkv") ||
-                fileName.endsWith(".mov") -> DesktopPreferences.BackgroundType.VIDEO
+                    fileName.endsWith(".webm") ||
+                    fileName.endsWith(".mkv") ||
+                    fileName.endsWith(".mov") -> DesktopPreferences.BackgroundType.VIDEO
+
             else -> {
                 toast(getString(R.string.settings_background_unavailable))
                 return
@@ -166,7 +170,8 @@ class SettingsActivity : AppCompatActivity() {
                 binding.backgroundPreviewImage.setImageDrawable(null)
                 binding.backgroundPreviewImage.visibility = View.GONE
                 binding.backgroundPreviewLabel.visibility = View.VISIBLE
-                binding.backgroundPreviewLabel.text = getString(R.string.settings_background_default)
+                binding.backgroundPreviewLabel.text =
+                    getString(R.string.settings_background_default)
             }
 
             type == DesktopPreferences.BackgroundType.VIDEO -> {
