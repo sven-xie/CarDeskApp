@@ -19,6 +19,7 @@
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
 
+    <color name="wechat_green">#07C160</color>
     <color name="accent_red">#FF3B1F</color>
     <color name="accent_orange">#FF6A00</color>
     <color name="accent_yellow">#FFD54A</color>

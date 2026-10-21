@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +21,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.sven.cardesk.account.LoginActivity
+import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.data.AppInfo
@@ -63,6 +67,8 @@ class SettingsActivity : AppCompatActivity() {
 
         setupTheme()
         setupBackground()
+        setupAccount()
+        setupNavigation()
         setupSecondary()
         setupBottomBar()
         setupCommonApps()
@@ -73,6 +79,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         setupThemeSelection()
+        updateAccount()
         updateSecondaryStatus()
         updateBackgroundUi()
     }
@@ -237,6 +244,94 @@ class SettingsActivity : AppCompatActivity() {
         binding.secondaryWidthValue.text =
             getString(R.string.settings_secondary_width_value, progress)
     }
+
+    private fun setupAccount() {
+        updateAccount()
+        binding.accountAction.setOnClickListener {
+            if (LoginStore.isLoggedIn(this)) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.settings_logout)
+                    .setMessage(R.string.settings_account_hint)
+                    .setPositiveButton(R.string.settings_logout) { _, _ ->
+                        LoginStore.clear(this)
+                        updateAccount()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            } else {
+                startActivity(Intent(this, LoginActivity::class.java))
+            }
+        }
+    }
+
+    private fun updateAccount() {
+        val loggedIn = LoginStore.isLoggedIn(this)
+        val nickname = LoginStore.nickname(this)
+        if (loggedIn) {
+            binding.accountName.text = nickname ?: getString(R.string.settings_logged_in_as, "")
+            binding.accountSubtitle.text = getString(R.string.settings_account_hint)
+            binding.accountAction.text = getString(R.string.settings_logout)
+            binding.accountAction.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.accent_gray)
+            )
+            binding.accountAction.setIconResource(R.drawable.ic_settings)
+        } else {
+            binding.accountName.text = getString(R.string.settings_account_unlogged)
+            binding.accountSubtitle.text = getString(R.string.settings_account_hint)
+            binding.accountAction.text = getString(R.string.settings_login_wechat)
+            binding.accountAction.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.wechat_green)
+            )
+            binding.accountAction.setIconResource(R.drawable.ic_wechat)
+        }
+    }
+
+    private fun setupNavigation() {
+        val navs = listOf(
+            binding.navAccount,
+            binding.navAppearance,
+            binding.navShortcut,
+            binding.navDesktop,
+            binding.navDock,
+            binding.navAbout
+        )
+        val sections = listOf(
+            binding.sectionAccount,
+            binding.sectionAppearance,
+            binding.sectionShortcut,
+            binding.sectionDesktop,
+            binding.sectionDock,
+            binding.sectionAbout
+        )
+        navs.forEachIndexed { index, nav ->
+            nav.setOnClickListener {
+                selectNavigation(navs, index)
+                binding.settingsScroll.smoothScrollTo(0, sections[index].top)
+            }
+        }
+        selectNavigation(navs, 0)
+        binding.settingsScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            var selected = 0
+            sections.forEachIndexed { index, section ->
+                if (scrollY + dp(90) >= section.top) selected = index
+            }
+            selectNavigation(navs, selected)
+        }
+    }
+
+    private fun selectNavigation(navs: List<TextView>, selected: Int) {
+        navs.forEachIndexed { index, nav ->
+            if (index == selected) {
+                nav.setBackgroundResource(R.drawable.bg_settings_nav_selected)
+                nav.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
+            } else {
+                nav.setBackgroundResource(R.drawable.bg_settings_nav)
+                nav.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            }
+        }
+    }
+
+    private fun dp(value: Int): Int = com.sven.cardesk.utils.DisplayUtils.dip2px(value.toFloat())
 
     private fun setupCommonApps() {
         listOf(

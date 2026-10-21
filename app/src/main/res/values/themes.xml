@@ -23,6 +23,13 @@
 
     <style name="Theme.MyCarDesk" parent="Theme.MyCarDesk.Base" />
 
+    <style name="Theme.MyCarDesk.Translucent" parent="Theme.MyCarDesk">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="TextAppearance.MyCarDesk.Speed" parent="TextAppearance.AppCompat.Headline">
         <item name="android:textSize">88sp</item>
         <item name="android:textColor">@color/text_primary</item>
