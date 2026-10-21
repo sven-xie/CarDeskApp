@@ -44,7 +44,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var preferences: DesktopPreferences
     private val appRepository by lazy { AppRepository(this) }
     private var allApps: List<AppInfo> = emptyList()
-    private var isProgrammaticScroll = false
+    private var pendingNavIndex: Int? = null
+    private var pendingScrollY = -1
     private lateinit var shortcutAdapter: ShortcutAppsAdapter
 
     private val pickImage =
@@ -355,7 +356,7 @@ class SettingsActivity : AppCompatActivity() {
         navs.forEachIndexed { index, nav ->
             nav.setOnClickListener {
                 selectNavigation(navs, index)
-                isProgrammaticScroll = true
+                ensureNavVisible(nav)
                 val maxScroll = (binding.settingsContent.height - binding.settingsScroll.height)
                     .coerceAtLeast(0)
                 val target = if (index == sections.lastIndex) {
@@ -363,18 +364,33 @@ class SettingsActivity : AppCompatActivity() {
                 } else {
                     sections[index].top.coerceAtMost(maxScroll)
                 }
+                pendingNavIndex = index
+                pendingScrollY = target
                 binding.settingsScroll.smoothScrollTo(0, target)
-                binding.settingsScroll.postDelayed(
-                    { isProgrammaticScroll = false },
-                    450L
-                )
+                binding.settingsScroll.postDelayed({
+                    if (pendingNavIndex == index) {
+                        pendingNavIndex = null
+                        selectNavigation(navs, index)
+                        ensureNavVisible(navs[index])
+                    }
+                }, 1800L)
             }
         }
         selectNavigation(navs, 0)
         binding.settingsScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (isProgrammaticScroll) return@setOnScrollChangeListener
             val maxScroll = (binding.settingsContent.height - binding.settingsScroll.height)
                 .coerceAtLeast(0)
+            val pending = pendingNavIndex
+            if (pending != null) {
+                val reached = kotlin.math.abs(scrollY - pendingScrollY) <= dp(2) ||
+                    (pendingScrollY >= maxScroll - dp(2) && scrollY >= maxScroll - dp(2))
+                if (reached) {
+                    pendingNavIndex = null
+                    selectNavigation(navs, pending)
+                    ensureNavVisible(navs[pending])
+                }
+                return@setOnScrollChangeListener
+            }
             val selected = if (scrollY >= maxScroll - dp(2)) {
                 sections.lastIndex
             } else {
@@ -385,18 +401,36 @@ class SettingsActivity : AppCompatActivity() {
                 index
             }
             selectNavigation(navs, selected)
+            ensureNavVisible(navs[selected])
         }
     }
 
     private fun selectNavigation(navs: List<TextView>, selected: Int) {
         navs.forEachIndexed { index, nav ->
-            if (index == selected) {
-                nav.setBackgroundResource(R.drawable.bg_settings_nav_selected)
-                nav.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
-            } else {
-                nav.setBackgroundResource(R.drawable.bg_settings_nav)
-                nav.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            val active = index == selected
+            nav.setBackgroundResource(
+                if (active) R.drawable.bg_settings_nav_selected else R.drawable.bg_settings_nav
+            )
+            nav.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (active) R.color.accent_cyan else R.color.text_secondary
+                )
+            )
+        }
+    }
+
+    private fun ensureNavVisible(nav: TextView) {
+        val scroll = binding.settingsNavScroll
+        scroll.post {
+            val viewTop = scroll.scrollY
+            val viewBottom = viewTop + scroll.height
+            val target = when {
+                nav.top < viewTop -> nav.top - dp(8)
+                nav.bottom > viewBottom -> nav.bottom - scroll.height + dp(8)
+                else -> return@post
             }
+            scroll.smoothScrollTo(0, target.coerceAtLeast(0))
         }
     }
 

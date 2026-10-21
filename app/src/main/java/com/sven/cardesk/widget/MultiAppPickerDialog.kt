@@ -6,10 +6,14 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.MultiAppAdapter
@@ -34,7 +38,7 @@ class MultiAppPickerDialog(
             setDimAmount(0.45f)
             setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             )
             val metrics = context.resources.displayMetrics
             setLayout(
@@ -60,6 +64,15 @@ class MultiAppPickerDialog(
         updateSummary(adapter.selectedApps())
 
         binding.multiPickerClose.setOnClickListener { dismiss() }
+        binding.multiPickerSearchToggle.setOnClickListener { showSearch() }
+        binding.multiPickerGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    binding.multiPickerSearch.clearFocus()
+                    hideKeyboard()
+                }
+            }
+        })
         binding.multiPickerCancel.setOnClickListener { dismiss() }
         binding.multiPickerClear.setOnClickListener { adapter.clear() }
         binding.multiPickerConfirm.setOnClickListener {
@@ -69,6 +82,31 @@ class MultiAppPickerDialog(
         binding.multiPickerSearch.doAfterTextChanged { query ->
             adapter.filter(query?.toString().orEmpty())
         }
+        setOnDismissListener { hideKeyboard() }
+    }
+
+    private fun showSearch() {
+        val titleParams = binding.multiPickerTitle.layoutParams as LinearLayout.LayoutParams
+        titleParams.width = LinearLayout.LayoutParams.WRAP_CONTENT
+        titleParams.weight = 0f
+        binding.multiPickerTitle.layoutParams = titleParams
+        binding.multiPickerSearchToggle.visibility = View.GONE
+        binding.multiPickerSearch.visibility = View.VISIBLE
+        binding.multiPickerSearch.requestFocus()
+        binding.multiPickerSearch.post {
+            val inputMethodManager =
+                context.getSystemService(InputMethodManager::class.java) ?: return@post
+            inputMethodManager.showSoftInput(
+                binding.multiPickerSearch,
+                InputMethodManager.SHOW_IMPLICIT
+            )
+        }
+    }
+
+    private fun hideKeyboard() {
+        val inputMethodManager =
+            context.getSystemService(InputMethodManager::class.java) ?: return
+        inputMethodManager.hideSoftInputFromWindow(binding.multiPickerSearch.windowToken, 0)
     }
 
     private fun updateSummary(selected: List<AppInfo>) {

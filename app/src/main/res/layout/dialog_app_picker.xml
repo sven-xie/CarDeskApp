@@ -31,6 +31,28 @@
                 android:textColor="@color/text_primary"
                 android:textSize="24sp" />
 
+            <EditText
+                android:id="@+id/appPickerSearch"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search"
+                android:drawableStart="@drawable/ic_search"
+                android:drawablePadding="8dp"
+                android:drawableTint="@color/text_secondary"
+                android:hint="@string/apps_search_hint"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_tertiary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <ImageButton
                 android:id="@+id/appPickerSearchToggle"
                 android:layout_width="44dp"
@@ -51,27 +73,6 @@
                 android:src="@drawable/ic_close"
                 app:tint="@color/text_primary" />
         </LinearLayout>
-
-        <EditText
-            android:id="@+id/appPickerSearch"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_search"
-            android:drawableStart="@drawable/ic_search"
-            android:drawablePadding="10dp"
-            android:drawableTint="@color/text_secondary"
-            android:hint="@string/apps_search_hint"
-            android:imeOptions="actionSearch"
-            android:importantForAutofill="no"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingHorizontal="16dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_tertiary"
-            android:textSize="15sp"
-            android:visibility="gone" />
 
         <FrameLayout
             android:layout_width="match_parent"

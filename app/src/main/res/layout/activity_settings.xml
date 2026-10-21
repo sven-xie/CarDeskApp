@@ -46,14 +46,18 @@
             </com.sven.cardesk.widget.CommonButtonLinearlayout>
 
             <ScrollView
+                android:id="@+id/settingsNavScroll"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent">
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:fillViewport="true"
+                android:overScrollMode="never">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="14dp">
+                    android:paddingBottom="14dp">
 
                     <TextView
                         android:id="@+id/navAccount"

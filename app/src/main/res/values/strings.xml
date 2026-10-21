@@ -168,7 +168,7 @@
     <string name="settings_common_app_choose">选择</string>
     <string name="settings_common_app_clear">清除</string>
     <string name="settings_common_apps_clear_all">清空快捷启动应用</string>
-    <string name="settings_choose_shortcut_apps">选择快捷启动应用</string>
+    <string name="settings_choose_shortcut_apps">请选择应用</string>
     <string name="shortcut_selected_none">已选 0/3</string>
     <string name="shortcut_selected_count">已选 %1$d/3</string>
     <string name="shortcut_selected_list">已选 %1$d/3：%2$s</string>

@@ -9,8 +9,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.data.AppAdapter
 import com.sven.cardesk.data.AppInfo
@@ -60,6 +62,14 @@ class AppPickerDialog(
 
         binding.appPickerClose.setOnClickListener { dismiss() }
         binding.appPickerSearchToggle.setOnClickListener { showSearch() }
+        binding.appPickerGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    binding.appPickerSearch.clearFocus()
+                    hideKeyboard()
+                }
+            }
+        })
         binding.appPickerSearch.doAfterTextChanged { query ->
             val filtered = if (query.isNullOrBlank()) {
                 apps
@@ -74,6 +84,11 @@ class AppPickerDialog(
     }
 
     private fun showSearch() {
+        val titleParams = binding.appPickerTitle.layoutParams as LinearLayout.LayoutParams
+        titleParams.width = LinearLayout.LayoutParams.WRAP_CONTENT
+        titleParams.weight = 0f
+        binding.appPickerTitle.layoutParams = titleParams
+        binding.appPickerSearchToggle.visibility = View.GONE
         binding.appPickerSearch.visibility = View.VISIBLE
         binding.appPickerSearch.requestFocus()
         binding.appPickerSearch.post {
