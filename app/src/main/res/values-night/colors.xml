@@ -2,6 +2,8 @@
 <resources>
     <color name="desktop_background">#0D0E11</color>
     <color name="desktop_background_alt">#17191E</color>
+    <color name="glass_surface">#B81B1C21</color>
+    <color name="glass_tint">#33000000</color>
     <color name="card_surface">#1B1C21</color>
     <color name="card_surface_alt">#24262D</color>
     <color name="card_stroke">#33FFFFFF</color>

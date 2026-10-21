@@ -49,7 +49,11 @@ class DesktopBackgroundController(
         try {
             val drawable: Drawable = ImageDecoder.decodeDrawable(
                 ImageDecoder.createSource(context.contentResolver, uri)
-            )
+            ) { decoder, _, _ ->
+                // GlassView captures the background into a software Bitmap.
+                // Hardware bitmaps cannot be drawn into that canvas.
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
             imageView.setImageDrawable(drawable)
             if (drawable is AnimatedImageDrawable) {
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE

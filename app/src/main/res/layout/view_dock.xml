@@ -4,15 +4,27 @@
     android:id="@+id/dockRoot"
     android:layout_width="match_parent"
     android:layout_height="104dp"
-    app:cardBackgroundColor="@color/dock_surface"
+    app:cardBackgroundColor="@color/glass_surface"
     app:cardCornerRadius="0dp"
-    app:cardElevation="2dp">
+    app:cardElevation="2dp"
+    app:cardPreventCornerOverlap="false">
 
-    <LinearLayout
-        android:id="@+id/dockBar"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="10dp" />
+        android:clipChildren="true">
+
+        <com.sven.cardesk.widget.GlassView
+            android:id="@+id/dockGlass"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/dockBar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp" />
+    </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

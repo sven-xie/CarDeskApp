@@ -10,6 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -59,6 +63,7 @@ import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.AppPickerDialog
+import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import kotlinx.coroutines.Job
@@ -94,6 +99,18 @@ class MainActivity : AppCompatActivity() {
     private var weatherJob: Job? = null
     private var lastWeather: WeatherInfo? = null
     private var currentCoordinates = LocationProvider.defaultLocation()
+    private val glassViews = mutableListOf<GlassView>()
+    private var glassBackdrop: Bitmap? = null
+    private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private val glassRefreshRunnable = object : Runnable {
+        override fun run() {
+            refreshGlassBackdrop()
+            if (preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO) {
+                handler.postDelayed(this, GLASS_VIDEO_REFRESH_MS)
+            }
+        }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -138,6 +155,8 @@ class MainActivity : AppCompatActivity() {
             binding.backgroundScrim
         )
         windowBindings = listOf(binding.windowLeft, binding.windowMiddle, binding.windowRight)
+        glassViews.addAll(windowBindings.map { it.windowGlass })
+        glassViews.add(binding.dock.dockGlass)
 
         setupWindows()
         setupCardRow()
@@ -156,6 +175,14 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         backgroundController.apply(preferences)
+        refreshGlassBackdrop()
+        handler.removeCallbacks(glassRefreshRunnable)
+        binding.mainRoot.post {
+            refreshGlassBackdrop()
+            if (preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO) {
+                handler.postDelayed(glassRefreshRunnable, GLASS_VIDEO_REFRESH_MS)
+            }
+        }
         applyStoredSecondaryWidth()
         applyBottomBarHeight()
         updateDockMediaIcon()
@@ -195,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         weatherJob?.cancel()
         weatherJob = null
         handler.removeCallbacks(statusRunnable)
+        handler.removeCallbacks(glassRefreshRunnable)
         backgroundController.release()
     }
 
@@ -203,6 +231,7 @@ class MainActivity : AppCompatActivity() {
         weatherJob?.cancel()
         dockAnimator?.cancel()
         handler.removeCallbacksAndMessages(null)
+        glassBackdrop = null
         backgroundController.release()
     }
 
@@ -212,6 +241,7 @@ class MainActivity : AppCompatActivity() {
             applyBottomBarHeight()
             applyDockScale()
         }
+        binding.mainRoot.post { refreshGlassBackdrop() }
     }
 
     override fun onRequestPermissionsResult(
@@ -1177,6 +1207,49 @@ class MainActivity : AppCompatActivity() {
         updateQuickLaunchForEmptyWindows(apps)
     }
 
+    private fun refreshGlassBackdrop() {
+        if (glassViews.isEmpty()) return
+        val root = binding.mainRoot
+        val width = root.width
+        val height = root.height
+        if (width <= 0 || height <= 0) return
+        val bitmap = runCatching {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return
+        val canvas = Canvas(bitmap)
+        root.background?.let { background ->
+            background.setBounds(0, 0, width, height)
+            background.draw(canvas)
+        }
+        if (binding.backgroundImage.visibility == View.VISIBLE) {
+            binding.backgroundImage.draw(canvas)
+        }
+        if (binding.backgroundVideo.visibility == View.VISIBLE) {
+            binding.backgroundVideo.snapshot()?.let { frame ->
+                drawCover(canvas, frame, width, height)
+            }
+        }
+        binding.backgroundScrim.draw(canvas)
+        glassViews.forEach { it.setBackdrop(bitmap) }
+        val previous = glassBackdrop
+        glassBackdrop = bitmap
+        if (previous != null && previous !== bitmap) {
+            handler.postDelayed({ previous.recycle() }, 1000L)
+        }
+    }
+
+    private fun drawCover(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int) {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return
+        val scale = max(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        val dx = (width - bitmap.width * scale) / 2f
+        val dy = (height - bitmap.height * scale) / 2f
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, dy)
+        }
+        canvas.drawBitmap(bitmap, matrix, glassBitmapPaint)
+    }
+
     private fun updateQuickLaunchForEmptyWindows(apps: List<AppInfo> = commonAppCandidates()) {
         windowBindings.forEachIndexed { index, window ->
             if (preferences.windowPackage(index).isNullOrBlank()) {
@@ -1222,5 +1295,6 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val REQUEST_RUNTIME_PERMISSIONS = 1001
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
+        const val GLASS_VIDEO_REFRESH_MS = 1500L
     }
 }
