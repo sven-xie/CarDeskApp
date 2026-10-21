@@ -21,6 +21,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
@@ -29,8 +31,9 @@ import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.databinding.ActivitySettingsBinding
-import com.sven.cardesk.widget.AppPickerDialog
+import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -41,6 +44,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var preferences: DesktopPreferences
     private val appRepository by lazy { AppRepository(this) }
     private var allApps: List<AppInfo> = emptyList()
+    private var isProgrammaticScroll = false
+    private lateinit var shortcutAdapter: ShortcutAppsAdapter
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -73,7 +78,7 @@ class SettingsActivity : AppCompatActivity() {
         setupNavigation()
         setupSecondary()
         setupBottomBar()
-        setupCommonApps()
+        setupShortcutApps()
         setupAbout()
         updateBackgroundUi()
     }
@@ -250,6 +255,45 @@ class SettingsActivity : AppCompatActivity() {
             getString(R.string.settings_secondary_width_value, progress)
     }
 
+    private fun setupBottomBar() {
+        val height = preferences.bottomBarHeightDp
+        binding.bottomBarHeightSeek.min = DesktopPreferences.MIN_BOTTOM_BAR_HEIGHT
+        binding.bottomBarHeightSeek.max = DesktopPreferences.MAX_BOTTOM_BAR_HEIGHT
+        binding.bottomBarHeightSeek.progress = height
+        updateBottomBarHeightLabel(height)
+        binding.bottomBarHeightSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    updateBottomBarHeightLabel(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    preferences.bottomBarHeightDp = seekBar.progress
+                }
+            }
+        )
+    }
+
+    private fun updateBottomBarHeightLabel(height: Int) {
+        binding.bottomBarHeightValue.text =
+            getString(R.string.settings_bottom_bar_height_value, height)
+    }
+
+    private fun updateSecondaryStatus() {
+        val info = SecondaryDisplayManager.getDisplayInfo(this)
+        val virtualWindows = getString(R.string.settings_virtual_windows, 3)
+        binding.secondaryStatusText.text = if (info == null) {
+            virtualWindows
+        } else {
+            virtualWindows + "\n" + getString(
+                R.string.settings_secondary_status,
+                getString(R.string.settings_secondary_connected_size, info.width, info.height)
+            )
+        }
+    }
+
     private fun setupAccount() {
         updateAccount()
         binding.accountAction.setOnClickListener {
@@ -311,14 +355,34 @@ class SettingsActivity : AppCompatActivity() {
         navs.forEachIndexed { index, nav ->
             nav.setOnClickListener {
                 selectNavigation(navs, index)
-                binding.settingsScroll.smoothScrollTo(0, sections[index].top)
+                isProgrammaticScroll = true
+                val maxScroll = (binding.settingsContent.height - binding.settingsScroll.height)
+                    .coerceAtLeast(0)
+                val target = if (index == sections.lastIndex) {
+                    maxScroll
+                } else {
+                    sections[index].top.coerceAtMost(maxScroll)
+                }
+                binding.settingsScroll.smoothScrollTo(0, target)
+                binding.settingsScroll.postDelayed(
+                    { isProgrammaticScroll = false },
+                    450L
+                )
             }
         }
         selectNavigation(navs, 0)
         binding.settingsScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            var selected = 0
-            sections.forEachIndexed { index, section ->
-                if (scrollY + dp(90) >= section.top) selected = index
+            if (isProgrammaticScroll) return@setOnScrollChangeListener
+            val maxScroll = (binding.settingsContent.height - binding.settingsScroll.height)
+                .coerceAtLeast(0)
+            val selected = if (scrollY >= maxScroll - dp(2)) {
+                sections.lastIndex
+            } else {
+                var index = 0
+                sections.forEachIndexed { sectionIndex, section ->
+                    if (scrollY + dp(90) >= section.top) index = sectionIndex
+                }
+                index
             }
             selectNavigation(navs, selected)
         }
@@ -338,101 +402,87 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = com.sven.cardesk.utils.DisplayUtils.dip2px(value.toFloat())
 
-    private fun setupCommonApps() {
-        listOf(
-            binding.commonAppChoose1,
-            binding.commonAppChoose2,
-            binding.commonAppChoose3
-        ).forEachIndexed { index, button ->
-            button.setOnClickListener { showCommonAppPicker(index) }
+    private fun setupShortcutApps() {
+        shortcutAdapter = ShortcutAppsAdapter { showShortcutPicker() }
+        binding.shortcutAppsList.layoutManager = GridLayoutManager(this, 3)
+        binding.shortcutAppsList.adapter = shortcutAdapter
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+            0
+        ) {
+            override fun onMove(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                target: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ): Boolean {
+                shortcutAdapter.moveItem(
+                    viewHolder.bindingAdapterPosition,
+                    target.bindingAdapterPosition
+                )
+                return true
+            }
+
+            override fun onSwiped(
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                direction: Int
+            ) = Unit
+
+            override fun clearView(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                persistShortcutOrder()
+                updateShortcutApps()
+            }
         }
+        ItemTouchHelper(callback).attachToRecyclerView(binding.shortcutAppsList)
+
+        binding.chooseShortcutApps.setOnClickListener { showShortcutPicker() }
         binding.clearCommonApps.setOnClickListener {
             preferences.clearCommonApps()
-            updateCommonAppRows()
+            updateShortcutApps()
         }
-        updateCommonAppRows()
+        updateShortcutApps()
         lifecycleScope.launch {
             allApps = appRepository.loadLaunchableApps()
-            updateCommonAppRows()
+            updateShortcutApps()
         }
     }
 
-    private fun showCommonAppPicker(slot: Int) {
+    private fun showShortcutPicker() {
         if (allApps.isEmpty()) {
             toast(getString(R.string.apps_loading))
             return
         }
-        AppPickerDialog(this, allApps) { app ->
-            preferences.setCommonApp(slot, app.packageName)
-            updateCommonAppRows()
+        MultiAppPickerDialog(
+            this,
+            allApps,
+            preferences.commonApps()
+        ) { selectedPackages ->
+            repeat(3) { index ->
+                preferences.setCommonApp(index, selectedPackages.getOrNull(index))
+            }
+            updateShortcutApps()
         }.show()
     }
 
-    private fun updateCommonAppRows() {
-        val icons = listOf(
-            binding.commonAppIcon1,
-            binding.commonAppIcon2,
-            binding.commonAppIcon3
-        )
-        val names = listOf(
-            binding.commonAppName1,
-            binding.commonAppName2,
-            binding.commonAppName3
-        )
-        icons.indices.forEach { index ->
-            val packageName = preferences.commonApp(index)
-            val app = allApps.firstOrNull { it.packageName == packageName }
-            if (app != null) {
-                icons[index].setImageDrawable(app.icon)
-                icons[index].imageTintList = null
-                names[index].text = app.label
-            } else {
-                icons[index].setImageResource(R.drawable.ic_apps)
-                icons[index].imageTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(this, R.color.text_secondary)
-                )
-                names[index].text = getString(R.string.settings_common_app_unset)
+    private fun updateShortcutApps() {
+        val slots = (0 until 3).map { index ->
+            preferences.commonApp(index)?.let { packageName ->
+                allApps.firstOrNull { it.packageName == packageName }
             }
         }
-        binding.clearCommonApps.isEnabled = preferences.commonApps().isNotEmpty()
+        shortcutAdapter.submit(slots)
+        binding.clearCommonApps.isEnabled = slots.any { it != null }
     }
 
-    private fun setupBottomBar() {
-        val height = preferences.bottomBarHeightDp
-        binding.bottomBarHeightSeek.min = DesktopPreferences.MIN_BOTTOM_BAR_HEIGHT
-        binding.bottomBarHeightSeek.max = DesktopPreferences.MAX_BOTTOM_BAR_HEIGHT
-        binding.bottomBarHeightSeek.progress = height
-        updateBottomBarHeightLabel(height)
-        binding.bottomBarHeightSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    updateBottomBarHeightLabel(progress)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-
-                override fun onStopTrackingTouch(seekBar: SeekBar) {
-                    preferences.bottomBarHeightDp = seekBar.progress
-                }
-            }
-        )
-    }
-
-    private fun updateBottomBarHeightLabel(height: Int) {
-        binding.bottomBarHeightValue.text =
-            getString(R.string.settings_bottom_bar_height_value, height)
-    }
-
-    private fun updateSecondaryStatus() {
-        val info = SecondaryDisplayManager.getDisplayInfo(this)
-        val virtualWindows = getString(R.string.settings_virtual_windows, 3)
-        binding.secondaryStatusText.text = if (info == null) {
-            virtualWindows
-        } else {
-            virtualWindows + "\n" + getString(
-                R.string.settings_secondary_status,
-                getString(R.string.settings_secondary_connected_size, info.width, info.height)
-            )
+    private fun persistShortcutOrder() {
+        val ordered = shortcutAdapter.currentItems()
+            .filterNotNull()
+            .map { it.packageName }
+        repeat(3) { index ->
+            preferences.setCommonApp(index, ordered.getOrNull(index))
         }
     }
 

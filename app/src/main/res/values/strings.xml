@@ -168,6 +168,16 @@
     <string name="settings_common_app_choose">选择</string>
     <string name="settings_common_app_clear">清除</string>
     <string name="settings_common_apps_clear_all">清空快捷启动应用</string>
+    <string name="settings_choose_shortcut_apps">选择快捷启动应用</string>
+    <string name="shortcut_selected_none">已选 0/3</string>
+    <string name="shortcut_selected_count">已选 %1$d/3</string>
+    <string name="shortcut_selected_list">已选 %1$d/3：%2$s</string>
+    <string name="shortcut_max_reached">最多选择 3 个应用</string>
+    <string name="shortcut_empty">未设置</string>
+    <string name="shortcut_clear">清空</string>
+    <string name="shortcut_confirm">确定</string>
+    <string name="shortcut_cancel">取消</string>
+    <string name="shortcut_drag_hint">长按拖动排序</string>
     <string name="settings_secondary">副屏窗口</string>
     <string name="settings_virtual_windows">桌面副屏窗口：%1$d 个</string>
     <string name="settings_secondary_status">物理副屏：%1$s</string>

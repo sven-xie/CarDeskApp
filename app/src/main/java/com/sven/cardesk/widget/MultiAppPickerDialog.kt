@@ -1,0 +1,85 @@
+package com.sven.cardesk.widget
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.GridLayoutManager
+import com.sven.cardesk.R
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.MultiAppAdapter
+import com.sven.cardesk.databinding.DialogMultiAppPickerBinding
+
+class MultiAppPickerDialog(
+    context: Context,
+    private val apps: List<AppInfo>,
+    private val initialSelected: List<String>,
+    private val onConfirm: (List<String>) -> Unit
+) : Dialog(context) {
+
+    private val binding = DialogMultiAppPickerBinding.inflate(LayoutInflater.from(context))
+    private lateinit var adapter: MultiAppAdapter
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(binding.root)
+        window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.45f)
+            setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
+            val metrics = context.resources.displayMetrics
+            setLayout(
+                (metrics.widthPixels * 0.72f).toInt(),
+                (metrics.heightPixels * 0.75f).toInt()
+            )
+        }
+        setCanceledOnTouchOutside(true)
+
+        adapter = MultiAppAdapter(
+            apps = apps,
+            initialSelected = initialSelected,
+            onMaxReached = {
+                Toast.makeText(context, R.string.shortcut_max_reached, Toast.LENGTH_SHORT).show()
+            },
+            onSelectionChanged = { updateSummary(it) }
+        )
+        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 110f)
+            .toInt()
+            .coerceIn(4, 8)
+        binding.multiPickerGrid.layoutManager = GridLayoutManager(context, columns)
+        binding.multiPickerGrid.adapter = adapter
+        updateSummary(adapter.selectedApps())
+
+        binding.multiPickerClose.setOnClickListener { dismiss() }
+        binding.multiPickerCancel.setOnClickListener { dismiss() }
+        binding.multiPickerClear.setOnClickListener { adapter.clear() }
+        binding.multiPickerConfirm.setOnClickListener {
+            onConfirm(adapter.selectedApps().map { it.packageName })
+            dismiss()
+        }
+        binding.multiPickerSearch.doAfterTextChanged { query ->
+            adapter.filter(query?.toString().orEmpty())
+        }
+    }
+
+    private fun updateSummary(selected: List<AppInfo>) {
+        binding.multiPickerSummary.text = if (selected.isEmpty()) {
+            context.getString(R.string.shortcut_selected_none)
+        } else {
+            context.getString(
+                R.string.shortcut_selected_list,
+                selected.size,
+                selected.joinToString("、") { it.label }
+            )
+        }
+    }
+}

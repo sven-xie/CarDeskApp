@@ -447,124 +447,51 @@
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="14dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/commonAppIcon1"
-                                android:layout_width="40dp"
-                                android:layout_height="40dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_apps"
-                                app:tint="@color/text_secondary" />
-
-                            <TextView
-                                android:id="@+id/commonAppName1"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:text="@string/settings_common_app_unset"
-                                android:textColor="@color/text_primary"
-                                android:textSize="15sp" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/commonAppChoose1"
-                                style="@style/Widget.MaterialComponents.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="44dp"
-                                android:text="@string/settings_common_app_choose"
-                                android:textAllCaps="false"
-                                android:textColor="@color/accent_cyan"
-                                android:textSize="13sp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/commonAppIcon2"
-                                android:layout_width="40dp"
-                                android:layout_height="40dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_apps"
-                                app:tint="@color/text_secondary" />
-
-                            <TextView
-                                android:id="@+id/commonAppName2"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:text="@string/settings_common_app_unset"
-                                android:textColor="@color/text_primary"
-                                android:textSize="15sp" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/commonAppChoose2"
-                                style="@style/Widget.MaterialComponents.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="44dp"
-                                android:text="@string/settings_common_app_choose"
-                                android:textAllCaps="false"
-                                android:textColor="@color/accent_cyan"
-                                android:textSize="13sp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/commonAppIcon3"
-                                android:layout_width="40dp"
-                                android:layout_height="40dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_apps"
-                                app:tint="@color/text_secondary" />
-
-                            <TextView
-                                android:id="@+id/commonAppName3"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:text="@string/settings_common_app_unset"
-                                android:textColor="@color/text_primary"
-                                android:textSize="15sp" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/commonAppChoose3"
-                                style="@style/Widget.MaterialComponents.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="44dp"
-                                android:text="@string/settings_common_app_choose"
-                                android:textAllCaps="false"
-                                android:textColor="@color/accent_cyan"
-                                android:textSize="13sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/clearCommonApps"
-                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                        <TextView
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/settings_common_apps_clear_all"
-                            android:textAllCaps="false"
-                            android:textColor="@color/accent_red"
-                            android:textSize="13sp" />
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/shortcut_drag_hint"
+                            android:textColor="@color/text_tertiary"
+                            android:textSize="11sp" />
+
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/shortcutAppsList"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:clipToPadding="false"
+                            android:overScrollMode="never" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/chooseShortcutApps"
+                                android:layout_width="wrap_content"
+                                android:layout_height="46dp"
+                                android:text="@string/settings_choose_shortcut_apps"
+                                android:textAllCaps="false"
+                                android:textColor="@color/white"
+                                android:textSize="13sp"
+                                app:backgroundTint="@color/accent_cyan"
+                                app:cornerRadius="14dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/clearCommonApps"
+                                style="@style/Widget.MaterialComponents.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="44dp"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/settings_common_apps_clear_all"
+                                android:textAllCaps="false"
+                                android:textColor="@color/accent_red"
+                                android:textSize="13sp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
