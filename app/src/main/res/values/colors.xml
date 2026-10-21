@@ -29,7 +29,7 @@
     <color name="accent_gray">#8E8E93</color>
     <color name="accent_blue">#0A84FF</color>
     <color name="accent_black">#1C1C1E</color>
-    <color name="progress_track">#33FF3B1F</color>
+    <color name="progress_track">#3300C7B7</color>
 
     <color name="map_bg">#EDF3EE</color>
     <color name="map_water">#B9DDF3</color>
@@ -50,6 +50,7 @@
 
 
 
+    <color name="transparent">#00000000</color>
 
     <!-- 黑色 透明度10-90 -->
     <color name="black_tran10">#19000000</color>

@@ -552,21 +552,22 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-medium"
-                                android:textColor="@color/accent_red"
+                                android:textColor="@color/accent_cyan"
                                 android:textSize="17sp" />
                         </LinearLayout>
 
                         <SeekBar
                             android:id="@+id/secondaryWidthSeek"
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
+                            android:layout_height="34dp"
                             android:layout_marginTop="4dp"
                             android:max="80"
+                            android:minHeight="34dp"
+                            android:paddingHorizontal="2dp"
                             android:progress="33"
-                            android:progressBackgroundTint="@color/progress_track"
-                            android:progressTint="@color/accent_red"
+                            android:progressDrawable="@drawable/seekbar_progress"
                             android:splitTrack="false"
-                            android:thumbTint="@color/accent_red" />
+                            android:thumb="@drawable/seekbar_thumb" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -651,15 +652,16 @@
                         <SeekBar
                             android:id="@+id/bottomBarHeightSeek"
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
+                            android:layout_height="34dp"
                             android:layout_marginTop="4dp"
                             android:max="160"
                             android:min="72"
+                            android:minHeight="34dp"
+                            android:paddingHorizontal="2dp"
                             android:progress="104"
-                            android:progressBackgroundTint="@color/progress_track"
-                            android:progressTint="@color/accent_cyan"
+                            android:progressDrawable="@drawable/seekbar_progress"
                             android:splitTrack="false"
-                            android:thumbTint="@color/accent_cyan" />
+                            android:thumb="@drawable/seekbar_thumb" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
