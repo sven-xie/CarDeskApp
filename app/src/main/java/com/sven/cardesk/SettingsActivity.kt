@@ -19,10 +19,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.theme.ThemeController
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivitySettingsBinding
+import com.sven.cardesk.widget.AppPickerDialog
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
 
@@ -30,6 +35,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var preferences: DesktopPreferences
+    private val appRepository by lazy { AppRepository(this) }
+    private var allApps: List<AppInfo> = emptyList()
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { applyBackground(it) }
@@ -58,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
         setupBackground()
         setupSecondary()
         setupBottomBar()
+        setupCommonApps()
         setupAbout()
         updateBackgroundUi()
     }
@@ -228,6 +236,65 @@ class SettingsActivity : AppCompatActivity() {
     private fun updateSecondaryWidthLabel(progress: Int) {
         binding.secondaryWidthValue.text =
             getString(R.string.settings_secondary_width_value, progress)
+    }
+
+    private fun setupCommonApps() {
+        listOf(
+            binding.commonAppChoose1,
+            binding.commonAppChoose2,
+            binding.commonAppChoose3
+        ).forEachIndexed { index, button ->
+            button.setOnClickListener { showCommonAppPicker(index) }
+        }
+        binding.clearCommonApps.setOnClickListener {
+            preferences.clearCommonApps()
+            updateCommonAppRows()
+        }
+        updateCommonAppRows()
+        lifecycleScope.launch {
+            allApps = appRepository.loadLaunchableApps()
+            updateCommonAppRows()
+        }
+    }
+
+    private fun showCommonAppPicker(slot: Int) {
+        if (allApps.isEmpty()) {
+            toast(getString(R.string.apps_loading))
+            return
+        }
+        AppPickerDialog(this, allApps) { app ->
+            preferences.setCommonApp(slot, app.packageName)
+            updateCommonAppRows()
+        }.show()
+    }
+
+    private fun updateCommonAppRows() {
+        val icons = listOf(
+            binding.commonAppIcon1,
+            binding.commonAppIcon2,
+            binding.commonAppIcon3
+        )
+        val names = listOf(
+            binding.commonAppName1,
+            binding.commonAppName2,
+            binding.commonAppName3
+        )
+        icons.indices.forEach { index ->
+            val packageName = preferences.commonApp(index)
+            val app = allApps.firstOrNull { it.packageName == packageName }
+            if (app != null) {
+                icons[index].setImageDrawable(app.icon)
+                icons[index].imageTintList = null
+                names[index].text = app.label
+            } else {
+                icons[index].setImageResource(R.drawable.ic_apps)
+                icons[index].imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                )
+                names[index].text = getString(R.string.settings_common_app_unset)
+            }
+        }
+        binding.clearCommonApps.isEnabled = preferences.commonApps().isNotEmpty()
     }
 
     private fun setupBottomBar() {

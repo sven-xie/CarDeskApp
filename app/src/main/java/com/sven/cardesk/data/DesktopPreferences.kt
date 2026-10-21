@@ -78,6 +78,35 @@ class DesktopPreferences(context: Context) {
             .apply()
     }
 
+    fun commonApp(index: Int): String? =
+        preferences.getString(KEY_COMMON_APP_PREFIX + index, null)
+
+    fun setCommonApp(index: Int, packageName: String?) {
+        preferences.edit()
+            .putString(KEY_COMMON_APP_PREFIX + index, packageName)
+            .apply()
+    }
+
+    fun commonApps(): List<String> = (0 until COMMON_APP_COUNT).mapNotNull { commonApp(it) }
+
+    fun recentApps(): List<String> {
+        val raw = preferences.getString(KEY_RECENT_APPS, null) ?: return emptyList()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun pushRecentApp(packageName: String) {
+        val updated = (listOf(packageName) + recentApps())
+            .distinct()
+            .take(MAX_RECENT_APPS)
+        preferences.edit().putString(KEY_RECENT_APPS, updated.joinToString(",")).apply()
+    }
+
+    fun clearCommonApps() {
+        val editor = preferences.edit()
+        repeat(COMMON_APP_COUNT) { editor.remove(KEY_COMMON_APP_PREFIX + it) }
+        editor.apply()
+    }
+
     fun clearBackground() {
         preferences.edit()
             .remove(KEY_BACKGROUND_URI)
@@ -107,6 +136,10 @@ class DesktopPreferences(context: Context) {
         private const val KEY_SECONDARY_WIDTH_RATIO = "secondary_width_ratio"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
+        private const val KEY_COMMON_APP_PREFIX = "common_app_"
+        private const val KEY_RECENT_APPS = "recent_apps"
+        const val COMMON_APP_COUNT = 3
+        private const val MAX_RECENT_APPS = 12
 
         private const val DEFAULT_RATIO = 1f / 3f
         const val MIN_RATIO = 0.2f

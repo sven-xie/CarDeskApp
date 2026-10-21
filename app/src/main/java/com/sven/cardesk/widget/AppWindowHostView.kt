@@ -9,18 +9,26 @@ import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Log
+import android.view.Gravity
 import android.view.InputEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.sven.cardesk.R
 import com.sven.cardesk.core.display.SecondaryDisplayManager
+import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
+import com.sven.cardesk.utils.DisplayUtils
 
 /**
  * Hosts a third-party app inside one desktop window.
@@ -35,7 +43,8 @@ class AppWindowHostView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    var onChooseApp: (() -> Unit)? = null
+    var onQuickLaunchApp: ((AppInfo) -> Unit)? = null
+    var onAllAppsClick: (() -> Unit)? = null
     var onAppChanged: ((String?) -> Unit)? = null
 
     private val content = ViewAppWindowContentBinding.inflate(
@@ -55,6 +64,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private var displayWidth = 0
     private var displayHeight = 0
     private var resizeDeferred = false
+    private var quickLaunchApps: List<AppInfo> = emptyList()
 
     val currentPackageName: String?
         get() = currentPackage ?: requestedPackage
@@ -77,7 +87,7 @@ class AppWindowHostView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
-        content.appPlaceholder.setOnClickListener { onChooseApp?.invoke() }
+        content.allAppsRow.setOnClickListener { onAllAppsClick?.invoke() }
         content.appTexture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
                 surfaceTexture: SurfaceTexture,
@@ -130,7 +140,11 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         if (virtualDisplay != null) {
             stopCurrentApp()
-            virtualDisplay?.display?.displayId?.let { SecondaryDisplayManager.finishTasksOnDisplay(it) }
+            virtualDisplay?.display?.displayId?.let {
+                SecondaryDisplayManager.finishTasksOnDisplay(
+                    it
+                )
+            }
             releaseVirtualDisplay()
         }
         if (virtualDisplay == null && outputSurface != null) {
@@ -145,16 +159,14 @@ class AppWindowHostView @JvmOverloads constructor(
         requestedLabel = null
         virtualDisplay?.display?.displayId?.let { SecondaryDisplayManager.finishTasksOnDisplay(it) }
         releaseVirtualDisplay()
-        showPlaceholder(
-            context.getString(R.string.window_empty_title),
-            context.getString(R.string.window_empty_subtitle)
-        )
+        showQuickLaunch()
         onAppChanged?.invoke(null)
     }
 
     fun setResizeDeferred(deferred: Boolean) {
         resizeDeferred = deferred
         if (deferred) return
+        renderQuickLaunchItems()
         if (virtualDisplay == null &&
             outputSurface != null &&
             requestedPackage != null &&
@@ -173,7 +185,10 @@ class AppWindowHostView @JvmOverloads constructor(
         displayWidth = width
         displayHeight = height
         content.appTexture.surfaceTexture?.setDefaultBufferSize(width, height)
-        if (resizeDeferred) return
+        if (resizeDeferred) {
+            return
+        }
+        renderQuickLaunchItems()
         if (virtualDisplay == null &&
             outputSurface != null &&
             requestedPackage != null &&
@@ -234,15 +249,15 @@ class AppWindowHostView @JvmOverloads constructor(
         val height = displayHeight
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
         val secureFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE
         val compatibleFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
         val privateFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
 
         virtualDisplay = createVirtualDisplay(name, width, height, surface, secureFlags)
             ?: createVirtualDisplay(name, width, height, surface, compatibleFlags)
-            ?: createVirtualDisplay(name, width, height, surface, privateFlags)
+                    ?: createVirtualDisplay(name, width, height, surface, privateFlags)
 
         if (virtualDisplay == null) {
             showPlaceholder(
@@ -319,8 +334,8 @@ class AppWindowHostView @JvmOverloads constructor(
         runCatching {
             manager.javaClass.methods.firstOrNull { method ->
                 method.name == "forceStopPackage" &&
-                    method.parameterTypes.size == 1 &&
-                    method.parameterTypes[0] == String::class.java
+                        method.parameterTypes.size == 1 &&
+                        method.parameterTypes[0] == String::class.java
             }?.invoke(manager, packageName)
         }
     }
@@ -331,11 +346,79 @@ class AppWindowHostView @JvmOverloads constructor(
         currentPackage = null
     }
 
-    private fun showPlaceholder(title: String, subtitle: String) {
+    fun setQuickLaunchApps(apps: List<AppInfo>) {
+        quickLaunchApps = apps.take(3)
+        renderQuickLaunchItems()
+    }
+
+    private fun renderQuickLaunchItems() {
+        content.quickLaunchContainer.removeAllViews()
+        if (quickLaunchApps.isEmpty()) {
+            content.quickLaunchEmpty.visibility = View.VISIBLE
+            return
+        }
+        content.quickLaunchEmpty.visibility = View.GONE
+
+        val availableWidth = (width - DisplayUtils.dip2px(48f))
+            .coerceAtLeast(DisplayUtils.dip2px(60f))
+        val count = quickLaunchApps.size.coerceAtLeast(1)
+        val slotWidth = availableWidth.toFloat() / count
+        val iconSize = (slotWidth * 0.58f)
+            .coerceIn(DisplayUtils.dip2px(30f).toFloat(), DisplayUtils.dip2px(76f).toFloat())
+            .toInt()
+
+        quickLaunchApps.forEach { app ->
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setPadding(
+                    DisplayUtils.dip2px(4f),
+                    DisplayUtils.dip2px(2f),
+                    DisplayUtils.dip2px(4f),
+                    DisplayUtils.dip2px(2f)
+                )
+            }
+            val icon = ImageView(context).apply {
+                setImageDrawable(app.icon)
+                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+            }
+            val label = TextView(context).apply {
+                text = app.label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(context.getColor(R.color.text_secondary))
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = DisplayUtils.dip2px(4f) }
+            }
+            item.addView(icon)
+            item.addView(label)
+            item.setOnClickListener { onQuickLaunchApp?.invoke(app) }
+            content.quickLaunchContainer.addView(
+                item,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = DisplayUtils.dip2px(3f)
+                    marginEnd = DisplayUtils.dip2px(3f)
+                }
+            )
+        }
+    }
+
+    private fun showQuickLaunch() {
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = VISIBLE
-        content.placeholderTitle.text = title
-        content.placeholderSubtitle.text = subtitle
+        content.placeholderStatus.visibility = View.GONE
+    }
+
+    private fun showPlaceholder(title: String, subtitle: String) {
+        showQuickLaunch()
+        content.placeholderStatus.text = "$title · $subtitle"
+        content.placeholderStatus.visibility = View.VISIBLE
     }
 
     private fun forwardTouch(event: MotionEvent) {

@@ -57,6 +57,8 @@ import com.sven.cardesk.databinding.DockModulePerformanceBinding
 import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.IconUtils
+import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import kotlinx.coroutines.Job
@@ -143,6 +145,7 @@ class MainActivity : AppCompatActivity() {
         setupDock()
         setupAppDrawer()
         setupBackNavigation()
+        loadAppsIfNeeded()
         applyBottomBarHeight()
         updateClockAndDate()
         updateDockMediaIcon()
@@ -159,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         updateClockAndDate()
         updateConnectivityStatus()
         updatePerformance()
+        updateCommonApps()
         requestCurrentLocation()
         startWeatherUpdates()
         handler.removeCallbacks(statusRunnable)
@@ -225,7 +229,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupWindows() {
         windowBindings.forEachIndexed { index, window ->
-            window.appWindowHost.onChooseApp = { openAppDrawerForWindow(index) }
+            window.appWindowHost.onAllAppsClick = { showAllAppsPicker(index) }
+            window.appWindowHost.onQuickLaunchApp = { app -> launchAppToWindow(index, app) }
             window.appWindowHost.onAppChanged = {
                 setWindowIcon(window, window.appWindowHost.currentPackageName)
             }
@@ -247,7 +252,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runCatching {
-            window.resizeAppIcon.setImageDrawable(packageManager.getApplicationIcon(packageName))
+            val icon = IconUtils.rounded(this, packageManager.getApplicationIcon(packageName))
+            window.resizeAppIcon.setImageDrawable(icon)
             window.resizeAppIcon.imageTintList = null
         }.onFailure {
             window.resizeAppIcon.setImageResource(R.drawable.ic_apps)
@@ -270,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                 label = getString(R.string.window_choose_app),
                 iconRes = R.drawable.ic_apps,
                 iconColorRes = R.color.accent_purple
-            ) { openAppDrawerForWindow(index) },
+            ) { showAllAppsPicker(index) },
             WindowAction(
                 label = getString(R.string.window_close),
                 iconRes = R.drawable.ic_close,
@@ -418,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         preferences.setWindowPackage(second, firstPackage)
         applyWindowPackage(first, secondPackage)
         applyWindowPackage(second, firstPackage)
+        updateCommonApps()
     }
 
     private fun applyWindowPackage(index: Int, packageName: String?) {
@@ -439,6 +446,7 @@ class MainActivity : AppCompatActivity() {
         window.appWindowHost.clearApp()
         preferences.setWindowPackage(index, null)
         setWindowIcon(window, null)
+        updateCommonApps()
     }
 
     private data class DockBindings(
@@ -572,11 +580,13 @@ class MainActivity : AppCompatActivity() {
         dockAnimator?.cancel()
         val root = binding.dock.root
         val targetHeight = dp(preferences.bottomBarHeightDp)
+        val collapsedHeightDp = min(76, preferences.bottomBarHeightDp)
+        val collapsedHeight = dp(collapsedHeightDp)
         val fromVisible = isDockVisible
         val startHeight = if (fromVisible) {
             root.height.takeIf { it > 0 } ?: targetHeight
         } else {
-            0
+            collapsedHeight
         }
         val rootParams = root.layoutParams as? LinearLayout.LayoutParams ?: return
 
@@ -586,10 +596,12 @@ class MainActivity : AppCompatActivity() {
             binding.dockToggle.visibility = View.GONE
             isDockVisible = true
             root.visibility = View.VISIBLE
-            rootParams.height = 0
+            rootParams.height = collapsedHeight
             root.layoutParams = rootParams
             root.alpha = 0f
-            root.translationY = targetHeight.toFloat()
+            root.translationY = 0f
+        } else {
+            root.translationY = 0f
         }
 
         dockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -598,17 +610,12 @@ class MainActivity : AppCompatActivity() {
             addUpdateListener { animation ->
                 val fraction = animation.animatedValue as Float
                 val height = if (fromVisible) {
-                    startHeight * (1f - fraction)
+                    startHeight + (collapsedHeight - startHeight) * fraction
                 } else {
-                    targetHeight * fraction
+                    collapsedHeight + (targetHeight - collapsedHeight) * fraction
                 }
                 rootParams.height = height.roundToInt().coerceAtLeast(0)
                 root.layoutParams = rootParams
-                root.translationY = if (fromVisible) {
-                    startHeight * fraction
-                } else {
-                    targetHeight * (1f - fraction)
-                }
                 root.alpha = if (fromVisible) 1f - fraction else fraction
                 updateDockDividerHeights(rootParams.height)
             }
@@ -621,8 +628,8 @@ class MainActivity : AppCompatActivity() {
                         rootParams.height = 0
                         root.layoutParams = rootParams
                         isDockVisible = false
-                        setCardRowBottomGap(24)
-                        binding.dockToggle.alpha = 0.85f
+                        setCardRowBottomGap(collapsedHeightDp)
+                        binding.dockToggle.alpha = 0.55f
                         binding.dockToggle.visibility = View.VISIBLE
                     } else {
                         binding.dockToggle.visibility = View.GONE
@@ -658,6 +665,8 @@ class MainActivity : AppCompatActivity() {
             root.requestLayout()
             updateDockDividerHeights(targetHeight)
             applyDockScale()
+        } else if (!isDockVisible) {
+            setCardRowBottomGap(min(76, preferences.bottomBarHeightDp))
         }
         binding.dock.root.post { applyDockScale() }
     }
@@ -926,6 +935,28 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun showAllAppsPicker(index: Int) {
+        val windowIndex = index.coerceIn(0, 2)
+        if (allApps.isNotEmpty()) {
+            AppPickerDialog(this, allApps) { app ->
+                launchAppToWindow(windowIndex, app)
+            }.show()
+            return
+        }
+        lifecycleScope.launch {
+            allApps = appRepository.loadLaunchableApps()
+            filterApps(binding.appSearch.text?.toString().orEmpty())
+            updateCommonApps()
+            if (allApps.isNotEmpty()) {
+                AppPickerDialog(this@MainActivity, allApps) { app ->
+                    launchAppToWindow(windowIndex, app)
+                }.show()
+            } else {
+                toast(getString(R.string.apps_empty))
+            }
+        }
+    }
+
     private fun openAppDrawerForNextWindow() {
         val emptyWindow = (0..2).firstOrNull {
             preferences.windowPackage(it).isNullOrBlank()
@@ -949,6 +980,7 @@ class MainActivity : AppCompatActivity() {
         binding.appDrawer.animate().alpha(1f).setDuration(180L).start()
         binding.appSearch.setText("")
         loadAppsIfNeeded()
+        updateCommonApps()
     }
 
     private fun closeAppDrawer() {
@@ -969,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
             val apps = appRepository.loadLaunchableApps()
             allApps = apps
             filterApps(binding.appSearch.text?.toString().orEmpty())
+            updateCommonApps()
         }
     }
 
@@ -983,12 +1016,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchApp(app: AppInfo) {
-        val index = targetWindowIndex.coerceIn(0, 2)
-        windowBindings[index].appWindowHost.launchApp(app.packageName, app.label)
-        preferences.setWindowPackage(index, app.packageName)
-        setWindowIcon(windowBindings[index], app.packageName)
+        launchAppToWindow(targetWindowIndex.coerceIn(0, 2), app)
+    }
+
+    private fun launchAppToWindow(index: Int, app: AppInfo) {
+        val windowIndex = index.coerceIn(0, 2)
+        windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
+        preferences.setWindowPackage(windowIndex, app.packageName)
+        preferences.pushRecentApp(app.packageName)
+        setWindowIcon(windowBindings[windowIndex], app.packageName)
+        updateCommonApps()
         closeAppDrawer()
-        toast(getString(R.string.apps_launched_window, index + 1, app.label))
+        toast(getString(R.string.apps_launched_window, windowIndex + 1, app.label))
     }
 
     private fun updateClockAndDate() {
@@ -1057,6 +1096,67 @@ class MainActivity : AppCompatActivity() {
             )
         )
         button.contentDescription = getString(descriptionRes)
+    }
+
+    private fun commonAppCandidates(): List<AppInfo> {
+        val openPackages = (0 until 3)
+            .mapNotNull { preferences.windowPackage(it) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val configured = preferences.commonApps().filterNot { it in openPackages }
+        val recent = preferences.recentApps()
+            .filterNot { it in openPackages || it in configured }
+        val packages = (configured + recent)
+            .distinct()
+            .take(DesktopPreferences.COMMON_APP_COUNT)
+        return packages.mapNotNull { packageName ->
+            allApps.firstOrNull { it.packageName == packageName }
+        }
+    }
+
+    private fun updateCommonApps() {
+        val apps = commonAppCandidates()
+        binding.commonAppsContainer.removeAllViews()
+        binding.commonAppsSection.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        val gap = dp(8)
+        apps.forEachIndexed { index, app ->
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_preview)
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+            }
+            val icon = ImageView(this).apply {
+                setImageDrawable(app.icon)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            }
+            val label = TextView(this).apply {
+                text = app.label
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(6) }
+            }
+            chip.addView(icon)
+            chip.addView(label)
+            chip.setOnClickListener { launchApp(app) }
+            val params = LinearLayout.LayoutParams(0, dp(54), 1f)
+            if (index < apps.lastIndex) params.marginEnd = gap
+            binding.commonAppsContainer.addView(chip, params)
+        }
+        updateQuickLaunchForEmptyWindows(apps)
+    }
+
+    private fun updateQuickLaunchForEmptyWindows(apps: List<AppInfo> = commonAppCandidates()) {
+        windowBindings.forEachIndexed { index, window ->
+            if (preferences.windowPackage(index).isNullOrBlank()) {
+                window.appWindowHost.setQuickLaunchApps(apps)
+            }
+        }
     }
 
     private fun updateDockMediaIcon() {
