@@ -97,11 +97,14 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/qrToolbar"
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@android:color/transparent"
-        app:navigationIcon="@drawable/ic_back_primary"
-        app:titleTextColor="@color/text_primary" />
+    <ImageButton
+        android:id="@+id/loginBack"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_margin="20dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/settings_back"
+        android:padding="12dp"
+        android:src="@drawable/ic_back_primary" />
 </FrameLayout>

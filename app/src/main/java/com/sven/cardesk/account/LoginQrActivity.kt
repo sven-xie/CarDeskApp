@@ -32,7 +32,7 @@ class LoginQrActivity : AppCompatActivity() {
         binding = ActivityLoginQrBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applyResponsiveLayout()
-        binding.qrToolbar.setNavigationOnClickListener { finish() }
+        binding.loginBack.setOnClickListener { finish() }
         binding.qrRetry.setOnClickListener { loadTicket() }
         loadTicket()
     }
@@ -50,7 +50,7 @@ class LoginQrActivity : AppCompatActivity() {
         val maxSize = minOf(
             dp(320),
             metrics.widthPixels - dp(48),
-            metrics.heightPixels - dp(164)
+            metrics.heightPixels - dp(94)
         ).coerceAtLeast(dp(140))
         binding.qrCard.layoutParams = binding.qrCard.layoutParams.apply {
             width = maxSize
@@ -124,7 +124,8 @@ class LoginQrActivity : AppCompatActivity() {
             val data = LoginRepository.login(this@LoginQrActivity, code)
             if (data?.token.isNullOrBlank()) {
                 showError()
-                Toast.makeText(this@LoginQrActivity, R.string.login_failed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@LoginQrActivity, R.string.login_failed, Toast.LENGTH_SHORT)
+                    .show()
                 return@launch
             }
             LoginStore.save(
