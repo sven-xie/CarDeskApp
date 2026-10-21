@@ -60,6 +60,7 @@ import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModulePerformanceBinding
 import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
+import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.AppPickerDialog
@@ -88,17 +89,18 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var windowBindings: List<WindowAppBinding>
     private lateinit var dockBindings: DockBindings
+    private lateinit var mediaSessionMonitor: MediaSessionMonitor
     private val dockDividers = mutableListOf<View>()
     private var targetWindowIndex = 0
     private var allApps: List<AppInfo> = emptyList()
     private var isDrawerOpen = false
-    private var isPlaying = true
     private var isDockVisible = true
     private var fullscreenWindowIndex: Int? = null
     private var dockAnimator: ValueAnimator? = null
     private var weatherJob: Job? = null
     private var lastWeather: WeatherInfo? = null
     private var currentCoordinates = LocationProvider.defaultLocation()
+    private var mediaState: MediaSessionMonitor.MediaState? = null
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -157,6 +159,10 @@ class MainActivity : AppCompatActivity() {
         windowBindings = listOf(binding.windowLeft, binding.windowMiddle, binding.windowRight)
         glassViews.addAll(windowBindings.map { it.windowGlass })
         glassViews.add(binding.dock.dockGlass)
+        mediaSessionMonitor = MediaSessionMonitor(this) { state ->
+            mediaState = state
+            renderMediaState()
+        }
 
         setupWindows()
         setupCardRow()
@@ -167,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         loadAppsIfNeeded()
         applyBottomBarHeight()
         updateClockAndDate()
-        updateDockMediaIcon()
+        renderMediaState()
         requestRuntimePermissions()
         binding.dock.root.post { applyDockScale() }
     }
@@ -185,7 +191,8 @@ class MainActivity : AppCompatActivity() {
         }
         applyStoredSecondaryWidth()
         applyBottomBarHeight()
-        updateDockMediaIcon()
+        mediaSessionMonitor.start()
+        renderMediaState()
         updateClockAndDate()
         updateConnectivityStatus()
         updatePerformance()
@@ -219,6 +226,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        mediaSessionMonitor.stop()
         weatherJob?.cancel()
         weatherJob = null
         handler.removeCallbacks(statusRunnable)
@@ -230,6 +238,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         weatherJob?.cancel()
         dockAnimator?.cancel()
+        mediaSessionMonitor.stop()
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
         backgroundController.release()
@@ -590,11 +599,14 @@ class MainActivity : AppCompatActivity() {
         dockBindings.actions.dockSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        dockBindings.media.dockPrevious.setOnClickListener { showComingSoon() }
-        dockBindings.media.dockNext.setOnClickListener { showComingSoon() }
+        dockBindings.media.dockPrevious.setOnClickListener {
+            mediaSessionMonitor.skipToPrevious()
+        }
+        dockBindings.media.dockNext.setOnClickListener {
+            mediaSessionMonitor.skipToNext()
+        }
         dockBindings.media.dockPlayPause.setOnClickListener {
-            isPlaying = !isPlaying
-            updateDockMediaIcon()
+            mediaSessionMonitor.togglePlayPause()
         }
         dockBindings.connectivity.dockVolumeDown.setOnClickListener { adjustVolume(-1) }
         dockBindings.connectivity.dockVolumeUp.setOnClickListener { adjustVolume(1) }
@@ -613,7 +625,7 @@ class MainActivity : AppCompatActivity() {
         binding.dockToggle.setOnClickListener {
             if (!isDockVisible) toggleDock()
         }
-        updateDockMediaIcon()
+        renderMediaState()
     }
 
     private fun toggleDock() {
@@ -754,13 +766,6 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.performance.tempGauge, 58, 44, scale)
 
         resizeIcon(dockBindings.weather.dockWeatherIcon, 19f, scale)
-        (dockBindings.media.dockAlbumArt.getChildAt(0) as? ImageView)?.let {
-            resizeIcon(
-                it,
-                20f,
-                scale
-            )
-        }
 
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
@@ -1258,11 +1263,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateDockMediaIcon() {
-        val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        val description = getString(if (isPlaying) R.string.media_pause else R.string.media_play)
-        dockBindings.media.dockPlayPause.setImageResource(icon)
-        dockBindings.media.dockPlayPause.contentDescription = description
+    private fun renderMediaState() {
+        val state = mediaState
+        val title = state?.title?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.media_none_title)
+        val artist = state?.artist?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.media_none_artist)
+        dockBindings.media.dockMediaTitle.text = title
+        dockBindings.media.dockMediaArtist.text = artist
+        dockBindings.media.dockAlbumArtImage.contentDescription = title
+
+        val artwork = state?.artwork
+        if (artwork != null) {
+            dockBindings.media.dockAlbumArtImage.apply {
+                setImageBitmap(artwork)
+                imageTintList = null
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setPadding(0, 0, 0, 0)
+            }
+        } else {
+            dockBindings.media.dockAlbumArtImage.apply {
+                setImageResource(R.drawable.ic_music)
+                imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this@MainActivity, R.color.white)
+                )
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            }
+        }
+
+        val playing = state?.isPlaying == true
+        dockBindings.media.dockPlayPause.setImageResource(
+            if (playing) R.drawable.ic_pause else R.drawable.ic_play
+        )
+        dockBindings.media.dockPlayPause.contentDescription = getString(
+            if (playing) R.string.media_pause else R.string.media_play
+        )
+        val enabled = state != null
+        listOf(
+            dockBindings.media.dockPrevious,
+            dockBindings.media.dockPlayPause,
+            dockBindings.media.dockNext
+        ).forEach { control ->
+            control.isEnabled = enabled
+            control.alpha = if (enabled) 1f else 0.4f
+        }
     }
 
     private fun showPowerDialog() {

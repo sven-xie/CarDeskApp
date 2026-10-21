@@ -41,6 +41,8 @@
     <string name="media_source">本地音乐</string>
     <string name="media_song">花海</string>
     <string name="media_artist">周杰伦</string>
+    <string name="media_none_title">暂无音乐</string>
+    <string name="media_none_artist">未检测到媒体播放</string>
     <string name="media_lyric_previous">爱成了阻碍</string>
     <string name="media_lyric_current">手中的风筝放太快回不来</string>
     <string name="media_lyric_next">不要你离开</string>

@@ -21,5 +21,7 @@
         <permission name="android.permission.FORCE_STOP_PACKAGES" />
         <!-- Silent self-update through PackageInstaller. -->
         <permission name="android.permission.INSTALL_PACKAGES" />
+        <!-- Read and control media sessions shown in the Dock. -->
+        <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
     </privapp-permissions>
 </permissions>
