@@ -591,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         val root = binding.dock.root
         val targetHeight = dp(preferences.bottomBarHeightDp)
         val collapsedHeightDp =
-            min(dp(18), preferences.bottomBarHeightDp)
+            min(18 + 6, preferences.bottomBarHeightDp)
         val collapsedHeight = dp(collapsedHeightDp)
         val fromVisible = isDockVisible
         val startHeight = if (fromVisible) {
@@ -599,6 +599,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             collapsedHeight
         }
+        val slideDistance = (if (fromVisible) startHeight - collapsedHeight else
+            targetHeight - collapsedHeight).toFloat().coerceAtLeast(0f)
         val rootParams = root.layoutParams as? LinearLayout.LayoutParams ?: return
 
         beginWindowResizeTransition()
@@ -609,9 +611,10 @@ class MainActivity : AppCompatActivity() {
             root.visibility = View.VISIBLE
             rootParams.height = collapsedHeight
             root.layoutParams = rootParams
-            root.alpha = 0f
-            root.translationY = 0f
+            root.alpha = 1f
+            root.translationY = slideDistance
         } else {
+            root.alpha = 1f
             root.translationY = 0f
         }
 
@@ -627,7 +630,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 rootParams.height = height.roundToInt().coerceAtLeast(0)
                 root.layoutParams = rootParams
-                root.alpha = if (fromVisible) 1f - fraction else fraction
+                root.alpha = 1f
+                root.translationY = if (fromVisible) {
+                    slideDistance * fraction
+                } else {
+                    slideDistance * (1f - fraction)
+                }
                 updateDockDividerHeights(rootParams.height)
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -677,7 +685,7 @@ class MainActivity : AppCompatActivity() {
             updateDockDividerHeights(targetHeight)
             applyDockScale()
         } else if (!isDockVisible) {
-            setCardRowBottomGap(min(76, preferences.bottomBarHeightDp))
+            setCardRowBottomGap(min(18 + 6, preferences.bottomBarHeightDp))
         }
         binding.dock.root.post { applyDockScale() }
     }
@@ -695,7 +703,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyDockScale() {
         val dock = binding.dock
         val heightPx = dp(preferences.bottomBarHeightDp)
-        val scale = (heightPx / dpFloat(84f)).coerceIn(0.4f, 2.0f)
+        val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
         updateDockDividerHeights(heightPx)
 
         resizeView(dockBindings.actions.dockLogo, 44, 44, scale)
@@ -748,12 +756,16 @@ class MainActivity : AppCompatActivity() {
         if (view is ImageView) {
             if (view == dockBindings.actions.dockLogo) {
                 val context = view.context
+                val cornerPx = dp(14f).toFloat()
+                val radius = 90F * cornerPx / params.width.coerceAtLeast(1)
                 val drawable = IconUtils.rounded(
                     context,
                     ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!,
-                    0.5F
+                    radius
                 )
                 view.setImageDrawable(drawable)
+                view.setPadding(0, 0, 0, 0)
+                view.scaleType = ImageView.ScaleType.FIT_XY
                 return
             }
             val iconSize = min(params.width, params.height) / 2
