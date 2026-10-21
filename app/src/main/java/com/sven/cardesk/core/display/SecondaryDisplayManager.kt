@@ -1,6 +1,8 @@
 package com.sven.cardesk.core.display
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -106,47 +108,197 @@ object SecondaryDisplayManager {
 
     /**
      * Finish tasks hosted by one of CarDesk's virtual displays before the
-     * display is released. Without this, ActivityTaskManager moves the task
-     * to the default display and the app appears full-screen over the desktop.
+     * display is released. Combined with VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL,
+     * this prevents ActivityTaskManager from moving the task to the default display.
      */
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun finishTasksOnDisplay(displayId: Int) {
-        runCatching {
-            val atmClass = Class.forName("android.app.ActivityTaskManager")
-            val service = atmClass.getMethod("getService").invoke(null) ?: return
-            val getTasks = service.javaClass.methods.firstOrNull { method ->
-                method.name == "getTasks" &&
-                    method.parameterTypes.firstOrNull() == Int::class.javaPrimitiveType
-            } ?: return
-
-            val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
-            args[0] = 20
-            for (index in 1 until args.size) {
-                args[index] = when (getTasks.parameterTypes[index]) {
-                    Boolean::class.javaPrimitiveType -> false
-                    Int::class.javaPrimitiveType ->
-                        if (index == getTasks.parameterTypes.lastIndex) displayId else 0
-                    else -> null
-                }
-            }
-            val tasks = runCatching {
-                (getTasks.invoke(service, *args) as? List<*>)?.filterIsInstance<Any>().orEmpty()
-            }.getOrDefault(emptyList())
-
-            val removeTask = service.javaClass.methods.firstOrNull { method ->
-                method.name == "removeTask" &&
+        val service = activityTaskService() ?: return
+        val removeTask = service.javaClass.methods.firstOrNull { method ->
+            method.name == "removeTask" &&
                     method.parameterTypes.size == 1 &&
                     method.parameterTypes[0] == Int::class.javaPrimitiveType
-            } ?: return
+        } ?: return
+        runningTasks(service)
+            .filter { taskDisplayId(it) == displayId }
+            .forEach { task ->
+                runCatching { removeTask.invoke(service, task.taskId) }
+            }
+    }
 
-            tasks.forEach { task ->
-                if (taskDisplayId(task) == displayId) {
-                    readInt(task, "taskId")?.let { taskId ->
-                        runCatching { removeTask.invoke(service, taskId) }
-                    }
-                }
+    /**
+     * Keep all tasks of the hosted app on its virtual display. Some apps start helper
+     * activities with NEW_TASK through a service/application context, which can otherwise
+     * default to display 0. This runs as a lightweight watchdog while the window is active.
+     */
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    fun pinTasksToDisplay(packageName: String, displayId: Int): Int {
+        if (displayId == Display.DEFAULT_DISPLAY) return 0
+        val service = activityTaskService() ?: return 0
+        val rootTaskId = rootTaskIdOnDisplay(service, displayId, packageName)
+        val tasks = runningTasks(service).filter { task ->
+            taskDisplayId(task) == Display.DEFAULT_DISPLAY && taskPackage(task) == packageName
+        }
+        var moved = 0
+        tasks.forEach { task ->
+            if (moveTaskToDisplay(service, task.taskId, displayId, rootTaskId)) {
+                moved++
             }
         }
+        if (moved > 0) {
+            Log.i(TAG, "Moved $moved task(s) of $packageName to display $displayId")
+        }
+        return moved
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun moveTaskToDisplay(
+        service: Any,
+        taskId: Int,
+        displayId: Int,
+        rootTaskId: Int?
+    ): Boolean {
+        val moveTaskToRootTask = service.javaClass.methods.firstOrNull { method ->
+            method.name == "moveTaskToRootTask" &&
+                    method.parameterTypes.size == 3 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[2] == Boolean::class.javaPrimitiveType
+        }
+        if (moveTaskToRootTask != null && rootTaskId != null) {
+            val moved = runCatching {
+                moveTaskToRootTask.invoke(service, taskId, rootTaskId, true)
+            }.isSuccess
+            if (moved) return true
+        }
+
+        val moveRootTaskToDisplay = service.javaClass.methods.firstOrNull { method ->
+            method.name == "moveRootTaskToDisplay" &&
+                    method.parameterTypes.size == 2 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Int::class.javaPrimitiveType
+        } ?: return false
+        return runCatching {
+            moveRootTaskToDisplay.invoke(service, taskId, displayId)
+        }.isSuccess
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun rootTaskIdOnDisplay(
+        service: Any,
+        displayId: Int,
+        packageName: String
+    ): Int? {
+        getRootTaskInfoOnDisplay(service, displayId)?.let { return it }
+        val allRootTaskInfos = service.javaClass.methods.firstOrNull { method ->
+            method.name == "getAllRootTaskInfosOnDisplay" &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType
+        }
+        if (allRootTaskInfos != null) {
+            val roots = runCatching {
+                allRootTaskInfos.invoke(service, displayId) as? List<*>
+            }.getOrNull().orEmpty()
+            roots.firstNotNullOfOrNull { readInt(it ?: return@firstNotNullOfOrNull null, "taskId") }
+                ?.let { return it }
+        }
+        return runningTasks(service)
+            .firstOrNull { taskDisplayId(it) == displayId && taskPackage(it) == packageName }
+            ?.taskId
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun getRootTaskInfoOnDisplay(service: Any, displayId: Int): Int? {
+        val method = service.javaClass.methods.firstOrNull { candidate ->
+            candidate.name == "getRootTaskInfoOnDisplay" &&
+                    candidate.parameterTypes.size == 3 &&
+                    candidate.parameterTypes.all { it == Int::class.javaPrimitiveType }
+        } ?: return null
+        val info = runCatching {
+            method.invoke(service, 1, 1, displayId)
+        }.getOrNull() ?: return null
+        return readInt(info, "taskId")
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun runningTasks(service: Any): List<ActivityManager.RunningTaskInfo> {
+        val atmClass = runCatching {
+            Class.forName("android.app.ActivityTaskManager")
+        }.getOrNull()
+        val staticGetTasks = atmClass?.methods?.firstOrNull { method ->
+            method.name == "getTasks" &&
+                    java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                    method.parameterTypes.size >= 3 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+                    method.parameterTypes[2] == Boolean::class.javaPrimitiveType
+        }
+        if (staticGetTasks != null) {
+            val result = runCatching {
+                staticGetTasks.invoke(null, 100, false, false)
+            }.getOrNull()
+            if (result is List<*>) {
+                return result.filterIsInstance<ActivityManager.RunningTaskInfo>()
+            }
+        }
+
+        val getTasks = service.javaClass.methods.firstOrNull { method ->
+            method.name == "getTasks" &&
+                    method.parameterTypes.isNotEmpty() &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType
+        } ?: return emptyList()
+        val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
+        getTasks.parameterTypes.forEachIndexed { index, type ->
+            args[index] = when (type) {
+                Int::class.javaPrimitiveType ->
+                    if (index == getTasks.parameterTypes.lastIndex && index > 0) {
+                        Display.INVALID_DISPLAY
+                    } else {
+                        100
+                    }
+
+                Boolean::class.javaPrimitiveType -> false
+                else -> null
+            }
+        }
+        return runCatching {
+            (getTasks.invoke(service, *args) as? List<*>)
+                ?.filterIsInstance<ActivityManager.RunningTaskInfo>()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun activityTaskService(): Any? = runCatching {
+        Class.forName("android.app.ActivityTaskManager")
+            .getMethod("getService")
+            .invoke(null)
+    }.getOrNull()
+
+    private fun taskPackage(task: Any): String? =
+        componentPackage(readObject(task, "topActivity"))
+            ?: componentPackage(readObject(task, "baseActivity"))
+            ?: componentPackage(readObject(task, "realActivity"))
+
+    private fun componentPackage(component: Any?): String? = when (component) {
+        is ComponentName -> component.packageName
+        null -> null
+        else -> runCatching {
+            component.javaClass.getMethod("getPackageName").invoke(component) as? String
+        }.getOrNull()
+    }
+
+    private fun readObject(instance: Any, fieldName: String): Any? {
+        var type: Class<*>? = instance.javaClass
+        while (type != null) {
+            runCatching {
+                val field = type.getDeclaredField(fieldName)
+                field.isAccessible = true
+                return field.get(instance)
+            }
+            type = type.superclass
+        }
+        return null
     }
 
     /**
@@ -194,7 +346,7 @@ object SecondaryDisplayManager {
         val service = atmClass.getMethod("getService").invoke(null) ?: return
         val getTasks = service.javaClass.methods.firstOrNull { method ->
             method.name == "getTasks" &&
-                method.parameterTypes.firstOrNull() == Int::class.javaPrimitiveType
+                    method.parameterTypes.firstOrNull() == Int::class.javaPrimitiveType
         } ?: return
 
         val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
@@ -214,9 +366,9 @@ object SecondaryDisplayManager {
         val taskId = readInt(task, "taskId") ?: return
         val resizeTask = service.javaClass.methods.firstOrNull { method ->
             method.name == "resizeTask" &&
-                method.parameterTypes.size == 3 &&
-                method.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                method.parameterTypes[1] == Rect::class.java
+                    method.parameterTypes.size == 3 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Rect::class.java
         } ?: return
         resizeTask.invoke(service, taskId, bounds, 0)
     }

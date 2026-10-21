@@ -26,10 +26,13 @@ object HiddenApiAccess {
                 runtime,
                 arrayOf(
                     "Landroid/hardware/input/InputManager;",
+                    "Landroid/hardware/display/",
                     "Landroid/view/MotionEvent;",
                     "Landroid/view/InputEvent;",
                     "Landroid/app/ActivityTaskManager;",
-                    "Landroid/app/ActivityManager;"
+                    "Landroid/app/ActivityManager;",
+                    "Landroid/app/ActivityManager$",
+                    "Landroid/app/TaskInfo;"
                 )
             )
         }.onFailure {

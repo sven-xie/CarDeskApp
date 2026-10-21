@@ -9,6 +9,9 @@ import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Log
@@ -65,6 +68,8 @@ class AppWindowHostView @JvmOverloads constructor(
     private var displayHeight = 0
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
+    private val taskPinHandler = Handler(Looper.getMainLooper())
+    private var taskPinRunnable: Runnable? = null
 
     val currentPackageName: String?
         get() = currentPackage ?: requestedPackage
@@ -140,11 +145,6 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         if (virtualDisplay != null) {
             stopCurrentApp()
-            virtualDisplay?.display?.displayId?.let {
-                SecondaryDisplayManager.finishTasksOnDisplay(
-                    it
-                )
-            }
             releaseVirtualDisplay()
         }
         if (virtualDisplay == null && outputSurface != null) {
@@ -157,7 +157,6 @@ class AppWindowHostView @JvmOverloads constructor(
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
-        virtualDisplay?.display?.displayId?.let { SecondaryDisplayManager.finishTasksOnDisplay(it) }
         releaseVirtualDisplay()
         showQuickLaunch()
         onAppChanged?.invoke(null)
@@ -248,16 +247,36 @@ class AppWindowHostView @JvmOverloads constructor(
         val width = displayWidth
         val height = displayHeight
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
-        val secureFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE
-        val compatibleFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-        val privateFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
 
-        virtualDisplay = createVirtualDisplay(name, width, height, surface, secureFlags)
-            ?: createVirtualDisplay(name, width, height, surface, compatibleFlags)
-                    ?: createVirtualDisplay(name, width, height, surface, privateFlags)
+        val secureTrustedFlags = systemDisplayFlags(includeFocus = true)
+        val secureFlags = systemDisplayFlags(includeFocus = false)
+        val secureNoTrustFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                FLAG_SUPPORTS_TOUCH or
+                FLAG_DESTROY_CONTENT_ON_REMOVAL
+        val compatibleFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                FLAG_SUPPORTS_TOUCH or
+                FLAG_DESTROY_CONTENT_ON_REMOVAL
+        val privateFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                FLAG_SUPPORTS_TOUCH or
+                FLAG_DESTROY_CONTENT_ON_REMOVAL
+
+        val attempts = linkedSetOf(
+            secureTrustedFlags,
+            secureFlags,
+            secureNoTrustFlags,
+            compatibleFlags,
+            privateFlags
+        )
+        attempts.forEach { flags ->
+            if (virtualDisplay != null) return@forEach
+            virtualDisplay = createVirtualDisplay(name, width, height, surface, flags)
+            if (virtualDisplay != null) {
+                Log.i(TAG, "Created virtual display with flags=0x${flags.toString(16)}")
+            }
+        }
 
         if (virtualDisplay == null) {
             showPlaceholder(
@@ -267,6 +286,11 @@ class AppWindowHostView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Prefer the hidden DisplayManagerGlobal + VirtualDisplayConfig path so trusted/secure
+     * system flags reach DisplayManagerService. Fall back to the public DisplayManager API
+     * on images that restrict the hidden class.
+     */
     private fun createVirtualDisplay(
         name: String,
         width: Int,
@@ -274,18 +298,80 @@ class AppWindowHostView @JvmOverloads constructor(
         surface: Surface,
         flags: Int
     ): VirtualDisplay? {
+        return createSystemVirtualDisplay(name, width, height, surface, flags)
+            ?: runCatching {
+                displayManager?.createVirtualDisplay(
+                    name,
+                    width,
+                    height,
+                    densityDpi,
+                    surface,
+                    flags
+                )
+            }.onFailure {
+                Log.w(TAG, "Unable to create virtual display with flags $flags", it)
+            }.getOrNull()
+    }
+
+    private fun createSystemVirtualDisplay(
+        name: String,
+        width: Int,
+        height: Int,
+        surface: Surface,
+        flags: Int
+    ): VirtualDisplay? {
         return runCatching {
-            displayManager?.createVirtualDisplay(
-                name,
-                width,
-                height,
-                densityDpi,
-                surface,
-                flags
-            )
+            val builderClass =
+                Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
+            val builder = builderClass.getConstructor(
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            ).newInstance(name, width, height, densityDpi)
+            builderClass.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
+            builderClass.getMethod("setFlags", Int::class.javaPrimitiveType)
+                .invoke(builder, flags)
+            val config = builderClass.getMethod("build").invoke(builder)
+            val configClass = Class.forName("android.hardware.display.VirtualDisplayConfig")
+            val callbackClass =
+                Class.forName("android.hardware.display.VirtualDisplay\$Callback")
+            val globalClass =
+                Class.forName("android.hardware.display.DisplayManagerGlobal")
+            val global = globalClass.getMethod("getInstance").invoke(null)
+            val create = globalClass.methods.firstOrNull { method ->
+                method.name == "createVirtualDisplay" &&
+                        method.parameterTypes.size == 5 &&
+                        method.parameterTypes[2] == configClass &&
+                        method.parameterTypes[3] == callbackClass
+            } ?: return null
+            create.invoke(
+                global,
+                context,
+                null,
+                config,
+                null,
+                Handler(Looper.getMainLooper())
+            ) as? VirtualDisplay
         }.onFailure {
-            Log.w(TAG, "Unable to create virtual display with flags $flags", it)
+            Log.d(TAG, "DisplayManagerGlobal path unavailable", it)
         }.getOrNull()
+    }
+
+    private fun systemDisplayFlags(includeFocus: Boolean): Int {
+        var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                FLAG_SUPPORTS_TOUCH or
+                FLAG_DESTROY_CONTENT_ON_REMOVAL or
+                FLAG_TRUSTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            flags = flags or FLAG_ALWAYS_UNLOCKED
+        }
+        if (includeFocus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            flags = flags or FLAG_OWN_FOCUS
+        }
+        return flags
     }
 
     private fun resizeVirtualDisplay(width: Int, height: Int) {
@@ -315,10 +401,12 @@ class AppWindowHostView @JvmOverloads constructor(
         try {
             context.startActivity(launchIntent, options.toBundle())
             currentPackage = packageName
+            startTaskPinning(packageName, display.display.displayId)
             content.appTexture.visibility = VISIBLE
             content.appPlaceholder.visibility = GONE
             onAppChanged?.invoke(label)
         } catch (error: Exception) {
+            stopTaskPinning()
             Log.w(TAG, "Unable to launch $packageName in window", error)
             showPlaceholder(
                 context.getString(R.string.window_start_failed),
@@ -341,9 +429,31 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun releaseVirtualDisplay() {
+        stopTaskPinning()
+        virtualDisplay?.display?.displayId?.let {
+            SecondaryDisplayManager.finishTasksOnDisplay(it)
+        }
         virtualDisplay?.release()
         virtualDisplay = null
         currentPackage = null
+    }
+
+    private fun startTaskPinning(packageName: String, displayId: Int) {
+        stopTaskPinning()
+        val runnable = object : Runnable {
+            override fun run() {
+                if (taskPinRunnable !== this) return
+                SecondaryDisplayManager.pinTasksToDisplay(packageName, displayId)
+                taskPinHandler.postDelayed(this, TASK_PIN_INTERVAL_MS)
+            }
+        }
+        taskPinRunnable = runnable
+        taskPinHandler.post(runnable)
+    }
+
+    private fun stopTaskPinning() {
+        taskPinRunnable?.let { taskPinHandler.removeCallbacks(it) }
+        taskPinRunnable = null
     }
 
     fun setQuickLaunchApps(apps: List<AppInfo>) {
@@ -452,5 +562,11 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private companion object {
         const val TAG = "AppWindowHost"
+        const val TASK_PIN_INTERVAL_MS = 700L
+        const val FLAG_SUPPORTS_TOUCH = 1 shl 6
+        const val FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
+        const val FLAG_TRUSTED = 1 shl 10
+        const val FLAG_ALWAYS_UNLOCKED = 1 shl 12
+        const val FLAG_OWN_FOCUS = 1 shl 14
     }
 }
