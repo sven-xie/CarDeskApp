@@ -1,6 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun mailConfig(key: String): String = localProperties.getProperty(key, "")
 
 android {
     namespace = "com.sven.cardesk"
@@ -14,6 +25,12 @@ android {
         targetSdk = 29
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "MAIL_SMTP_HOST", "\"${mailConfig("mail.smtp.host")}\"")
+        buildConfigField("String", "MAIL_SMTP_PORT", "\"${mailConfig("mail.smtp.port")}\"")
+        buildConfigField("String", "MAIL_FROM", "\"${mailConfig("mail.from")}\"")
+        buildConfigField("String", "MAIL_PASSWORD", "\"${mailConfig("mail.password")}\"")
+        buildConfigField("String", "MAIL_TO", "\"${mailConfig("mail.to")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,6 +50,19 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
+    }
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE.md",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE.md",
+                "META-INF/NOTICE.txt",
+                "META-INF/DEPENDENCIES",
+                "META-INF/ASL2.0"
+            )
+        }
     }
     lint {
         abortOnError = false
@@ -51,6 +81,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gson)
     implementation(libs.wechat.sdk)
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

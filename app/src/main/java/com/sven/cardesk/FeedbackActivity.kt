@@ -10,9 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.LogReporter
 import com.sven.cardesk.databinding.ActivityFeedbackBinding
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class FeedbackActivity : AppCompatActivity() {
 
@@ -49,29 +47,18 @@ class FeedbackActivity : AppCompatActivity() {
             mapOf("has_contact" to contact.isNotBlank())
         )
         lifecycleScope.launch {
-            val report = withContext(Dispatchers.IO) {
-                LogReporter.buildReport(this@FeedbackActivity, content, contact)
-            }
-            if (report == null) {
-                binding.feedbackSubmit.isEnabled = true
-                toast(getString(R.string.about_feedback_failed))
-                AnalyticsTracker.track("feedback_report_failed")
-                return@launch
-            }
-            val launched = LogReporter.shareReport(
-                this@FeedbackActivity,
-                report,
-                content,
-                contact
-            )
-            if (launched) {
-                toast(getString(R.string.about_feedback_ready))
+            val result = LogReporter.send(this@FeedbackActivity, content, contact)
+            if (result.success) {
+                toast(getString(R.string.about_feedback_success))
                 AnalyticsTracker.track("feedback_report_ready")
                 finish()
             } else {
                 binding.feedbackSubmit.isEnabled = true
-                toast(getString(R.string.about_feedback_no_app, report.absolutePath))
-                AnalyticsTracker.track("feedback_report_no_app")
+                toast(getString(R.string.about_feedback_send_failed))
+                AnalyticsTracker.track(
+                    "feedback_report_failed",
+                    mapOf("error" to result.error.orEmpty())
+                )
             }
         }
     }

@@ -75,12 +75,10 @@ import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.widget.WindowBoardView
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -208,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updatePerformance()
         updateCommonApps()
-        maybePromptCrashReport()
+        autoReportCrashesIfEnabled()
         binding.windowBoard.post {
             windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
         }
@@ -1322,43 +1320,24 @@ class MainActivity : AppCompatActivity() {
         dockBindings.media.dockPlayPause.alpha = 1f
     }
 
-    private fun maybePromptCrashReport() {
+    private fun autoReportCrashesIfEnabled() {
         if (crashPromptShown) return
+        crashPromptShown = true
         if (!preferences.autoCrashReportEnabled) return
         val crashes = CrashHandler.crashFiles(this)
         if (crashes.isEmpty()) return
-        crashPromptShown = true
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.about_crash_prompt_title)
-            .setMessage(R.string.about_crash_prompt_message)
-            .setPositiveButton(R.string.about_crash_prompt_send) { _, _ ->
-                AnalyticsTracker.track("crash_report_send_click")
-                lifecycleScope.launch {
-                    val report = withContext(Dispatchers.IO) {
-                        LogReporter.buildReport(this@MainActivity, "崩溃日志自动上报", "")
-                    }
-                    if (report == null) {
-                        toast(getString(R.string.about_update_failed))
-                        return@launch
-                    }
-                    val launched = LogReporter.shareReport(
-                        this@MainActivity,
-                        report,
-                        "崩溃日志自动上报",
-                        ""
-                    )
-                    if (launched) {
-                        CrashHandler.clearReported(this@MainActivity, crashes)
-                        AnalyticsTracker.track("crash_report_sent")
-                    } else {
-                        toast(getString(R.string.about_feedback_no_app, report.absolutePath))
-                    }
-                }
+        lifecycleScope.launch {
+            val result = LogReporter.send(this@MainActivity, "崩溃日志自动上报", "")
+            if (result.success) {
+                CrashHandler.clearReported(this@MainActivity, crashes)
+                AnalyticsTracker.track("crash_report_sent")
+            } else {
+                AnalyticsTracker.track(
+                    "crash_report_failed",
+                    mapOf("error" to result.error.orEmpty())
+                )
             }
-            .setNegativeButton(R.string.about_crash_prompt_ignore) { _, _ ->
-                AnalyticsTracker.track("crash_report_ignored")
-            }
-            .show()
+        }
     }
 
     private fun showMediaAccessDialog() {

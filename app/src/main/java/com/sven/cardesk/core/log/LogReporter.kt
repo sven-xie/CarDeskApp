@@ -1,8 +1,6 @@
 package com.sven.cardesk.core.log
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -12,33 +10,17 @@ import java.util.zip.ZipOutputStream
 
 object LogReporter {
 
-    private const val SUPPORT_EMAIL = "734959704@qq.com"
     private const val MAX_FILES_PER_TYPE = 5
 
-    data class ReportResult(
+    data class SendResult(
+        val success: Boolean,
         val file: File?,
-        val launched: Boolean
+        val error: String? = null
     )
 
-    fun share(context: Context, summary: String, contact: String): ReportResult {
-        val report = buildReport(context, summary, contact) ?: return ReportResult(null, false)
-        return ReportResult(report, shareReport(context, report, summary, contact))
-    }
-
-    fun shareReport(
-        context: Context,
-        report: File,
-        summary: String,
-        contact: String
-    ): Boolean {
-        val uri = runCatching {
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                report
-            )
-        }.getOrNull() ?: return false
-
+    suspend fun send(context: Context, summary: String, contact: String): SendResult {
+        val report = buildReport(context, summary, contact)
+            ?: return SendResult(false, null, "日志整理失败")
         val body = buildString {
             appendLine(summary)
             if (contact.isNotBlank()) {
@@ -47,18 +29,19 @@ object LogReporter {
             appendLine()
             append(AppLog.deviceInfo(context))
         }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
-            putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "车小伴日志上报")
-            putExtra(Intent.EXTRA_TEXT, body)
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val result = AutoMailSender.send("车小伴日志上报", body, listOf(report))
+        result.onSuccess {
+            runCatching { report.delete() }
+            AnalyticsTracker.track("log_mail_sent")
+        }.onFailure {
+            AppLog.e("Unable to send log mail", it)
+            AnalyticsTracker.track("log_mail_failed")
         }
-        return runCatching {
-            context.startActivity(Intent.createChooser(intent, "选择邮件应用发送日志"))
-            true
-        }.getOrDefault(false)
+        return SendResult(
+            success = result.isSuccess,
+            file = report,
+            error = result.exceptionOrNull()?.message
+        )
     }
 
     fun buildReport(context: Context, summary: String, contact: String): File? {
@@ -83,8 +66,7 @@ object LogReporter {
                 zip.write(info.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
 
-                val logFiles = AppLog.logFiles().take(MAX_FILES_PER_TYPE)
-                logFiles.forEach { file ->
+                AppLog.logFiles().take(MAX_FILES_PER_TYPE).forEach { file ->
                     zip.putNextEntry(ZipEntry("log/${file.name}"))
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()

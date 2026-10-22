@@ -577,7 +577,16 @@ class SettingsActivity : AppCompatActivity() {
             val info = runCatching { UpdateRepository.check(this@SettingsActivity) }.getOrNull()
             preferences.lastUpdateCheckAt = System.currentTimeMillis()
             updateLastUpdateText()
-            val remote = info?.versionCode ?: 0L
+            if (info == null) {
+                toast(getString(R.string.about_update_failed))
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to "failed")
+                )
+                binding.checkUpdateButton.isEnabled = true
+                return@launch
+            }
+            val remote = info.versionCode ?: 0L
             if (remote > current) {
                 toast(getString(R.string.about_update_found))
                 val updated = runCatching {
