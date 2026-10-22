@@ -818,67 +818,6 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="24dp"
                             android:fontFamily="sans-serif-medium"
-                            android:text="@string/about_help_us"
-                            android:textColor="@color/text_primary"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="14dp"
-                            android:text="@string/about_auto_crash_report"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp" />
-
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:orientation="horizontal">
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/autoReportOn"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="40dp"
-                                android:minWidth="76dp"
-                                android:text="@string/about_enable"
-                                android:textAllCaps="false"
-                                android:textColor="@color/text_primary"
-                                android:textSize="13sp"
-                                app:cornerRadius="20dp"
-                                app:strokeColor="@color/card_stroke" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/autoReportOff"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="40dp"
-                                android:layout_marginStart="10dp"
-                                android:minWidth="76dp"
-                                android:text="@string/about_disable"
-                                android:textAllCaps="false"
-                                android:textColor="@color/text_primary"
-                                android:textSize="13sp"
-                                app:cornerRadius="20dp"
-                                app:strokeColor="@color/card_stroke" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:lineSpacingMultiplier="1.25"
-                            android:text="@string/about_crash_report_desc"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="24dp"
-                            android:fontFamily="sans-serif-medium"
                             android:text="@string/about_agreements"
                             android:textColor="@color/text_primary"
                             android:textSize="20sp"

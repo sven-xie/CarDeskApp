@@ -46,8 +46,6 @@ import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AnalyticsTracker
-import com.sven.cardesk.core.log.CrashHandler
-import com.sven.cardesk.core.log.LogReporter
 import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.PerformanceMonitor
@@ -110,7 +108,6 @@ class MainActivity : AppCompatActivity() {
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var restoringWindows = false
-    private var crashPromptShown = false
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -206,7 +203,6 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updatePerformance()
         updateCommonApps()
-        autoReportCrashesIfEnabled()
         binding.windowBoard.post {
             windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
         }
@@ -1318,26 +1314,6 @@ class MainActivity : AppCompatActivity() {
         }
         dockBindings.media.dockPlayPause.isEnabled = true
         dockBindings.media.dockPlayPause.alpha = 1f
-    }
-
-    private fun autoReportCrashesIfEnabled() {
-        if (crashPromptShown) return
-        crashPromptShown = true
-        if (!preferences.autoCrashReportEnabled) return
-        val crashes = CrashHandler.crashFiles(this)
-        if (crashes.isEmpty()) return
-        lifecycleScope.launch {
-            val result = LogReporter.send(this@MainActivity, "崩溃日志自动上报", "")
-            if (result.success) {
-                CrashHandler.clearReported(this@MainActivity, crashes)
-                AnalyticsTracker.track("crash_report_sent")
-            } else {
-                AnalyticsTracker.track(
-                    "crash_report_failed",
-                    mapOf("error" to result.error.orEmpty())
-                )
-            }
-        }
     }
 
     private fun showMediaAccessDialog() {

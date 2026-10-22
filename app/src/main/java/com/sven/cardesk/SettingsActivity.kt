@@ -101,7 +101,6 @@ class SettingsActivity : AppCompatActivity() {
         updateAccount()
         updateSecondaryStatus()
         updateBackgroundUi()
-        updateAutoReportUi()
     }
 
     override fun onPause() {
@@ -522,7 +521,6 @@ class SettingsActivity : AppCompatActivity() {
         val version = packageInfo?.versionName ?: "1.0"
         binding.versionText.text = getString(R.string.settings_version_edition, version)
         updateLastUpdateText()
-        updateAutoReportUi()
 
         binding.checkUpdateButton.setOnClickListener { checkForUpdate() }
         binding.feedbackButton.setOnClickListener {
@@ -542,8 +540,6 @@ class SettingsActivity : AppCompatActivity() {
                 getString(R.string.about_website_url)
             )
         }
-        binding.autoReportOn.setOnClickListener { setAutoCrashReport(true) }
-        binding.autoReportOff.setOnClickListener { setAutoCrashReport(false) }
         binding.agreementUser.setOnClickListener {
             openAgreement(
                 R.string.settings_agreement_user,
@@ -618,42 +614,6 @@ class SettingsActivity : AppCompatActivity() {
                 SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(last))
             )
         }
-    }
-
-    private fun setAutoCrashReport(enabled: Boolean) {
-        preferences.autoCrashReportEnabled = enabled
-        updateAutoReportUi()
-        AnalyticsTracker.track(
-            "about_auto_crash_report",
-            mapOf("enabled" to enabled)
-        )
-    }
-
-    private fun updateAutoReportUi() {
-        val enabled = preferences.autoCrashReportEnabled
-        applyAutoReportStyle(binding.autoReportOn, enabled)
-        applyAutoReportStyle(binding.autoReportOff, !enabled)
-    }
-
-    private fun applyAutoReportStyle(
-        button: com.google.android.material.button.MaterialButton,
-        selected: Boolean
-    ) {
-        button.backgroundTintList = ColorStateList.valueOf(
-            if (selected) ContextCompat.getColor(this, R.color.accent_cyan) else Color.TRANSPARENT
-        )
-        button.strokeColor = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (selected) R.color.accent_cyan else R.color.card_stroke
-            )
-        )
-        button.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (selected) R.color.white else R.color.text_primary
-            )
-        )
     }
 
     private fun showHowTo() {

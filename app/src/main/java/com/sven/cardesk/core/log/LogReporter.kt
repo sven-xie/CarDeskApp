@@ -78,11 +78,6 @@ object LogReporter {
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-                CrashHandler.crashFiles(context).take(MAX_FILES_PER_TYPE).forEach { file ->
-                    zip.putNextEntry(ZipEntry("crash/${file.name}"))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
             }
             zipFile
         }.onFailure { AppLog.e("Unable to build log report", it) }.getOrNull()

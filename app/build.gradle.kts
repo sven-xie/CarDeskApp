@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.wechat.sdk)
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    implementation("com.tencent.bugly:crashreport:4.1.9")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

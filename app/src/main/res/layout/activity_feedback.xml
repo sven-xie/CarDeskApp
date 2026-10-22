@@ -101,7 +101,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:lineSpacingMultiplier="1.25"
-                        android:text="@string/about_crash_report_desc"
+                        android:text="@string/about_feedback_log_desc"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 
