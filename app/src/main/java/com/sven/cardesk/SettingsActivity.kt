@@ -2,6 +2,7 @@ package com.sven.cardesk
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
@@ -28,15 +29,20 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
+import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
+import com.sven.cardesk.update.AppUpdateManager
+import com.sven.cardesk.update.UpdateRepository
 import com.sven.cardesk.databinding.ActivitySettingsBinding
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
@@ -72,6 +78,7 @@ class SettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         preferences = DesktopPreferences(this)
+        AnalyticsTracker.track("settings_open")
 
         binding.settingsToolbar.setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
@@ -94,6 +101,7 @@ class SettingsActivity : AppCompatActivity() {
         updateAccount()
         updateSecondaryStatus()
         updateBackgroundUi()
+        updateAutoReportUi()
     }
 
     override fun onPause() {
@@ -512,26 +520,143 @@ class SettingsActivity : AppCompatActivity() {
             packageManager.getPackageInfo(packageName, 0)
         }.getOrNull()
         val version = packageInfo?.versionName ?: "1.0"
-        binding.versionText.text = getString(R.string.settings_version, version)
-        binding.packageText.text = getString(R.string.settings_package, packageName)
+        binding.versionText.text = getString(R.string.settings_version_edition, version)
+        updateLastUpdateText()
+        updateAutoReportUi()
+
+        binding.checkUpdateButton.setOnClickListener { checkForUpdate() }
+        binding.feedbackButton.setOnClickListener {
+            AnalyticsTracker.track("about_feedback_click")
+            startActivity(Intent(this, FeedbackActivity::class.java))
+        }
+        binding.howToButton.setOnClickListener {
+            AnalyticsTracker.track("about_how_to_click")
+            showHowTo()
+        }
+        binding.aboutWebsite.isClickable = true
+        binding.aboutWebsite.setOnClickListener {
+            AnalyticsTracker.track("about_website_click")
+            WebViewActivity.start(
+                this,
+                getString(R.string.app_name),
+                getString(R.string.about_website_url)
+            )
+        }
+        binding.autoReportOn.setOnClickListener { setAutoCrashReport(true) }
+        binding.autoReportOff.setOnClickListener { setAutoCrashReport(false) }
         binding.agreementUser.setOnClickListener {
-            openAgreement(R.string.settings_agreement_user, R.string.settings_agreement_user_url)
+            openAgreement(
+                R.string.settings_agreement_user,
+                R.string.settings_agreement_user_url,
+                "user"
+            )
         }
         binding.agreementPrivacy.setOnClickListener {
             openAgreement(
                 R.string.settings_agreement_privacy,
-                R.string.settings_agreement_privacy_url
+                R.string.settings_agreement_privacy_url,
+                "privacy"
             )
         }
         binding.agreementMember.setOnClickListener {
             openAgreement(
                 R.string.settings_agreement_member,
-                R.string.settings_agreement_member_url
+                R.string.settings_agreement_member_url,
+                "member"
+            )
+        }
+        AnalyticsTracker.track("about_show")
+    }
+
+    private fun checkForUpdate() {
+        AnalyticsTracker.track("about_check_update_click")
+        toast(getString(R.string.about_checking_update))
+        binding.checkUpdateButton.isEnabled = false
+        lifecycleScope.launch {
+            val current = UpdateRepository.currentVersionCode(this@SettingsActivity)
+            val info = runCatching { UpdateRepository.check(this@SettingsActivity) }.getOrNull()
+            preferences.lastUpdateCheckAt = System.currentTimeMillis()
+            updateLastUpdateText()
+            val remote = info?.versionCode ?: 0L
+            if (remote > current) {
+                toast(getString(R.string.about_update_found))
+                val updated = runCatching {
+                    AppUpdateManager.checkAndInstallNow(this@SettingsActivity)
+                }.getOrDefault(false)
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to if (updated) "installed" else "failed")
+                )
+                if (!updated) toast(getString(R.string.about_update_failed))
+            } else {
+                toast(getString(R.string.about_update_latest))
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to "latest")
+                )
+            }
+            binding.checkUpdateButton.isEnabled = true
+        }
+    }
+
+    private fun updateLastUpdateText() {
+        val last = preferences.lastUpdateCheckAt
+        binding.lastUpdateText.text = if (last <= 0L) {
+            getString(R.string.about_last_update_never)
+        } else {
+            getString(
+                R.string.about_last_update,
+                SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(last))
             )
         }
     }
 
-    private fun openAgreement(titleRes: Int, urlRes: Int) {
+    private fun setAutoCrashReport(enabled: Boolean) {
+        preferences.autoCrashReportEnabled = enabled
+        updateAutoReportUi()
+        AnalyticsTracker.track(
+            "about_auto_crash_report",
+            mapOf("enabled" to enabled)
+        )
+    }
+
+    private fun updateAutoReportUi() {
+        val enabled = preferences.autoCrashReportEnabled
+        applyAutoReportStyle(binding.autoReportOn, enabled)
+        applyAutoReportStyle(binding.autoReportOff, !enabled)
+    }
+
+    private fun applyAutoReportStyle(
+        button: com.google.android.material.button.MaterialButton,
+        selected: Boolean
+    ) {
+        button.backgroundTintList = ColorStateList.valueOf(
+            if (selected) ContextCompat.getColor(this, R.color.accent_cyan) else Color.TRANSPARENT
+        )
+        button.strokeColor = ColorStateList.valueOf(
+            ContextCompat.getColor(
+                this,
+                if (selected) R.color.accent_cyan else R.color.card_stroke
+            )
+        )
+        button.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (selected) R.color.white else R.color.text_primary
+            )
+        )
+    }
+
+    private fun showHowTo() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.about_help_title)
+            .setMessage(R.string.about_help_message)
+            .setPositiveButton(R.string.about_ok, null)
+            .show()
+    }
+
+    private fun openAgreement(titleRes: Int, urlRes: Int, type: String) {
+        AnalyticsTracker.track("about_agreement_click", mapOf("type" to type))
         WebViewActivity.start(this, getString(titleRes), getString(urlRes))
     }
 

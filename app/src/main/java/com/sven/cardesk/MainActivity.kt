@@ -45,7 +45,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.core.background.DesktopBackgroundController
+import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.CrashHandler
+import com.sven.cardesk.core.log.LogReporter
 import com.sven.cardesk.core.location.LocationProvider
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.PerformanceMonitor
 import com.sven.cardesk.core.weather.WeatherInfo
 import com.sven.cardesk.core.weather.WeatherRepository
@@ -71,10 +75,12 @@ import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.widget.WindowBoardView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var restoringWindows = false
+    private var crashPromptShown = false
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -143,6 +150,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLog.i("MainActivity onCreate")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -200,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updatePerformance()
         updateCommonApps()
+        maybePromptCrashReport()
         binding.windowBoard.post {
             windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
         }
@@ -432,6 +441,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openWindowOnDefaultDisplay(index: Int) {
         val window = binding.windowBoard.windowAt(index) ?: return
+        AnalyticsTracker.track("window_fullscreen_click", mapOf("index" to index))
         if (!window.appWindowHost.openOnDefaultDisplay()) {
             toast(getString(R.string.window_start_failed))
         }
@@ -459,6 +469,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearWindow(index: Int) {
+        AnalyticsTracker.track("window_close_click", mapOf("index" to index))
         if (fullscreenWindowIndex == index) {
             toggleFullscreen(index)
         }
@@ -548,6 +559,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupDock() {
         dockBindings.actions.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
         dockBindings.actions.dockSettings.setOnClickListener {
+            AnalyticsTracker.track("settings_click")
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         dockBindings.media.dockPrevious.setOnClickListener {
@@ -1010,6 +1022,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAppDrawer() {
         if (isDrawerOpen) return
+        AnalyticsTracker.track("app_drawer_open")
         isDrawerOpen = true
         binding.appDrawer.animate().cancel()
         binding.appDrawer.visibility = View.VISIBLE
@@ -1059,6 +1072,10 @@ class MainActivity : AppCompatActivity() {
     private fun launchAppToWindow(index: Int, app: AppInfo) {
         val board = binding.windowBoard
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
+        AnalyticsTracker.track(
+            "app_launch",
+            mapOf("package" to app.packageName, "window" to windowIndex)
+        )
         if (windowIndex == board.windowCount - 1) {
             board.reserveQuickWindowSlot()
         }
@@ -1303,6 +1320,45 @@ class MainActivity : AppCompatActivity() {
         }
         dockBindings.media.dockPlayPause.isEnabled = true
         dockBindings.media.dockPlayPause.alpha = 1f
+    }
+
+    private fun maybePromptCrashReport() {
+        if (crashPromptShown) return
+        if (!preferences.autoCrashReportEnabled) return
+        val crashes = CrashHandler.crashFiles(this)
+        if (crashes.isEmpty()) return
+        crashPromptShown = true
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.about_crash_prompt_title)
+            .setMessage(R.string.about_crash_prompt_message)
+            .setPositiveButton(R.string.about_crash_prompt_send) { _, _ ->
+                AnalyticsTracker.track("crash_report_send_click")
+                lifecycleScope.launch {
+                    val report = withContext(Dispatchers.IO) {
+                        LogReporter.buildReport(this@MainActivity, "崩溃日志自动上报", "")
+                    }
+                    if (report == null) {
+                        toast(getString(R.string.about_update_failed))
+                        return@launch
+                    }
+                    val launched = LogReporter.shareReport(
+                        this@MainActivity,
+                        report,
+                        "崩溃日志自动上报",
+                        ""
+                    )
+                    if (launched) {
+                        CrashHandler.clearReported(this@MainActivity, crashes)
+                        AnalyticsTracker.track("crash_report_sent")
+                    } else {
+                        toast(getString(R.string.about_feedback_no_app, report.absolutePath))
+                    }
+                }
+            }
+            .setNegativeButton(R.string.about_crash_prompt_ignore) { _, _ ->
+                AnalyticsTracker.track("crash_report_ignored")
+            }
+            .show()
     }
 
     private fun showMediaAccessDialog() {

@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.util.Log
+import com.sven.cardesk.data.DesktopPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +47,7 @@ object AppUpdateManager {
             while (isActive) {
                 val result = runCatching { checkAndInstall(appContext) }
                 result.onFailure { Log.w(TAG, "Update check failed", it) }
+                DesktopPreferences(appContext).lastUpdateCheckAt = System.currentTimeMillis()
                 delay(
                     if (result.isSuccess) {
                         UpdateConfig.CHECK_INTERVAL_MS
@@ -55,6 +57,12 @@ object AppUpdateManager {
                 )
             }
         }
+    }
+
+    suspend fun checkAndInstallNow(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        DesktopPreferences(appContext).lastUpdateCheckAt = System.currentTimeMillis()
+        checkAndInstall(appContext)
     }
 
     private suspend fun checkAndInstall(context: Context): Boolean = withContext(Dispatchers.IO) {

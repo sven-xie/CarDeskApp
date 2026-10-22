@@ -72,6 +72,18 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    var autoCrashReportEnabled: Boolean
+        get() = preferences.getBoolean(KEY_AUTO_CRASH_REPORT, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_AUTO_CRASH_REPORT, value).apply()
+        }
+
+    var lastUpdateCheckAt: Long
+        get() = preferences.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+        set(value) {
+            preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+        }
+
     fun windowPackage(index: Int): String? =
         preferences.getString(KEY_WINDOW_PACKAGE_PREFIX + index, null)
 
@@ -139,6 +151,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
+        private const val KEY_AUTO_CRASH_REPORT = "auto_crash_report"
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"

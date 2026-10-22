@@ -1,0 +1,99 @@
+package com.sven.cardesk.core.log
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object AppLog {
+
+    private const val TAG = "CarDesk"
+    private const val KEEP_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
+    private val lock = Any()
+    private val fileDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    private val lineDateFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.getDefault())
+
+    @Volatile
+    private var logDir: File? = null
+
+    fun init(context: Context) {
+        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "log")
+        if (!dir.exists() && !dir.mkdirs()) {
+            Log.w(TAG, "Unable to create log directory: ${dir.absolutePath}")
+            return
+        }
+        logDir = dir
+        cleanOldLogs(dir)
+    }
+
+    fun i(message: String) = write("I", message)
+
+    fun w(message: String) = write("W", message)
+
+    fun e(message: String, throwable: Throwable? = null) {
+        write("E", message)
+        if (throwable != null) {
+            write("E", Log.getStackTraceString(throwable))
+        }
+    }
+
+    fun event(name: String, params: Map<String, Any?> = emptyMap()) {
+        val detail = if (params.isEmpty()) {
+            name
+        } else {
+            name + " " + params.entries.joinToString(" ") { "${it.key}=${it.value}" }
+        }
+        write("EVENT", detail)
+    }
+
+    fun logFiles(): List<File> {
+        val dir = logDir ?: return emptyList()
+        return dir.listFiles { file -> file.isFile && file.extension == "log" }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+    }
+
+    fun logDirectory(): File? = logDir
+
+    private fun write(level: String, message: String) {
+        when (level) {
+            "E" -> Log.e(TAG, message)
+            "W" -> Log.w(TAG, message)
+            else -> Log.i(TAG, message)
+        }
+        val dir = logDir ?: return
+        synchronized(lock) {
+            runCatching {
+                val file = File(dir, "desk-${fileDateFormat.format(Date())}.log")
+                file.appendText("${lineDateFormat.format(Date())} $level $message\n")
+            }
+        }
+    }
+
+    private fun cleanOldLogs(dir: File) {
+        val cutoff = System.currentTimeMillis() - KEEP_DAYS_MS
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun deviceInfo(context: Context): String {
+        val packageInfo = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        return buildString {
+            appendLine("品牌：${Build.BRAND}")
+            appendLine("厂商：${Build.MANUFACTURER}")
+            appendLine("型号：${Build.MODEL}")
+            appendLine("系统：Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            appendLine("APP 版本：${packageInfo?.versionName ?: "unknown"} (${packageInfo?.longVersionCode ?: 0})")
+            append("包名：${context.packageName}")
+        }
+    }
+}

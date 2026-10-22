@@ -209,8 +209,52 @@
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_about">关于</string>
-    <string name="settings_version">版本 %1$s</string>
-    <string name="settings_package">包名：%1$s</string>
+    <string name="settings_version_edition">版本 %1$s · 普通版</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_feedback">建议与反馈</string>
+    <string name="about_how_to">怎么用</string>
+    <string name="about_last_update">上次检查更新：%1$s</string>
+    <string name="about_last_update_never">上次检查更新：暂无记录</string>
+    <string name="about_author">作者</string>
+    <string name="about_author_value">车小伴团队</string>
+    <string name="about_douyin">抖音</string>
+    <string name="about_douyin_value">车小伴</string>
+    <string name="about_website">网站</string>
+    <string name="about_website_value">www.imycar.cn</string>
+    <string name="about_website_url">https://www.imycar.cn</string>
+    <string name="about_help_us">帮助我们改进</string>
+    <string name="about_auto_crash_report">自动发送崩溃报告</string>
+    <string name="about_enable">开启</string>
+    <string name="about_disable">关闭</string>
+    <string name="about_crash_report_desc">桌面万一崩溃，会自动记录异常堆栈、机型、系统版本和 APP 版本；开启后下次启动会提示您将崩溃日志上报给开发者。不上传账号密码，可随时关闭。</string>
+    <string name="about_agreements">协议与政策</string>
+    <string name="about_help_title">怎么用</string>
+    <string name="about_ok">知道了</string>
+    <string name="about_help_message">1. 桌面窗口横向排列，可拖动窗口顶部三点手柄交换位置，拖动窗口间分隔条调整宽度。
+
+2. 点击窗口顶部三点可全屏、关闭或查看应用信息。
+
+3. 点击底部操作栏可打开应用、设置、音乐和车辆快捷控制。
+
+4. 设置页可更换背景、快捷启动应用，并查看协议和反馈问题。</string>
+    <string name="about_checking_update">正在检查更新…</string>
+    <string name="about_update_latest">当前已是最新版本</string>
+    <string name="about_update_found">发现新版本，正在下载安装…</string>
+    <string name="about_update_failed">检查更新失败，请稍后重试</string>
+    <string name="about_feedback_title">建议与反馈</string>
+    <string name="about_feedback_desc">请描述遇到的问题或建议</string>
+    <string name="about_feedback_contact">联系方式（选填，QQ/微信/手机号）</string>
+    <string name="about_feedback_submit">提交并上报日志</string>
+    <string name="about_feedback_empty">请先填写反馈内容</string>
+    <string name="about_feedback_failed">日志整理失败，请稍后重试</string>
+    <string name="about_feedback_reporting">正在整理日志…</string>
+    <string name="about_feedback_ready">日志已准备好，请选择邮件应用发送</string>
+    <string name="about_feedback_no_app">未找到可用的邮件应用，日志已保存到：%1$s</string>
+    <string name="about_feedback_subject">车小伴日志上报</string>
+    <string name="about_crash_prompt_title">检测到上次异常退出</string>
+    <string name="about_crash_prompt_message">是否将崩溃日志发送给开发者？</string>
+    <string name="about_crash_prompt_send">发送</string>
+    <string name="about_crash_prompt_ignore">忽略</string>
     <string name="settings_agreement_user">用户协议</string>
     <string name="settings_agreement_privacy">隐私协议</string>
     <string name="settings_agreement_member">会员协议</string>
