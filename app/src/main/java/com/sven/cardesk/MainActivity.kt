@@ -199,6 +199,9 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updatePerformance()
         updateCommonApps()
+        binding.windowBoard.post {
+            windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
+        }
         requestCurrentLocation()
         startWeatherUpdates()
         handler.removeCallbacks(statusRunnable)
@@ -397,21 +400,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWindowMenu(index: Int, window: WindowAppBinding) {
-        val isFullscreen = binding.windowBoard.currentFullscreenIndex == index
+        val packageName = window.appWindowHost.currentPackageName
+        if (packageName.isNullOrBlank()) return
+        val icon = runCatching {
+            IconUtils.rounded(this, packageManager.getApplicationIcon(packageName))
+        }.getOrNull()
+        val label = window.appWindowHost.currentLabel ?: runCatching {
+            packageManager.getApplicationLabel(
+                packageManager.getApplicationInfo(packageName, 0)
+            ).toString()
+        }.getOrNull()
         val actions = listOf(
             WindowAction(
-                label = getString(
-                    if (isFullscreen) R.string.window_exit_fullscreen
-                    else R.string.window_fullscreen
-                ),
+                label = getString(R.string.window_fullscreen),
                 iconRes = R.drawable.ic_fullscreen,
                 iconColorRes = R.color.accent_cyan
-            ) { toggleFullscreen(index) },
-            WindowAction(
-                label = getString(R.string.window_choose_app),
-                iconRes = R.drawable.ic_apps,
-                iconColorRes = R.color.accent_purple
-            ) { showAllAppsPicker(index) },
+            ) { openWindowOnDefaultDisplay(index) },
             WindowAction(
                 label = getString(R.string.window_close),
                 iconRes = R.drawable.ic_close,
@@ -422,8 +426,17 @@ class MainActivity : AppCompatActivity() {
             context = this,
             anchor = window.windowDragHandle,
             windowWidthPx = window.root.width,
+            appIcon = icon,
+            appLabel = label,
             actions = actions
         ).show()
+    }
+
+    private fun openWindowOnDefaultDisplay(index: Int) {
+        val window = binding.windowBoard.windowAt(index) ?: return
+        if (!window.appWindowHost.openOnDefaultDisplay()) {
+            toast(getString(R.string.window_start_failed))
+        }
     }
 
     private fun toggleFullscreen(index: Int) {

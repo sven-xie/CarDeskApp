@@ -171,8 +171,8 @@ class DesktopPreferences(context: Context) {
         const val MAX_WINDOW_COUNT = 5
         const val MIN_RATIO = 0.2f
         const val MAX_RATIO = 0.8f
-        const val MIN_BOTTOM_BAR_HEIGHT = 50
+        const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
-        const val DEFAULT_BOTTOM_BAR_HEIGHT = 75
+        const val DEFAULT_BOTTOM_BAR_HEIGHT = 46
     }
 }

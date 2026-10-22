@@ -35,7 +35,7 @@
         android:clipToPadding="false"
         android:orientation="vertical"
         android:paddingHorizontal="0dp"
-        android:paddingTop="12dp"
+        android:paddingTop="8dp"
         android:paddingBottom="0dp">
 
         <com.sven.cardesk.widget.WindowBoardView
@@ -51,7 +51,7 @@
             layout="@layout/view_dock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
+            android:layout_marginTop="6dp" />
     </LinearLayout>
 
     <ImageButton

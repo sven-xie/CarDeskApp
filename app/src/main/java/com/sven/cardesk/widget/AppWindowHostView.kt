@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.util.Log
+import android.view.Display
 import android.view.InputEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -68,6 +69,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var appLaunchFailed = false
+    private var pendingWindowRestore: String? = null
     private val quickLaunchAdapter = QuickLaunchAdapter { app ->
         onQuickLaunchApp?.invoke(app)
     }
@@ -168,9 +170,36 @@ class AppWindowHostView @JvmOverloads constructor(
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
+        pendingWindowRestore = null
         releaseVirtualDisplay()
         showQuickLaunch()
         onAppChanged?.invoke(null)
+    }
+
+    fun openOnDefaultDisplay(): Boolean {
+        val packageName = currentPackage ?: requestedPackage ?: return false
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        stopTaskPinning()
+        releaseVirtualDisplay()
+        pendingWindowRestore = packageName
+        val options = ActivityOptions.makeBasic()
+            .setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+        return runCatching {
+            context.startActivity(launchIntent, options.toBundle())
+            true
+        }.getOrElse {
+            Log.w(TAG, "Unable to open $packageName on the default display", it)
+            pendingWindowRestore = null
+            launchApp(packageName)
+            false
+        }
+    }
+
+    fun restoreInWindowIfNeeded() {
+        val packageName = pendingWindowRestore ?: return
+        pendingWindowRestore = null
+        launchApp(packageName)
     }
 
     fun setResizeDeferred(deferred: Boolean) {

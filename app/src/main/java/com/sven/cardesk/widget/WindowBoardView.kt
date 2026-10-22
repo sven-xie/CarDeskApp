@@ -46,7 +46,7 @@ class WindowBoardView @JvmOverloads constructor(
         clipChildren = false
         isNestedScrollingEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setPadding(dp(8), dp(2), dp(8), dp(2))
     }
     private val resizeDecoration = ResizeDecoration()
     private val resizeTouchListener = ResizeTouchListener()
