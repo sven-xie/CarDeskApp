@@ -52,7 +52,14 @@ object LogReporter {
             ZipOutputStream(zipFile.outputStream().buffered()).use { zip ->
                 val info = buildString {
                     appendLine("车小伴日志上报")
-                    appendLine("时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}")
+                    appendLine(
+                        "时间：${
+                            SimpleDateFormat(
+                                "yyyy-MM-dd HH:mm:ss",
+                                Locale.getDefault()
+                            ).format(Date())
+                        }"
+                    )
                     if (contact.isNotBlank()) {
                         appendLine("联系方式：$contact")
                     }
