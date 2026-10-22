@@ -57,6 +57,7 @@ class WindowBoardView @JvmOverloads constructor(
     private var ratiosCustomized = false
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
+    private var windowShadowsEnabled = false
     private var dragging = false
     private var resizingIndex = -1
     private var resizeStartRatios = FloatArray(0)
@@ -484,16 +485,16 @@ class WindowBoardView @JvmOverloads constructor(
         index == items.lastIndex &&
                 items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
 
+    fun enableWindowShadows() {
+        if (windowShadowsEnabled) return
+        windowShadowsEnabled = true
+        items.forEach { it.binding.root.cardElevation = dpFloat(4f) }
+    }
+
     private fun updateDragHandleVisibility(item: WindowItem) {
         val empty = item.binding.appWindowHost.currentPackageName == null
         item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
-        item.binding.root.cardElevation = if (empty) 0f else dpFloat(4f)
-        item.binding.root.setCardBackgroundColor(
-            ContextCompat.getColor(
-                context,
-                if (empty) android.R.color.transparent else R.color.glass_surface
-            )
-        )
+        item.binding.root.cardElevation = if (windowShadowsEnabled) dpFloat(4f) else 0f
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())

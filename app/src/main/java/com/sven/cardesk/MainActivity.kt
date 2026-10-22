@@ -190,6 +190,7 @@ class MainActivity : AppCompatActivity() {
                 handler.postDelayed(glassRefreshRunnable, GLASS_VIDEO_REFRESH_MS)
             }
         }
+        binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
         applyWindowBoardConfiguration()
         applyBottomBarHeight()
         mediaSessionMonitor.start()
@@ -1230,6 +1231,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.backgroundScrim.draw(canvas)
         glassViews.forEach { it.setBackdrop(bitmap) }
+        binding.windowBoard.enableWindowShadows()
         val previous = glassBackdrop
         glassBackdrop = bitmap
         if (previous != null && previous !== bitmap) {
