@@ -3,6 +3,7 @@ package com.sven.cardesk.media
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
@@ -11,6 +12,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 
 class MediaSessionMonitor(
@@ -22,7 +24,8 @@ class MediaSessionMonitor(
         val title: String,
         val artist: String?,
         val artwork: Bitmap?,
-        val isPlaying: Boolean
+        val isPlaying: Boolean,
+        val packageName: String?
     )
 
     private val appContext = context.applicationContext
@@ -52,14 +55,12 @@ class MediaSessionMonitor(
         val hasMediaControl = appContext.checkSelfPermission(
             Manifest.permission.MEDIA_CONTENT_CONTROL
         ) == PackageManager.PERMISSION_GRANTED
-        val component = if (hasMediaControl) null else notificationListener
-        runCatching {
-            manager.addOnActiveSessionsChangedListener(listener, component)
-            updateController(manager.getActiveSessions(component))
-        }.onFailure {
-            Log.w(TAG, "Unable to listen to media sessions", it)
-            publish(null)
+        val component = if (hasMediaControl) {
+            null
+        } else {
+            ensureNotificationListener(notificationListener)
         }
+        registerSessions(manager, listener, component, allowRetry = true)
     }
 
     fun stop() {
@@ -70,6 +71,10 @@ class MediaSessionMonitor(
         }
         activeSessionsListener = null
         unregisterController()
+    }
+
+    fun play() {
+        controller?.transportControls?.play()
     }
 
     fun togglePlayPause() {
@@ -88,6 +93,87 @@ class MediaSessionMonitor(
 
     fun skipToNext() {
         controller?.transportControls?.skipToNext()
+    }
+
+    private fun registerSessions(
+        manager: MediaSessionManager,
+        listener: MediaSessionManager.OnActiveSessionsChangedListener,
+        component: ComponentName?,
+        allowRetry: Boolean
+    ) {
+        val sessions = runCatching { manager.getActiveSessions(component) }
+        val controllers = sessions.getOrNull()
+        if (controllers == null) {
+            if (allowRetry) {
+                handler.postDelayed({
+                    if (started) {
+                        registerSessions(manager, listener, component, allowRetry = false)
+                    }
+                }, 700L)
+            } else {
+                Log.w(TAG, "Unable to read media sessions", sessions.exceptionOrNull())
+                publish(null)
+            }
+            return
+        }
+        runCatching {
+            manager.addOnActiveSessionsChangedListener(listener, component)
+        }.onFailure {
+            Log.w(TAG, "Unable to add media session listener", it)
+        }
+        updateController(controllers)
+    }
+
+    private fun ensureNotificationListener(component: ComponentName): ComponentName {
+        if (isNotificationListenerEnabled(component)) return component
+        val notificationManager =
+            appContext.getSystemService(NotificationManager::class.java)
+        runCatching {
+            notificationManager?.javaClass
+                ?.getMethod(
+                    "setNotificationListenerAccessGranted",
+                    ComponentName::class.java,
+                    Boolean::class.javaPrimitiveType
+                )
+                ?.invoke(notificationManager, component, true)
+        }.onFailure {
+            Log.d(TAG, "Unable to grant notification listener access", it)
+        }
+        val current = Settings.Secure.getString(
+            appContext.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val flat = component.flattenToString()
+        if (current.split(':').none { it == flat }) {
+            val updated = if (current.isBlank()) flat else "$current:$flat"
+            runCatching {
+                Settings.Secure.putString(
+                    appContext.contentResolver,
+                    "enabled_notification_listeners",
+                    updated
+                )
+            }.onFailure {
+                Log.w(TAG, "Unable to enable notification listener", it)
+            }
+            runCatching {
+                Class.forName("android.service.notification.NotificationListenerService")
+                    .getMethod("requestRebind", ComponentName::class.java)
+                    .invoke(null, component)
+            }.onFailure {
+                Log.d(TAG, "Unable to rebind notification listener", it)
+            }
+        }
+        return component
+    }
+
+    private fun isNotificationListenerEnabled(component: ComponentName): Boolean {
+        val enabled = Settings.Secure.getString(
+            appContext.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        return enabled.split(':').any { entry ->
+            entry.isNotBlank() && ComponentName.unflattenFromString(entry) == component
+        }
     }
 
     private fun updateController(controllers: List<MediaController>) {
@@ -165,7 +251,8 @@ class MediaSessionMonitor(
                 title = title,
                 artist = artist,
                 artwork = artwork,
-                isPlaying = mediaController.playbackState?.state == PlaybackState.STATE_PLAYING
+                isPlaying = mediaController.playbackState?.state == PlaybackState.STATE_PLAYING,
+                packageName = mediaController.packageName
             )
         )
     }

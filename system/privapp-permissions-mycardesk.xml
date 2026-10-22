@@ -23,5 +23,8 @@
         <permission name="android.permission.INSTALL_PACKAGES" />
         <!-- Read and control media sessions shown in the Dock. -->
         <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
+        <!-- Enable the notification-listener fallback for media sessions. -->
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
     </privapp-permissions>
 </permissions>

@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -606,7 +607,11 @@ class MainActivity : AppCompatActivity() {
             mediaSessionMonitor.skipToNext()
         }
         dockBindings.media.dockPlayPause.setOnClickListener {
-            mediaSessionMonitor.togglePlayPause()
+            if (mediaState == null) {
+                dispatchMediaPlayKey()
+            } else {
+                mediaSessionMonitor.togglePlayPause()
+            }
         }
         dockBindings.connectivity.dockVolumeDown.setOnClickListener { adjustVolume(-1) }
         dockBindings.connectivity.dockVolumeUp.setOnClickListener { adjustVolume(1) }
@@ -754,9 +759,9 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.actions.dockHide, 44, 44, scale)
         resizeView(dockBindings.weather.dockWeatherIconBg, 38, 38, scale)
         resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
-        resizeView(dockBindings.media.dockPrevious, 30, 30, scale)
-        resizeView(dockBindings.media.dockPlayPause, 30, 30, scale)
-        resizeView(dockBindings.media.dockNext, 30, 30, scale)
+        resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
+        resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
+        resizeView(dockBindings.media.dockNext, 40, 40, scale)
         resizeView(dockBindings.connectivity.dockVolumeDown, 40, 40, scale)
         resizeView(dockBindings.connectivity.dockVolumeUp, 40, 40, scale)
         resizeView(dockBindings.connectivity.dockBluetooth, 40, 40, scale)
@@ -1299,15 +1304,23 @@ class MainActivity : AppCompatActivity() {
         dockBindings.media.dockPlayPause.contentDescription = getString(
             if (playing) R.string.media_pause else R.string.media_play
         )
-        val enabled = state != null
-        listOf(
-            dockBindings.media.dockPrevious,
-            dockBindings.media.dockPlayPause,
-            dockBindings.media.dockNext
-        ).forEach { control ->
-            control.isEnabled = enabled
-            control.alpha = if (enabled) 1f else 0.4f
+        val hasSession = state != null
+        listOf(dockBindings.media.dockPrevious, dockBindings.media.dockNext).forEach { control ->
+            control.isEnabled = hasSession
+            control.alpha = if (hasSession) 1f else 0.4f
         }
+        dockBindings.media.dockPlayPause.isEnabled = true
+        dockBindings.media.dockPlayPause.alpha = 1f
+    }
+
+    private fun dispatchMediaPlayKey() {
+        val audioManager = getSystemService(AudioManager::class.java) ?: return
+        audioManager.dispatchMediaKeyEvent(
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
+        )
+        audioManager.dispatchMediaKeyEvent(
+            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
+        )
     }
 
     private fun showPowerDialog() {
