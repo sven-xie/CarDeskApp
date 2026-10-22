@@ -456,8 +456,10 @@ class WindowBoardView @JvmOverloads constructor(
         }
         binding.appWindowHost.onAppChanged = {
             item.packageName = binding.appWindowHost.currentPackageName
+            updateDragHandleVisibility(item)
             onAppChanged?.invoke(items.indexOf(item), binding)
         }
+        updateDragHandleVisibility(item)
         binding.windowDragHandle.setOnClickListener {
             onWindowClick?.invoke(items.indexOf(item), binding)
         }
@@ -488,6 +490,11 @@ class WindowBoardView @JvmOverloads constructor(
     private fun isQuickLaunchIndex(index: Int): Boolean =
         index == items.lastIndex &&
                 items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
+
+    private fun updateDragHandleVisibility(item: WindowItem) {
+        item.binding.windowDragHandle.visibility =
+            if (item.binding.appWindowHost.currentPackageName == null) View.GONE else View.VISIBLE
+    }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
     private fun dpFloat(value: Float): Float = DisplayUtils.dip2pxF(value)
