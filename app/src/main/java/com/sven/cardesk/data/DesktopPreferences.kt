@@ -72,6 +72,12 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    var privacyAgreed: Boolean
+        get() = preferences.getBoolean(KEY_PRIVACY_AGREED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_PRIVACY_AGREED, value).apply()
+        }
+
     var lastUpdateCheckAt: Long
         get() = preferences.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) {
@@ -146,6 +152,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+        private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"

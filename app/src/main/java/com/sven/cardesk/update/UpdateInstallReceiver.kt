@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.util.Log
-import com.sven.cardesk.MainActivity
+import com.sven.cardesk.StartActivity
 import java.io.File
 
 class UpdateInstallReceiver : BroadcastReceiver() {
@@ -18,7 +18,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
                 File(context.cacheDir, UpdateConfig.APK_NAME).delete()
-                val launch = Intent(context, MainActivity::class.java)
+                val launch = Intent(context, StartActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 runCatching { context.startActivity(launch) }
             }
