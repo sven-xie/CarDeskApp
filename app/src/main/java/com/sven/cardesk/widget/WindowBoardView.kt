@@ -568,12 +568,12 @@ class WindowBoardView @JvmOverloads constructor(
             if (fullscreenIndex != null || parent.childCount < 2) return
             val active = resizingIndex >= 0
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dpFloat(1f)
+            paint.strokeWidth = dpFloat(0.8f)
             paint.color = ContextCompat.getColor(
                 context,
                 if (active) R.color.accent_cyan else R.color.text_secondary
             )
-            paint.alpha = if (active) 255 else 190
+            paint.alpha = if (active) 160 else 80
             val thickness = dpFloat(5f)
             val gap = dpFloat(10f)
             val length = min(

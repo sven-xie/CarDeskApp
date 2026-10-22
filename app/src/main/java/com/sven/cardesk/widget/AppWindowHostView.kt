@@ -12,10 +12,8 @@ import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Log
-import android.view.Gravity
 import android.view.InputEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -24,9 +22,9 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.data.AppInfo
@@ -68,6 +66,9 @@ class AppWindowHostView @JvmOverloads constructor(
     private var displayHeight = 0
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
+    private val quickLaunchAdapter = QuickLaunchAdapter { app ->
+        onQuickLaunchApp?.invoke(app)
+    }
     private val taskPinHandler = Handler(Looper.getMainLooper())
     private var taskPinRunnable: Runnable? = null
 
@@ -93,6 +94,14 @@ class AppWindowHostView @JvmOverloads constructor(
         isClickable = true
         isFocusable = true
         content.allAppsRow.setOnClickListener { onAllAppsClick?.invoke() }
+        content.quickLaunchList.layoutManager = LinearLayoutManager(
+            context,
+            RecyclerView.HORIZONTAL,
+            false
+        )
+        content.quickLaunchList.adapter = quickLaunchAdapter
+        content.quickLaunchList.itemAnimator = null
+        content.quickLaunchList.isNestedScrollingEnabled = false
         content.appTexture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
                 surfaceTexture: SurfaceTexture,
@@ -165,17 +174,19 @@ class AppWindowHostView @JvmOverloads constructor(
     fun setResizeDeferred(deferred: Boolean) {
         resizeDeferred = deferred
         if (deferred) return
-        renderQuickLaunchItems()
-        if (virtualDisplay == null &&
-            outputSurface != null &&
-            requestedPackage != null &&
-            width > 0 &&
-            height > 0
-        ) {
-            createVirtualDisplay()
-            launchRequestedApp()
-        } else {
-            resizeVirtualDisplay(width, height)
+        content.quickLaunchList.post {
+            updateQuickLaunchLayout()
+            if (virtualDisplay == null &&
+                outputSurface != null &&
+                requestedPackage != null &&
+                width > 0 &&
+                height > 0
+            ) {
+                createVirtualDisplay()
+                launchRequestedApp()
+            } else {
+                resizeVirtualDisplay(width, height)
+            }
         }
     }
 
@@ -187,7 +198,7 @@ class AppWindowHostView @JvmOverloads constructor(
         if (resizeDeferred) {
             return
         }
-        renderQuickLaunchItems()
+        updateQuickLaunchLayout()
         if (virtualDisplay == null &&
             outputSurface != null &&
             requestedPackage != null &&
@@ -457,14 +468,16 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     fun setQuickLaunchApps(apps: List<AppInfo>) {
-        quickLaunchApps = apps.take(3)
-        renderQuickLaunchItems()
+        content.quickLaunchList.post {
+            quickLaunchApps = apps.take(3)
+            quickLaunchAdapter.submit(quickLaunchApps)
+            updateQuickLaunchLayout()
+        }
     }
 
-    private fun renderQuickLaunchItems() {
-        content.quickLaunchContainer.removeAllViews()
+    private fun updateQuickLaunchLayout() {
         val compact = height < DisplayUtils.dip2px(210f) ||
-            width < DisplayUtils.dip2px(260f)
+                width < DisplayUtils.dip2px(260f)
         val horizontalPadding = DisplayUtils.dip2px(if (compact) 8f else 24f)
         content.appPlaceholder.setPadding(
             horizontalPadding,
@@ -472,13 +485,13 @@ class AppWindowHostView @JvmOverloads constructor(
             horizontalPadding,
             DisplayUtils.dip2px(if (compact) 6f else 24f)
         )
-        content.quickLaunchTitle.visibility = if (compact) View.GONE else View.VISIBLE
-        (content.quickLaunchContainer.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+//        content.quickLaunchTitle.visibility = if (compact) View.GONE else View.VISIBLE
+        (content.quickLaunchList.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
             params.topMargin = DisplayUtils.dip2px(if (compact) 4f else 14f)
-            content.quickLaunchContainer.layoutParams = params
+            content.quickLaunchList.layoutParams = params
         }
         (content.allAppsRow.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
-            params.topMargin = DisplayUtils.dip2px(if (compact) 8f else 16f)
+            params.topMargin = DisplayUtils.dip2px(if (compact) 16f else 30f)
             params.height = DisplayUtils.dip2px(if (compact) 38f else 44f)
             content.allAppsRow.setPadding(
                 DisplayUtils.dip2px(if (compact) 10f else 16f),
@@ -489,14 +502,18 @@ class AppWindowHostView @JvmOverloads constructor(
             content.allAppsRow.layoutParams = params
         }
 
-        if (quickLaunchApps.isEmpty()) {
-            content.quickLaunchEmpty.visibility = if (compact) View.GONE else View.VISIBLE
-            return
+        val empty = quickLaunchApps.isEmpty()
+        if (empty) {
+            content.quickLaunchTitle.visibility = View.GONE
+            content.quickLaunchList.visibility = View.GONE
+        } else {
+            content.quickLaunchTitle.visibility = View.VISIBLE
+            content.quickLaunchList.visibility = View.VISIBLE
         }
-        content.quickLaunchEmpty.visibility = View.GONE
+        if (empty) return
 
-        val availableWidth = (width - DisplayUtils.dip2px(if (compact) 16f else 48f))
-            .coerceAtLeast(DisplayUtils.dip2px(60f))
+        val availableWidth = (measuredWidth - DisplayUtils.dip2px(if (compact) 16f else 48f))
+            .coerceAtLeast(DisplayUtils.dip2px(20f))
         val count = quickLaunchApps.size.coerceAtLeast(1)
         val gap = DisplayUtils.dip2px(if (compact) 6f else 10f)
         val itemPadding = DisplayUtils.dip2px(if (compact) 4f else 6f)
@@ -507,45 +524,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val iconSize = (maxItemWidth - itemPadding * 2)
             .coerceIn(DisplayUtils.dip2px(26f), heightCap)
         val itemWidth = iconSize + itemPadding * 2
-
-        quickLaunchApps.forEachIndexed { index, app ->
-            val item = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                setPadding(
-                    itemPadding,
-                    DisplayUtils.dip2px(2f),
-                    itemPadding,
-                    DisplayUtils.dip2px(2f)
-                )
-            }
-            val icon = ImageView(context).apply {
-                setImageDrawable(app.icon)
-                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
-            }
-            val label = TextView(context).apply {
-                text = app.label
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(context.getColor(R.color.text_secondary))
-                textSize = 11f
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = DisplayUtils.dip2px(4f) }
-            }
-            item.addView(icon)
-            item.addView(label)
-            item.setOnClickListener { onQuickLaunchApp?.invoke(app) }
-            val params = LinearLayout.LayoutParams(itemWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
-            if (index > 0) {
-                params.marginStart = gap
-            }
-            content.quickLaunchContainer.addView(item, params)
-        }
+        quickLaunchAdapter.updateMetrics(iconSize, itemWidth, itemPadding, gap)
     }
 
     private fun showQuickLaunch() {
