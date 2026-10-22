@@ -61,6 +61,7 @@ import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModulePerformanceBinding
 import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
+import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
@@ -608,7 +609,11 @@ class MainActivity : AppCompatActivity() {
         }
         dockBindings.media.dockPlayPause.setOnClickListener {
             if (mediaState == null) {
-                dispatchMediaPlayKey()
+                if (MediaNotificationAccess.isEnabled(this)) {
+                    dispatchMediaPlayKey()
+                } else {
+                    showMediaAccessDialog()
+                }
             } else {
                 mediaSessionMonitor.togglePlayPause()
             }
@@ -1313,6 +1318,20 @@ class MainActivity : AppCompatActivity() {
         dockBindings.media.dockPlayPause.alpha = 1f
     }
 
+    private fun showMediaAccessDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.media_access_dialog_title)
+            .setMessage(R.string.media_access_dialog_message)
+            .setPositiveButton(R.string.settings_media_access_open) { _, _ ->
+                MediaNotificationAccess.openSettings(this)
+            }
+            .setNegativeButton(R.string.media_access_dialog_later, null)
+            .setNeutralButton(R.string.media_access_play_anyway) { _, _ ->
+                dispatchMediaPlayKey()
+            }
+            .show()
+    }
+
     private fun dispatchMediaPlayKey() {
         val audioManager = getSystemService(AudioManager::class.java) ?: return
         audioManager.dispatchMediaKeyEvent(
@@ -1321,6 +1340,11 @@ class MainActivity : AppCompatActivity() {
         audioManager.dispatchMediaKeyEvent(
             KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
         )
+        // Some players create their MediaSession a moment after the media key.
+        // Poll briefly so the UI updates even if the session listener is delayed.
+        listOf(400L, 1000L, 2000L, 3500L).forEach { delayMs ->
+            handler.postDelayed({ mediaSessionMonitor.refresh() }, delayMs)
+        }
     }
 
     private fun showPowerDialog() {

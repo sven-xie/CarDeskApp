@@ -34,6 +34,7 @@ import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.databinding.ActivitySettingsBinding
+import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -93,6 +94,7 @@ class SettingsActivity : AppCompatActivity() {
         setupThemeSelection()
         updateAccount()
         updateSecondaryStatus()
+        updateMediaNotificationAccess()
         updateBackgroundUi()
     }
 
@@ -532,6 +534,27 @@ class SettingsActivity : AppCompatActivity() {
         val version = packageInfo?.versionName ?: "1.0"
         binding.versionText.text = getString(R.string.settings_version, version)
         binding.packageText.text = getString(R.string.settings_package, packageName)
+        binding.mediaNotificationButton.setOnClickListener {
+            MediaNotificationAccess.openSettings(this)
+        }
+        updateMediaNotificationAccess()
+    }
+
+    private fun updateMediaNotificationAccess() {
+        val enabled = MediaNotificationAccess.isEnabled(this)
+        binding.mediaNotificationStatus.text = getString(
+            if (enabled) {
+                R.string.settings_media_access_enabled
+            } else {
+                R.string.settings_media_access_disabled
+            }
+        )
+        binding.mediaNotificationStatus.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (enabled) R.color.accent_cyan else R.color.text_secondary
+            )
+        )
     }
 
     private fun displayName(uri: Uri): String? {

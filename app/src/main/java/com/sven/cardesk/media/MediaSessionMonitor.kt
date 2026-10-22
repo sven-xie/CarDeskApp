@@ -35,6 +35,7 @@ class MediaSessionMonitor(
     private var controller: MediaController? = null
     private var callback: MediaController.Callback? = null
     private var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private var registeredComponent: ComponentName? = null
     private var started = false
 
     fun start() {
@@ -60,6 +61,7 @@ class MediaSessionMonitor(
         } else {
             ensureNotificationListener(notificationListener)
         }
+        registeredComponent = component
         registerSessions(manager, listener, component, allowRetry = true)
     }
 
@@ -70,11 +72,24 @@ class MediaSessionMonitor(
             runCatching { sessionManager?.removeOnActiveSessionsChangedListener(listener) }
         }
         activeSessionsListener = null
+        registeredComponent = null
         unregisterController()
     }
 
     fun play() {
         controller?.transportControls?.play()
+    }
+
+    fun refresh() {
+        if (!started) return
+        val manager = sessionManager ?: return
+        runCatching {
+            manager.getActiveSessions(registeredComponent)
+        }.onSuccess { controllers ->
+            updateController(controllers)
+        }.onFailure {
+            Log.d(TAG, "Unable to refresh media sessions", it)
+        }
     }
 
     fun togglePlayPause() {
