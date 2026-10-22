@@ -492,9 +492,9 @@ class AppWindowHostView @JvmOverloads constructor(
             params.topMargin = DisplayUtils.dip2px(if (compact) 16f else 30f)
             params.height = DisplayUtils.dip2px(if (compact) 38f else 44f)
             content.allAppsRow.setPadding(
-                DisplayUtils.dip2px(if (compact) 10f else 16f),
+                DisplayUtils.dip2px(if (compact) 16f else 26f),
                 0,
-                DisplayUtils.dip2px(if (compact) 10f else 16f),
+                DisplayUtils.dip2px(if (compact) 16f else 26f),
                 0
             )
             content.allAppsRow.layoutParams = params
