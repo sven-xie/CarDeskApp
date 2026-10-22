@@ -14,7 +14,7 @@
 
         <LinearLayout
             android:id="@+id/settingsSidebar"
-            android:layout_width="220dp"
+            android:layout_width="170dp"
             android:layout_height="match_parent"
             android:background="@color/card_surface"
             android:orientation="vertical"
@@ -50,7 +50,8 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:fillViewport="true"
-                android:overScrollMode="never">
+                android:overScrollMode="never"
+                android:scrollbars="none">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -397,7 +398,7 @@
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
                                 android:textSize="14sp"
-                                app:backgroundTint="@color/accent_purple"
+                                app:backgroundTint="@color/accent_cyan"
                                 app:cornerRadius="14dp"
                                 app:icon="@drawable/ic_video"
                                 app:iconGravity="textStart"
