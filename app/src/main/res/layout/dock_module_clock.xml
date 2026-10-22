@@ -10,7 +10,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/dock_date"
-        android:textColor="@color/text_secondary"
+        android:textColor="@color/dock_text_secondary"
         android:textSize="10sp" />
 
     <TextView
@@ -19,6 +19,6 @@
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
         android:text="@string/dock_clock"
-        android:textColor="@color/text_primary"
+        android:textColor="@color/dock_text_primary"
         android:textSize="26sp" />
 </LinearLayout>

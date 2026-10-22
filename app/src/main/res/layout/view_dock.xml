@@ -19,6 +19,12 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <View
+            android:id="@+id/dockScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/dock_scrim" />
+
         <LinearLayout
             android:id="@+id/dockBar"
             android:layout_width="match_parent"

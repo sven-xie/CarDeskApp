@@ -24,17 +24,17 @@ class CylinderGaugeView @JvmOverloads constructor(
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = ContextCompat.getColor(context, R.color.card_surface_alt)
+        color = ContextCompat.getColor(context, R.color.dock_gauge_track)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.text_secondary)
+        color = ContextCompat.getColor(context, R.color.dock_text_secondary)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.text_primary)
+        color = ContextCompat.getColor(context, R.color.dock_text_primary)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val trackRect = RectF()

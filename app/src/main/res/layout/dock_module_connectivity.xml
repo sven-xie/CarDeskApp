@@ -13,6 +13,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/card_surface_alt"
         android:contentDescription="@string/dock_bt_off"
+        android:elevation="2dp"
         android:padding="10dp"
         android:src="@drawable/ic_bluetooth"
         app:tint="@color/text_tertiary" />
@@ -25,6 +26,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/card_surface_alt"
         android:contentDescription="@string/dock_wifi_off"
+        android:elevation="2dp"
         android:padding="10dp"
         android:src="@drawable/ic_wifi"
         app:tint="@color/text_tertiary" />
@@ -37,6 +39,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/dock_action_volume_bg"
         android:contentDescription="@string/dock_volume_down"
+        android:elevation="2dp"
         android:padding="10dp"
         android:src="@drawable/ic_volume_down"
         app:tint="@color/dock_action_icon" />
@@ -49,6 +52,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/dock_action_volume_bg"
         android:contentDescription="@string/dock_volume_up"
+        android:elevation="2dp"
         android:padding="10dp"
         android:src="@drawable/ic_volume_up"
         app:tint="@color/dock_action_icon" />

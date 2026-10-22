@@ -21,6 +21,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/dock_action_primary_bg"
         android:contentDescription="@string/dock_menu"
+        android:elevation="2dp"
         android:padding="11dp"
         android:src="@drawable/ic_apps"
         android:visibility="gone"
@@ -32,8 +33,9 @@
         android:layout_height="44dp"
         android:layout_marginStart="6dp"
         android:background="@drawable/bg_quick_button"
-        android:backgroundTint="@color/dock_action_neutral_bg"
+        android:backgroundTint="@color/dock_action_settings_bg"
         android:contentDescription="@string/dock_settings"
+        android:elevation="2dp"
         android:padding="11dp"
         android:src="@drawable/ic_settings"
         app:tint="@color/dock_action_icon" />
@@ -46,6 +48,7 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/dock_action_neutral_bg"
         android:contentDescription="@string/dock_hide"
+        android:elevation="2dp"
         android:padding="11dp"
         android:src="@drawable/ic_chevron_down"
         app:tint="@color/dock_action_icon" />

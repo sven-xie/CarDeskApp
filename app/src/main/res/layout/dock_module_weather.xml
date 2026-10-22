@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
             android:text="@string/weather_unavailable"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/dock_text_primary"
             android:textSize="13sp" />
 
         <TextView
@@ -45,7 +45,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/weather_loading"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/dock_text_secondary"
             android:textSize="9sp" />
     </LinearLayout>
 </LinearLayout>

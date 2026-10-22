@@ -1126,13 +1126,13 @@ class MainActivity : AppCompatActivity() {
         button.backgroundTintList = ColorStateList.valueOf(
             ContextCompat.getColor(
                 this,
-                if (enabled) activeBackground else R.color.card_surface_alt
+                if (enabled) activeBackground else R.color.dock_toggle_off_bg
             )
         )
         button.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(
                 this,
-                if (enabled) R.color.white else R.color.text_tertiary
+                if (enabled) R.color.white else R.color.dock_text_secondary
             )
         )
         button.contentDescription = getString(descriptionRes)
