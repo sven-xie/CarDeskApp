@@ -30,6 +30,7 @@ import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.IconUtils
 
 /**
  * Hosts a third-party app inside one desktop window.
@@ -66,6 +67,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private var displayHeight = 0
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
+    private var appLaunchFailed = false
     private val quickLaunchAdapter = QuickLaunchAdapter { app ->
         onQuickLaunchApp?.invoke(app)
     }
@@ -292,10 +294,7 @@ class AppWindowHostView @JvmOverloads constructor(
         }
 
         if (virtualDisplay == null) {
-            showPlaceholder(
-                context.getString(R.string.window_display_failed),
-                context.getString(R.string.window_empty_subtitle)
-            )
+            showLaunchError(requestedPackage, R.string.window_display_failed)
         }
     }
 
@@ -400,10 +399,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val display = virtualDisplay ?: return
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
-            showPlaceholder(
-                context.getString(R.string.window_start_failed),
-                packageName
-            )
+            showLaunchError(packageName, R.string.window_start_failed)
             onAppChanged?.invoke(null)
             return
         }
@@ -415,17 +411,16 @@ class AppWindowHostView @JvmOverloads constructor(
             context.startActivity(launchIntent, options.toBundle())
             currentPackage = packageName
             startTaskPinning(packageName, display.display.displayId)
+            appLaunchFailed = false
             content.appTexture.visibility = VISIBLE
             content.appPlaceholder.visibility = GONE
             content.placeholderStatus.visibility = View.GONE
+            content.placeholderAppIcon.visibility = View.GONE
             onAppChanged?.invoke(label)
         } catch (error: Exception) {
             stopTaskPinning()
             Log.w(TAG, "Unable to launch $packageName in window", error)
-            showPlaceholder(
-                context.getString(R.string.window_start_failed),
-                packageName
-            )
+            showLaunchError(packageName, R.string.window_start_failed)
             onAppChanged?.invoke(null)
         }
     }
@@ -505,6 +500,15 @@ class AppWindowHostView @JvmOverloads constructor(
             content.allAppsRow.layoutParams = params
         }
 
+        if (appLaunchFailed) {
+            content.quickLaunchTitle.visibility = View.GONE
+            content.quickLaunchList.visibility = View.GONE
+            content.quickLaunchEmpty.visibility = View.GONE
+            content.allAppsRow.visibility = View.GONE
+            return
+        }
+        content.allAppsRow.visibility = View.VISIBLE
+        content.placeholderAppIcon.visibility = View.GONE
         val empty = quickLaunchApps.isEmpty()
         if (empty) {
             content.quickLaunchTitle.visibility = View.GONE
@@ -531,14 +535,33 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun showQuickLaunch() {
+        appLaunchFailed = false
         content.appTexture.visibility = View.GONE
-        content.appPlaceholder.visibility = VISIBLE
+        content.appPlaceholder.visibility = View.VISIBLE
         content.placeholderStatus.visibility = View.GONE
+        content.placeholderAppIcon.visibility = View.GONE
+        content.allAppsRow.visibility = View.VISIBLE
+        updateQuickLaunchLayout()
     }
 
-    private fun showPlaceholder(title: String, subtitle: String) {
-        showQuickLaunch()
-        content.placeholderStatus.text = "$title · $subtitle"
+    private fun showLaunchError(packageName: String?, titleRes: Int) {
+        appLaunchFailed = true
+        content.appTexture.visibility = View.GONE
+        content.appPlaceholder.visibility = View.VISIBLE
+        content.quickLaunchTitle.visibility = View.GONE
+        content.quickLaunchList.visibility = View.GONE
+        content.quickLaunchEmpty.visibility = View.GONE
+        content.allAppsRow.visibility = View.GONE
+        val label = requestedLabel ?: packageName?.let { resolveLabel(it) }
+            ?: context.getString(R.string.window_empty_title)
+        val icon = packageName?.let { pkg ->
+            runCatching {
+                IconUtils.rounded(context, packageManager.getApplicationIcon(pkg))
+            }.getOrNull()
+        }
+        content.placeholderAppIcon.setImageDrawable(icon)
+        content.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
+        content.placeholderStatus.text = context.getString(titleRes) + " · " + label
         content.placeholderStatus.visibility = View.VISIBLE
     }
 

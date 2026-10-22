@@ -445,11 +445,7 @@ class MainActivity : AppCompatActivity() {
         if (fullscreenWindowIndex == index) {
             toggleFullscreen(index)
         }
-        val window = windowBindings[index]
-        window.appWindowHost.clearApp()
-        binding.windowBoard.normalizeEmptyWindows()
-        preferences.setWindowPackage(index, null)
-        setWindowIcon(window, null)
+        binding.windowBoard.closeWindow(index)
         updateCommonApps()
         persistWindowState()
     }
@@ -479,9 +475,9 @@ class MainActivity : AppCompatActivity() {
         addDockDivider(bar)
         addDockModule(bar, connectivity.root, 0f)
         addDockDivider(bar)
-        addDockModule(bar, performance.root, 0f)
-        addDockDivider(bar)
         addDockModule(bar, media.root, 1f)
+        addDockDivider(bar)
+        addDockModule(bar, performance.root, 0f)
         addDockDivider(bar)
         addDockModule(bar, weather.root, 0f)
         addDockDivider(bar)

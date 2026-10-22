@@ -233,9 +233,49 @@ class WindowBoardView @JvmOverloads constructor(
         } else {
             normalize(ratios, items.size)
         }
+        applyDefaultRatioToEmptyWindow()
         updateOrientation()
         recycler.requestLayout()
         onWindowsChanged?.invoke()
+    }
+
+    fun closeWindow(index: Int) {
+        if (index !in items.indices) return
+        if (items[index].binding.appWindowHost.currentPackageName == null) return
+        removeWindowItem(index)
+        if (items.none { it.binding.appWindowHost.currentPackageName == null } &&
+            items.size < maxWindows
+        ) {
+            addWindowItem(null)
+        }
+        ratios = if (!ratiosCustomized &&
+            ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
+        ) {
+            FloatArray(items.size) { 1f / items.size }
+        } else {
+            normalize(ratios, items.size)
+        }
+        applyDefaultRatioToEmptyWindow()
+        updateOrientation()
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+        onWindowsChanged?.invoke()
+    }
+
+    private fun applyDefaultRatioToEmptyWindow() {
+        if (items.isEmpty()) return
+        if (items.last().binding.appWindowHost.currentPackageName != null) return
+        ratios = normalize(ratios, items.size)
+        if (!ratiosCustomized &&
+            ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
+        ) {
+            return
+        }
+        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+        val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
+        if (availableWidth <= 0f || availableHeight <= 0f) return
+        val defaultRatio = availableHeight * (1080f / 1920f) / availableWidth
+        ratios[ratios.lastIndex] = defaultRatio.coerceAtLeast(0.02f)
     }
 
     fun normalizeEmptyWindows() {
@@ -260,6 +300,7 @@ class WindowBoardView @JvmOverloads constructor(
         } else {
             normalize(ratios, items.size)
         }
+        applyDefaultRatioToEmptyWindow()
         updateOrientation()
         recycler.requestLayout()
         onWindowsChanged?.invoke()
@@ -270,6 +311,9 @@ class WindowBoardView @JvmOverloads constructor(
         val item = items.removeAt(index)
         (item.binding.root.parent as? ViewGroup)?.removeView(item.binding.root)
         item.binding.appWindowHost.clearApp()
+        if (index in ratios.indices) {
+            ratios = ratios.filterIndexed { ratioIndex, _ -> ratioIndex != index }.toFloatArray()
+        }
         windowAdapter.notifyItemRemoved(index)
     }
 
@@ -336,21 +380,8 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun updateOrientation() {
-        if (width <= 0 || height <= 0 || items.isEmpty()) return
-        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
-        val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
-        val defaultWidth = availableHeight * (1080f / 1920f)
-        val minWidth = dpFloat(140f)
-        val totalDefault = defaultWidth * items.size
-        val shrinkable = (items.size - 1).coerceAtMost(shrinkCount)
-        val reduced = totalDefault - shrinkable * (defaultWidth - minWidth).coerceAtLeast(0f)
-        val vertical = reduced > availableWidth ||
-                (availableWidth / items.size) < minWidth
-        if (vertical == orientationVertical) return
-        orientationVertical = vertical
-        if (vertical) {
-            ratios = FloatArray(items.size) { 1f / items.size }
-        }
+        if (!orientationVertical) return
+        orientationVertical = false
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -498,7 +529,9 @@ class WindowBoardView @JvmOverloads constructor(
             var cursor = 0
             for (index in 0 until state.itemCount) {
                 starts[index] = cursor
-                widths[index] = if (useDefaultWidths) {
+                val lastEmpty = index == state.itemCount - 1 &&
+                        items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
+                widths[index] = if (useDefaultWidths || lastEmpty) {
                     defaultWidth
                 } else {
                     (availableWidth * normalized[index]).roundToInt()
