@@ -126,6 +126,18 @@
     <string name="window_resize_hint_horizontal">左右拖动调整窗口大小</string>
     <string name="window_resize_hint_vertical">上下拖动调整窗口大小</string>
     <string name="window_reorder_hint">拖动窗口可交换窗口位置</string>
+    <string name="window_prev_page">
+上
+一
+页
+窗
+口</string>
+    <string name="window_next_page">下
+一
+页
+窗
+口
+</string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
 
@@ -206,7 +218,7 @@
     <string name="settings_window_count_value">%1$d 个</string>
     <string name="settings_window_shrink_count">单行最多压缩窗口数</string>
     <string name="settings_window_shrink_value">%1$d 个</string>
-    <string name="settings_window_layout_hint">默认横向并排；空间不足时先压缩窗口宽度，仍放不下再自动改为上下排列。</string>
+    <string name="settings_window_layout_hint">窗口始终横向并列；超出屏幕后可使用左右半透明翻页按钮查看被遮挡的窗口。</string>
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>
     <string name="settings_bottom_bar_height_value">%1$d dp</string>

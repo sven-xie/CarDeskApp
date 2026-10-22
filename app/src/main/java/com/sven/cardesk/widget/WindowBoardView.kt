@@ -6,11 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -63,6 +65,37 @@ class WindowBoardView @JvmOverloads constructor(
     private var resizePendingIndex = -1
     private var resizeLongPress: Runnable? = null
     private var fullscreenIndex: Int? = null
+    private var scrollOffset = 0
+    private var pageStarts = IntArray(0)
+    private var pageWidths = IntArray(0)
+    private val prevPageButton = TextView(context).apply {
+        text = context.getString(R.string.window_prev_page)
+        setTextColor(ContextCompat.getColor(context, R.color.white))
+        textSize = 13f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setLineSpacing(0f, 0.9f)
+        setPadding(dp(5), dp(12), dp(5), dp(12))
+        background = ContextCompat.getDrawable(context, R.drawable.bg_page_button_prev)
+        alpha = 0.9f
+        elevation = dpFloat(6f)
+        visibility = View.GONE
+        setOnClickListener { pageBackward() }
+    }
+    private val nextPageButton = TextView(context).apply {
+        text = context.getString(R.string.window_next_page)
+        setTextColor(ContextCompat.getColor(context, R.color.white))
+        textSize = 13f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setLineSpacing(0f, 0.9f)
+        setPadding(dp(5), dp(12), dp(5), dp(12))
+        background = ContextCompat.getDrawable(context, R.drawable.bg_page_button_next)
+        alpha = 0.9f
+        elevation = dpFloat(6f)
+        visibility = View.GONE
+        setOnClickListener { pageForward() }
+    }
 
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
@@ -86,6 +119,35 @@ class WindowBoardView @JvmOverloads constructor(
         updateOrientation()
     }
 
+    private fun pageForward() {
+        val target = pageStarts.firstOrNull { it > scrollOffset + 1 } ?: return
+        scrollOffset = target
+        recycler.requestLayout()
+        post { updatePageButtons() }
+    }
+
+    private fun pageBackward() {
+        val target = pageStarts.lastOrNull { it < scrollOffset - 1 } ?: 0
+        scrollOffset = target.coerceAtLeast(0)
+        recycler.requestLayout()
+        post { updatePageButtons() }
+    }
+
+    private fun updatePageButtons() {
+        if (fullscreenIndex != null || pageStarts.isEmpty()) {
+            prevPageButton.visibility = View.GONE
+            nextPageButton.visibility = View.GONE
+            return
+        }
+        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val contentEnd = pageStarts.last() + pageWidths.last()
+        prevPageButton.visibility = if (scrollOffset > 0) View.VISIBLE else View.GONE
+        val hasHiddenRight = contentEnd > scrollOffset + availableWidth + 1
+        val hasNextStart = pageStarts.any { it > scrollOffset + 1 }
+        nextPageButton.visibility =
+            if (hasHiddenRight && hasNextStart) View.VISIBLE else View.GONE
+    }
+
     val currentRatios: FloatArray
         get() = ratios.copyOf()
 
@@ -97,6 +159,16 @@ class WindowBoardView @JvmOverloads constructor(
         addView(
             recycler,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        addView(
+            prevPageButton,
+            LayoutParams(dp(34), LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
+                .apply { leftMargin = 0 }
+        )
+        addView(
+            nextPageButton,
+            LayoutParams(dp(34), LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
+                .apply { rightMargin = 0 }
         )
         recycler.addItemDecoration(resizeDecoration)
         recycler.addOnItemTouchListener(resizeTouchListener)
@@ -111,6 +183,7 @@ class WindowBoardView @JvmOverloads constructor(
     ) {
         val safeCount = count.coerceIn(MIN_WINDOWS, MAX_WINDOWS)
         maxWindows = safeCount
+        scrollOffset = 0
         ratiosCustomized = customRatios
         fullscreenIndex = null
         items.forEach { item ->
@@ -247,6 +320,8 @@ class WindowBoardView @JvmOverloads constructor(
 
     fun setFullscreen(index: Int?) {
         fullscreenIndex = index?.takeIf { it in items.indices }
+        prevPageButton.visibility = View.GONE
+        nextPageButton.visibility = View.GONE
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -305,10 +380,10 @@ class WindowBoardView @JvmOverloads constructor(
         ratiosCustomized = true
         resizePendingIndex = -1
         val content = if (orientationVertical) {
-            (recycler.height - recycler.paddingTop - recycler.paddingBottom - dp(10) * (items.size - 1))
+            (recycler.height - recycler.paddingTop - recycler.paddingBottom).coerceAtLeast(1)
         } else {
-            (recycler.width - recycler.paddingLeft - recycler.paddingRight - dp(10) * (items.size - 1))
-        }.coerceAtLeast(1).toFloat()
+            (recycler.width - recycler.paddingLeft - recycler.paddingRight).coerceAtLeast(1)
+        }.toFloat()
         ratios = FloatArray(items.size) { position ->
             val child = recycler.findViewHolderForAdapterPosition(position)?.itemView
             val size = if (orientationVertical) child?.height ?: 0 else child?.width ?: 0
@@ -414,35 +489,35 @@ class WindowBoardView @JvmOverloads constructor(
             val normalized = normalize(ratios, state.itemCount)
             val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val gap = dp(10)
-            val gapTotal = gap * (state.itemCount - 1).coerceAtLeast(0)
             val defaultWidth = (availableHeight * (1080f / 1920f)).roundToInt()
-            val contentMain = if (orientationVertical) {
-                (availableHeight - gapTotal).coerceAtLeast(1)
-            } else {
-                (availableWidth - gapTotal).coerceAtLeast(1)
+            val useDefaultWidths = uniform && !ratiosCustomized
+            val maxWindowWidth = (availableHeight * 0.99f).toInt()
+            val minWindowWidth = (availableHeight * (9f / 18f)).toInt()
+            val widths = IntArray(state.itemCount)
+            val starts = IntArray(state.itemCount)
+            var cursor = 0
+            for (index in 0 until state.itemCount) {
+                starts[index] = cursor
+                widths[index] = if (useDefaultWidths) {
+                    defaultWidth
+                } else {
+                    (availableWidth * normalized[index]).roundToInt()
+                        .coerceIn(minWindowWidth, maxWindowWidth)
+                }
+                cursor += widths[index] + gap
             }
-            val useDefaultWidths = !orientationVertical && uniform && !ratiosCustomized &&
-                    (defaultWidth * state.itemCount + gapTotal <= availableWidth)
-            var offset = paddingTop
-            if (!orientationVertical) offset = paddingLeft
+            pageStarts = starts
+            pageWidths = widths
+            val maxOffset = starts.lastOrNull() ?: 0
+            scrollOffset = scrollOffset.coerceIn(0, maxOffset)
             for (index in 0 until state.itemCount) {
                 val view = recycler.getViewForPosition(index)
                 addView(view)
-                val childWidth: Int
-                val childHeight: Int
-                if (orientationVertical) {
-                    childWidth = availableWidth
-                    childHeight = (contentMain * normalized[index]).roundToInt().coerceAtLeast(1)
-                } else if (useDefaultWidths) {
-                    childWidth = defaultWidth
-                    childHeight = availableHeight
-                } else {
-                    childWidth = (contentMain * normalized[index]).roundToInt().coerceAtLeast(1)
-                    childHeight = availableHeight
-                }
+                val childWidth = widths[index]
+                val childHeight = availableHeight
                 measureExact(view, childWidth, childHeight)
-                val left = if (orientationVertical) paddingLeft else offset
-                val top = if (orientationVertical) offset else paddingTop
+                val left = paddingLeft + starts[index] - scrollOffset
+                val top = paddingTop
                 layoutDecoratedWithMargins(
                     view,
                     left,
@@ -450,8 +525,8 @@ class WindowBoardView @JvmOverloads constructor(
                     left + childWidth,
                     top + childHeight
                 )
-                offset += (if (orientationVertical) childHeight else childWidth) + gap
             }
+            post { updatePageButtons() }
         }
 
         private fun measureExact(view: View, width: Int, height: Int) {
@@ -678,31 +753,17 @@ class WindowBoardView @JvmOverloads constructor(
                         return
                     }
                     val available = if (orientationVertical) {
-                        (rv.height - rv.paddingTop - rv.paddingBottom - dp(10) * (items.size - 1)).coerceAtLeast(
-                            1
-                        ).toFloat()
+                        (rv.height - rv.paddingTop - rv.paddingBottom).coerceAtLeast(1)
                     } else {
-                        (rv.width - rv.paddingLeft - rv.paddingRight - dp(10) * (items.size - 1)).coerceAtLeast(
-                            1
-                        ).toFloat()
-                    }
+                        (rv.width - rv.paddingLeft - rv.paddingRight).coerceAtLeast(1)
+                    }.toFloat()
                     val delta = if (orientationVertical) e.y - resizeStartY else e.x - resizeStartX
                     val start = resizeStartRatios[resizingIndex]
-                    val others = resizeStartRatios.sum() - start
                     val viewHeight = (rv.height - rv.paddingTop - rv.paddingBottom).toFloat()
-                    val minRatio = if (orientationVertical) {
-                        dpFloat(140f) / available
-                    } else {
-                        (viewHeight * (9f / 18f)) / available
-                    }
-                    val maxFit = (1f - others).coerceAtLeast(minRatio)
-                    val maxHeight = if (orientationVertical) {
-                        maxFit
-                    } else {
-                        (viewHeight * 0.99f / available).coerceAtMost(maxFit)
-                    }
+                    val minRatio = (viewHeight * (9f / 18f)) / available
+                    val maxRatio = (viewHeight * 0.99f) / available
                     ratios[resizingIndex] = (start + delta / available)
-                        .coerceIn(minRatio, maxHeight.coerceAtLeast(minRatio))
+                        .coerceIn(minRatio, maxRatio.coerceAtLeast(minRatio))
                     recycler.requestLayout()
                 }
 
@@ -721,14 +782,7 @@ class WindowBoardView @JvmOverloads constructor(
         val safe = FloatArray(count) { index ->
             values.getOrElse(index) { fallback }.coerceAtLeast(0.02f)
         }
-        val sum = safe.sum()
-        // Keep aspect-based widths that do not fill the whole board. Only shrink
-        // when the requested window widths would overflow the available space.
-        return if (sum > 1f) {
-            FloatArray(count) { safe[it] / sum }
-        } else {
-            safe
-        }
+        return safe
     }
 
     private companion object {

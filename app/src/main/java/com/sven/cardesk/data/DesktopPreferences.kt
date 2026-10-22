@@ -140,12 +140,7 @@ class DesktopPreferences(context: Context) {
         val safe = FloatArray(count) { index ->
             values.getOrElse(index) { fallback }.coerceAtLeast(0.05f)
         }
-        val sum = safe.sum()
-        return if (sum > 1f) {
-            FloatArray(count) { safe[it] / sum }
-        } else {
-            safe
-        }
+        return safe
     }
 
     enum class BackgroundType {
