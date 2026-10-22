@@ -129,14 +129,10 @@
     <string name="window_prev_page">
 上
 一
-页
-窗
-口</string>
+页</string>
     <string name="window_next_page">下
 一
 页
-窗
-口
 </string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
@@ -209,9 +205,7 @@
     <string name="settings_secondary_connected">已连接</string>
     <string name="settings_secondary_disconnected">未连接</string>
     <string name="settings_secondary_connected_size">已连接 · %1$d×%2$d</string>
-    <string name="settings_window_count">窗口数量</string>
-    <string name="settings_window_count_value">%1$d 个</string>
-    <string name="settings_window_layout_hint">窗口始终横向并列；超出屏幕后可使用左右半透明翻页按钮查看被遮挡的窗口。</string>
+    <string name="settings_window_layout_hint">窗口始终横向并列，数量不设上限；超出屏幕后可使用左右翻页按钮按页查看被遮挡的窗口。</string>
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>
     <string name="settings_bottom_bar_height_value">%1$d dp</string>

@@ -147,7 +147,6 @@ class DesktopPreferences(context: Context) {
 
         const val DEFAULT_WINDOW_COUNT = 3
         const val MIN_WINDOW_COUNT = 3
-        const val MAX_WINDOW_COUNT = 5
         const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
         const val DEFAULT_BOTTOM_BAR_HEIGHT = 46

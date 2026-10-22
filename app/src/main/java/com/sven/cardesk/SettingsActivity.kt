@@ -83,7 +83,6 @@ class SettingsActivity : AppCompatActivity() {
         setupAccount()
         setupNavigation()
         updateSecondaryStatus()
-        setupWindowLayout()
         setupBottomBar()
         setupShortcutApps()
         setupAbout()
@@ -242,35 +241,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupWindowLayout() {
-        binding.windowCountSeek.min = DesktopPreferences.MIN_WINDOW_COUNT
-        binding.windowCountSeek.max = maxOf(
-            DesktopPreferences.MAX_WINDOW_COUNT,
-            preferences.windowCount
-        )
-        binding.windowCountSeek.progress = preferences.windowCount
-        updateWindowCountLabel(binding.windowCountSeek.progress)
-        binding.windowCountSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(
-                    seekBar: SeekBar,
-                    progress: Int,
-                    fromUser: Boolean
-                ) {
-                    updateWindowCountLabel(progress)
-                    if (fromUser) preferences.windowCount = progress
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-            }
-        )
-    }
-
-    private fun updateWindowCountLabel(count: Int) {
-        binding.windowCountValue.text = getString(R.string.settings_window_count_value, count)
-    }
-
     private fun setupBottomBar() {
         val height = preferences.bottomBarHeightDp
         binding.bottomBarHeightSeek.min = DesktopPreferences.MIN_BOTTOM_BAR_HEIGHT
@@ -299,7 +269,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun updateSecondaryStatus() {
         val info = SecondaryDisplayManager.getDisplayInfo(this)
-        val virtualWindows = getString(R.string.settings_virtual_windows, 3)
+        val virtualWindows = getString(
+            R.string.settings_virtual_windows,
+            preferences.windowCount
+        )
         binding.secondaryStatusText.text = if (info == null) {
             virtualWindows
         } else {

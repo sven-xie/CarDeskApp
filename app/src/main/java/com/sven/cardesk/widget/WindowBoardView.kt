@@ -115,17 +115,35 @@ class WindowBoardView @JvmOverloads constructor(
         get() = maxWindows
 
     private fun pageForward() {
-        val target = pageStarts.firstOrNull { it > scrollOffset + 1 } ?: return
+        val target = pageOffsets().firstOrNull { it > scrollOffset + 1 } ?: return
         scrollOffset = target
         recycler.requestLayout()
         post { updatePageButtons() }
     }
 
     private fun pageBackward() {
-        val target = pageStarts.lastOrNull { it < scrollOffset - 1 } ?: 0
+        val target = pageOffsets().lastOrNull { it < scrollOffset - 1 } ?: 0
         scrollOffset = target.coerceAtLeast(0)
         recycler.requestLayout()
         post { updatePageButtons() }
+    }
+
+    private fun pageOffsets(): IntArray {
+        if (pageStarts.isEmpty()) return IntArray(0)
+        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val contentEnd = pageStarts.last() + pageWidths.last()
+        val maxOffset = (contentEnd - availableWidth).coerceAtLeast(0)
+        val offsets = mutableListOf(0)
+        var offset = 0
+        while (offset < maxOffset) {
+            // Snap each page to the next window so the left edge is never cut in half.
+            val next = pageStarts.firstOrNull { it >= offset + availableWidth } ?: maxOffset
+            val target = next.coerceAtMost(maxOffset)
+            if (target <= offset) break
+            offsets.add(target)
+            offset = target
+        }
+        return offsets.toIntArray()
     }
 
     private fun updatePageButtons() {
@@ -136,11 +154,12 @@ class WindowBoardView @JvmOverloads constructor(
         }
         val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
         val contentEnd = pageStarts.last() + pageWidths.last()
+        val offsets = pageOffsets()
         prevPageButton.visibility = if (scrollOffset > 0) View.VISIBLE else View.GONE
         val hasHiddenRight = contentEnd > scrollOffset + availableWidth + 1
-        val hasNextStart = pageStarts.any { it > scrollOffset + 1 }
+        val hasNextPage = offsets.any { it > scrollOffset + 1 }
         nextPageButton.visibility =
-            if (hasHiddenRight && hasNextStart) View.VISIBLE else View.GONE
+            if (hasHiddenRight && hasNextPage) View.VISIBLE else View.GONE
     }
 
     val currentRatios: FloatArray
