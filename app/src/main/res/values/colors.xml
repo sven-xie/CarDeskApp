@@ -33,6 +33,13 @@
     <color name="accent_black">#1C1C1E</color>
     <color name="progress_track">#3300C7B7</color>
     <color name="selection_bg">#1F00C7B7</color>
+    <color name="settings_nav_selected_bg">#2900C7B7</color>
+    <color name="settings_nav_selected_stroke">#8000C7B7</color>
+
+    <color name="dock_action_primary_bg">#0FB5A6</color>
+    <color name="dock_action_neutral_bg">#7A7E86</color>
+    <color name="dock_action_volume_bg">#7B61FF</color>
+    <color name="dock_action_icon">#FFFFFFFF</color>
 
     <color name="map_bg">#EDF3EE</color>
     <color name="map_water">#B9DDF3</color>

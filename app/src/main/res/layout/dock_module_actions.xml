@@ -19,12 +19,12 @@
         android:layout_height="44dp"
         android:layout_marginStart="6dp"
         android:background="@drawable/bg_quick_button"
-        android:backgroundTint="@color/accent_cyan"
+        android:backgroundTint="@color/dock_action_primary_bg"
         android:contentDescription="@string/dock_menu"
         android:padding="11dp"
         android:src="@drawable/ic_apps"
         android:visibility="gone"
-        app:tint="@color/white" />
+        app:tint="@color/dock_action_icon" />
 
     <ImageButton
         android:id="@+id/dockSettings"
@@ -32,11 +32,11 @@
         android:layout_height="44dp"
         android:layout_marginStart="6dp"
         android:background="@drawable/bg_quick_button"
-        android:backgroundTint="@color/accent_gray"
+        android:backgroundTint="@color/dock_action_neutral_bg"
         android:contentDescription="@string/dock_settings"
         android:padding="11dp"
         android:src="@drawable/ic_settings"
-        app:tint="@color/white" />
+        app:tint="@color/dock_action_icon" />
 
     <ImageButton
         android:id="@+id/dockHide"
@@ -44,9 +44,9 @@
         android:layout_height="44dp"
         android:layout_marginStart="6dp"
         android:background="@drawable/bg_quick_button"
-        android:backgroundTint="@color/accent_gray"
+        android:backgroundTint="@color/dock_action_neutral_bg"
         android:contentDescription="@string/dock_hide"
         android:padding="11dp"
         android:src="@drawable/ic_chevron_down"
-        app:tint="@color/white" />
+        app:tint="@color/dock_action_icon" />
 </LinearLayout>
