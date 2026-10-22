@@ -973,10 +973,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAppDrawerForNextWindow() {
-        val emptyWindow = (0 until binding.windowBoard.windowCount).firstOrNull {
+        var emptyWindow = (0 until binding.windowBoard.windowCount).firstOrNull {
             preferences.windowPackage(it).isNullOrBlank()
         }
+        if (emptyWindow == null) {
+            emptyWindow = growWindowForNewApp()
+        }
         showAllAppsPicker(emptyWindow ?: targetWindowIndex)
+    }
+
+    private fun growWindowForNewApp(): Int? {
+        val board = binding.windowBoard
+        if (board.windowCount < board.maxWindowCount) {
+            board.ensureEmptyWindow()
+            persistWindowState()
+            return board.windowCount - 1
+        }
+        if (preferences.windowCount < DesktopPreferences.MAX_WINDOW_COUNT) {
+            preferences.windowCount = preferences.windowCount + 1
+            applyWindowBoardConfiguration()
+            return (0 until board.windowCount).firstOrNull {
+                preferences.windowPackage(it).isNullOrBlank()
+            }
+        }
+        return null
     }
 
     private fun openAppDrawer() {
