@@ -1,5 +1,8 @@
 package com.sven.cardesk.widget
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -8,13 +11,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -76,34 +78,11 @@ class WindowBoardView @JvmOverloads constructor(
     private var scrollOffset = 0
     private var pageStarts = IntArray(0)
     private var pageWidths = IntArray(0)
-    private val prevPageButton = TextView(context).apply {
-        text = context.getString(R.string.window_prev_page)
-        setTextColor(ContextCompat.getColor(context, R.color.white))
-        textSize = 13f
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        setLineSpacing(0f, 0.9f)
-        setPadding(dp(5), dp(12), dp(5), dp(12))
-        background = ContextCompat.getDrawable(context, R.drawable.bg_page_button_prev)
-        alpha = 0.9f
-        elevation = dpFloat(6f)
-        visibility = View.GONE
-        setOnClickListener { pageBackward() }
-    }
-    private val nextPageButton = TextView(context).apply {
-        text = context.getString(R.string.window_next_page)
-        setTextColor(ContextCompat.getColor(context, R.color.white))
-        textSize = 13f
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        setLineSpacing(0f, 0.9f)
-        setPadding(dp(5), dp(12), dp(5), dp(12))
-        background = ContextCompat.getDrawable(context, R.drawable.bg_page_button_next)
-        alpha = 0.9f
-        elevation = dpFloat(6f)
-        visibility = View.GONE
-        setOnClickListener { pageForward() }
-    }
+    private var pageGestureActive = false
+    private var pageGestureStartX = 0f
+    private var pageGestureStartOffset = 0
+    private var pageGesturePointerCount = 0
+    private var pageSnapAnimator: ValueAnimator? = null
 
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
@@ -122,36 +101,19 @@ class WindowBoardView @JvmOverloads constructor(
     val maxWindowCount: Int
         get() = maxWindows
 
-    private fun pageForward() {
-        val target = pageOffsets().firstOrNull { it > scrollOffset + 1 } ?: return
-        deferWindowShadows()
-        scrollOffset = target
-        recycler.requestLayout()
-        post {
-            updatePageButtons()
-            items.forEach { it.binding.windowGlass.invalidate() }
-        }
-    }
-
-    private fun pageBackward() {
-        val target = pageOffsets().lastOrNull { it < scrollOffset - 1 } ?: 0
-        deferWindowShadows()
-        scrollOffset = target.coerceAtLeast(0)
-        recycler.requestLayout()
-        post {
-            updatePageButtons()
-            items.forEach { it.binding.windowGlass.invalidate() }
-        }
-    }
-
     private fun viewportWidth(): Int =
         (recycler.width - recycler.paddingLeft - recycler.paddingRight).coerceAtLeast(1)
+
+    private fun maxScrollOffset(): Int {
+        if (pageStarts.isEmpty()) return 0
+        val contentEnd = pageStarts.last() + pageWidths.last()
+        return (contentEnd - viewportWidth()).coerceAtLeast(0)
+    }
 
     private fun pageOffsets(): IntArray {
         if (pageStarts.isEmpty()) return IntArray(0)
         val availableWidth = viewportWidth()
-        val contentEnd = pageStarts.last() + pageWidths.last()
-        val maxOffset = (contentEnd - availableWidth).coerceAtLeast(0)
+        val maxOffset = maxScrollOffset()
         val offsets = mutableListOf(0)
         var offset = 0
         while (offset < maxOffset) {
@@ -165,20 +127,111 @@ class WindowBoardView @JvmOverloads constructor(
         return offsets.toIntArray()
     }
 
-    private fun updatePageButtons() {
-        if (fullscreenIndex != null || pageStarts.isEmpty()) {
-            prevPageButton.visibility = View.GONE
-            nextPageButton.visibility = View.GONE
+    private fun canPage(): Boolean =
+        fullscreenIndex == null && pageStarts.isNotEmpty() && maxScrollOffset() > 0
+
+    private fun pointerCentroidX(event: MotionEvent, excludeIndex: Int = -1): Float {
+        var sum = 0f
+        var count = 0
+        for (index in 0 until event.pointerCount) {
+            if (index == excludeIndex) continue
+            sum += event.getX(index)
+            count++
+        }
+        return if (count == 0) 0f else sum / count
+    }
+
+    private fun beginPageGesture(event: MotionEvent) {
+        pageSnapAnimator?.cancel()
+        pageSnapAnimator = null
+        pageGestureActive = true
+        pageGestureStartX = pointerCentroidX(event)
+        pageGestureStartOffset = scrollOffset
+        pageGesturePointerCount = event.pointerCount
+        deferWindowShadows()
+    }
+
+    private fun handlePageGesture(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount != pageGesturePointerCount) {
+                    pageGestureStartX = pointerCentroidX(event)
+                    pageGestureStartOffset = scrollOffset
+                    pageGesturePointerCount = event.pointerCount
+                }
+                val target = (pageGestureStartOffset - (pointerCentroidX(event) - pageGestureStartX))
+                    .roundToInt()
+                    .coerceIn(0, maxScrollOffset())
+                if (target != scrollOffset) {
+                    scrollOffset = target
+                    recycler.requestLayout()
+                    items.forEach { it.binding.windowGlass.invalidate() }
+                }
+                deferWindowShadows()
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                pageGestureStartX = pointerCentroidX(event)
+                pageGestureStartOffset = scrollOffset
+                pageGesturePointerCount = event.pointerCount
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                pageGestureStartX = pointerCentroidX(event, event.actionIndex)
+                pageGestureStartOffset = scrollOffset
+                pageGesturePointerCount = event.pointerCount - 1
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishPageGesture()
+        }
+    }
+
+    private fun finishPageGesture() {
+        pageGestureActive = false
+        val target = pageOffsets().minByOrNull { abs(it - scrollOffset) } ?: 0
+        animateScrollTo(target.coerceIn(0, maxScrollOffset()))
+    }
+
+    private fun animateScrollTo(target: Int) {
+        pageSnapAnimator?.cancel()
+        if (target == scrollOffset) {
+            items.forEach { it.binding.windowGlass.invalidate() }
             return
         }
-        val availableWidth = viewportWidth()
-        val contentEnd = pageStarts.last() + pageWidths.last()
-        val offsets = pageOffsets()
-        prevPageButton.visibility = if (scrollOffset > 0) View.VISIBLE else View.GONE
-        val hasHiddenRight = contentEnd > scrollOffset + availableWidth + 1
-        val hasNextPage = offsets.any { it > scrollOffset + 1 }
-        nextPageButton.visibility =
-            if (hasHiddenRight && hasNextPage) View.VISIBLE else View.GONE
+        deferWindowShadows()
+        val start = scrollOffset
+        pageSnapAnimator = ValueAnimator.ofInt(start, target).apply {
+            duration = PAGE_SNAP_DURATION_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                scrollOffset = animator.animatedValue as Int
+                recycler.requestLayout()
+                items.forEach { it.binding.windowGlass.invalidate() }
+                deferWindowShadows()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (pageSnapAnimator === animation) pageSnapAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (pageGestureActive) {
+            handlePageGesture(event)
+            return true
+        }
+        if (event.pointerCount >= 3 && canPage()) {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            beginPageGesture(event)
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     val currentRatios: FloatArray
@@ -192,16 +245,6 @@ class WindowBoardView @JvmOverloads constructor(
         addView(
             recycler,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        )
-        addView(
-            prevPageButton,
-            LayoutParams(dp(34), LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
-                .apply { leftMargin = 0 }
-        )
-        addView(
-            nextPageButton,
-            LayoutParams(dp(34), LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
-                .apply { rightMargin = 0 }
         )
         recycler.addItemDecoration(resizeDecoration)
         recycler.addOnItemTouchListener(resizeTouchListener)
@@ -374,9 +417,10 @@ class WindowBoardView @JvmOverloads constructor(
     fun windowAt(index: Int): WindowAppBinding? = items.getOrNull(index)?.binding
 
     fun setFullscreen(index: Int?) {
+        pageSnapAnimator?.cancel()
+        pageSnapAnimator = null
+        pageGestureActive = false
         fullscreenIndex = index?.takeIf { it in items.indices }
-        prevPageButton.visibility = View.GONE
-        nextPageButton.visibility = View.GONE
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -610,7 +654,6 @@ class WindowBoardView @JvmOverloads constructor(
                     top + childHeight
                 )
             }
-            post { updatePageButtons() }
         }
 
         private fun measureExact(view: View, width: Int, height: Int) {
@@ -919,6 +962,7 @@ class WindowBoardView @JvmOverloads constructor(
         const val MIN_WINDOWS = 3
         const val MIN_HORIZONTAL_WINDOW_WIDTH_DP = 260
         const val PAGE_SHADOW_DELAY_MS = 200L
+        const val PAGE_SNAP_DURATION_MS = 220L
         const val SHADOW_STEPS = 6
         const val SHADOW_ALPHA = 9
     }

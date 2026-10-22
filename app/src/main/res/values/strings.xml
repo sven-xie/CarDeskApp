@@ -123,14 +123,6 @@
     <string name="window_resize_hint_horizontal">左右拖动调整窗口大小</string>
     <string name="window_resize_hint_vertical">上下拖动调整窗口大小</string>
     <string name="window_reorder_hint">拖动窗口可交换窗口位置</string>
-    <string name="window_prev_page">
-上
-一
-页</string>
-    <string name="window_next_page">下
-一
-页
-</string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
 

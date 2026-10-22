@@ -713,7 +713,7 @@ class MainActivity : AppCompatActivity() {
         val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
         updateDockDividerHeights(heightPx)
 
-        resizeView(dockBindings.actions.dockLogo, 44, 44, scale)
+        resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
         resizeView(dockBindings.actions.dockMenu, 44, 44, scale)
         resizeView(dockBindings.actions.dockSettings, 44, 44, scale)
         resizeView(dockBindings.actions.dockHide, 44, 44, scale)
