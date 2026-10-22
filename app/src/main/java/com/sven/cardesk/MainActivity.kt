@@ -83,6 +83,7 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.time.times
 
 class MainActivity : AppCompatActivity() {
 
@@ -426,7 +427,7 @@ class MainActivity : AppCompatActivity() {
         WindowActionPopup(
             context = this,
             anchor = window.windowDragHandle,
-            windowWidthPx = window.root.width,
+            windowWidthPx = (window.root.width * 0.6).toInt(),
             appIcon = icon,
             appLabel = label,
             actions = actions

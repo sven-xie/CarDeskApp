@@ -40,9 +40,9 @@ class WindowActionPopup(
 ) {
 
     private val popupWidth = min(
-        windowWidthPx.takeIf { it > 0 } ?: DisplayUtils.dip2px(360f),
-        DisplayUtils.dip2px(520f)
-    ).coerceAtLeast(DisplayUtils.dip2px(180f))
+        windowWidthPx.takeIf { it > 0 } ?: DisplayUtils.dip2px(230f),
+        DisplayUtils.dip2px(230f)
+    ).coerceAtLeast(DisplayUtils.dip2px(200f))
 
     fun show() {
         val binding = DialogWindowActionsBinding.inflate(LayoutInflater.from(context))
