@@ -128,9 +128,12 @@ class WindowBoardView @JvmOverloads constructor(
         post { updatePageButtons() }
     }
 
+    private fun viewportWidth(): Int =
+        (recycler.width - recycler.paddingLeft - recycler.paddingRight).coerceAtLeast(1)
+
     private fun pageOffsets(): IntArray {
         if (pageStarts.isEmpty()) return IntArray(0)
-        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val availableWidth = viewportWidth()
         val contentEnd = pageStarts.last() + pageWidths.last()
         val maxOffset = (contentEnd - availableWidth).coerceAtLeast(0)
         val offsets = mutableListOf(0)
@@ -152,7 +155,7 @@ class WindowBoardView @JvmOverloads constructor(
             nextPageButton.visibility = View.GONE
             return
         }
-        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val availableWidth = viewportWidth()
         val contentEnd = pageStarts.last() + pageWidths.last()
         val offsets = pageOffsets()
         prevPageButton.visibility = if (scrollOffset > 0) View.VISIBLE else View.GONE
@@ -482,8 +485,15 @@ class WindowBoardView @JvmOverloads constructor(
                 items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
 
     private fun updateDragHandleVisibility(item: WindowItem) {
-        item.binding.windowDragHandle.visibility =
-            if (item.binding.appWindowHost.currentPackageName == null) View.GONE else View.VISIBLE
+        val empty = item.binding.appWindowHost.currentPackageName == null
+        item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
+        item.binding.root.cardElevation = if (empty) 0f else dpFloat(4f)
+        item.binding.root.setCardBackgroundColor(
+            ContextCompat.getColor(
+                context,
+                if (empty) android.R.color.transparent else R.color.glass_surface
+            )
+        )
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
@@ -545,7 +555,12 @@ class WindowBoardView @JvmOverloads constructor(
             }
             pageStarts = starts
             pageWidths = widths
-            val maxOffset = starts.lastOrNull() ?: 0
+            val contentEnd = if (state.itemCount > 0) {
+                starts[state.itemCount - 1] + widths[state.itemCount - 1]
+            } else {
+                0
+            }
+            val maxOffset = (contentEnd - availableWidth).coerceAtLeast(0)
             scrollOffset = scrollOffset.coerceIn(0, maxOffset)
             for (index in 0 until state.itemCount) {
                 val view = recycler.getViewForPosition(index)

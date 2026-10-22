@@ -97,6 +97,10 @@ class AppWindowHostView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
+        defaultFocusHighlightEnabled = false
+        content.allAppsRow.defaultFocusHighlightEnabled = false
+        content.quickLaunchList.defaultFocusHighlightEnabled = false
+        content.appPlaceholder.defaultFocusHighlightEnabled = false
         content.allAppsRow.setOnClickListener { onAllAppsClick?.invoke() }
         content.quickLaunchList.layoutManager = LinearLayoutManager(
             context,
