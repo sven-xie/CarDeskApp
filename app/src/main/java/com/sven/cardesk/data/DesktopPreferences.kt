@@ -9,7 +9,7 @@ class DesktopPreferences(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var isDarkTheme: Boolean
-        get() = preferences.getBoolean(KEY_DARK_THEME, false)
+        get() = preferences.getBoolean(KEY_DARK_THEME, true)
         set(value) {
             preferences.edit().putBoolean(KEY_DARK_THEME, value).apply()
         }

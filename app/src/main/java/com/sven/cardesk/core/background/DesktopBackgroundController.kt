@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Log
 import android.view.View
 import android.widget.ImageView
+import com.sven.cardesk.R
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.widget.VideoBackgroundView
 
@@ -31,8 +32,8 @@ class DesktopBackgroundController(
     fun showDefault() {
         stopVideo()
         stopAnimatedImage()
-        imageView.setImageDrawable(null)
-        imageView.visibility = View.GONE
+        imageView.setImageResource(R.drawable.main_default_bg_1)
+        imageView.visibility = View.VISIBLE
         videoView.visibility = View.GONE
     }
 

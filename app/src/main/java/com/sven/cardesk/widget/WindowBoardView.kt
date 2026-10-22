@@ -43,9 +43,10 @@ class WindowBoardView @JvmOverloads constructor(
         adapter = windowAdapter
         itemAnimator = DefaultItemAnimator()
         clipToPadding = false
+        clipChildren = false
         isNestedScrollingEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        setPadding(dp(8), 0, dp(8), 0)
+        setPadding(dp(8), dp(4), dp(8), dp(4))
     }
     private val resizeDecoration = ResizeDecoration()
     private val resizeTouchListener = ResizeTouchListener()
@@ -595,7 +596,10 @@ class WindowBoardView @JvmOverloads constructor(
     private inner class WindowAdapter : RecyclerView.Adapter<WindowViewHolder>() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WindowViewHolder {
-            val container = FrameLayout(parent.context)
+            val container = FrameLayout(parent.context).apply {
+                clipChildren = false
+                clipToPadding = false
+            }
             container.layoutParams = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.MATCH_PARENT,
                 RecyclerView.LayoutParams.MATCH_PARENT
