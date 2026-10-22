@@ -488,13 +488,24 @@ class WindowBoardView @JvmOverloads constructor(
     fun enableWindowShadows() {
         if (windowShadowsEnabled) return
         windowShadowsEnabled = true
-        items.forEach { it.binding.root.cardElevation = dpFloat(4f) }
+        items.forEach { item ->
+            if (item.binding.appWindowHost.currentPackageName != null) {
+                item.binding.root.cardElevation = dpFloat(4f)
+            }
+        }
     }
 
     private fun updateDragHandleVisibility(item: WindowItem) {
         val empty = item.binding.appWindowHost.currentPackageName == null
         item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
-        item.binding.root.cardElevation = if (windowShadowsEnabled) dpFloat(4f) else 0f
+        item.binding.root.cardElevation =
+            if (!empty && windowShadowsEnabled) dpFloat(4f) else 0f
+        item.binding.root.setCardBackgroundColor(
+            ContextCompat.getColor(
+                context,
+                if (empty) android.R.color.transparent else R.color.glass_surface
+            )
+        )
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
@@ -726,9 +737,9 @@ class WindowBoardView @JvmOverloads constructor(
                     paint.alpha = 255
                 } else {
                     paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = dpFloat(0.8f)
+                    paint.strokeWidth = dpFloat(0.4f)
                     paint.color = ContextCompat.getColor(context, R.color.text_secondary)
-                    paint.alpha = 80
+                    paint.alpha = 255
                 }
                 val thickness = if (active) dpFloat(5f) else dpFloat(5f)
                 if (orientationVertical) {
