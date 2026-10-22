@@ -707,7 +707,7 @@ class WindowBoardView @JvmOverloads constructor(
                 (if (orientationVertical) parent.width else parent.height) * 0.32f,
                 dpFloat(52f)
             )
-            for (index in 0 until parent.childCount) {
+            for (index in 0 until parent.childCount - 1) {
                 val child = parent.getChildAt(index) ?: continue
                 val active = resizingIndex == index
                 if (active) {
@@ -752,7 +752,7 @@ class WindowBoardView @JvmOverloads constructor(
                 (if (orientationVertical) recycler.width else recycler.height) * 0.32f,
                 dpFloat(52f)
             )
-            for (index in 0 until recycler.childCount) {
+            for (index in 0 until recycler.childCount - 1) {
                 val child = recycler.getChildAt(index) ?: continue
                 if (orientationVertical) {
                     val handleY = (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
