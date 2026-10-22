@@ -29,10 +29,10 @@ class DesktopPreferences(context: Context) {
 
     var windowCount: Int
         get() = preferences.getInt(KEY_WINDOW_COUNT, DEFAULT_WINDOW_COUNT)
-            .coerceIn(MIN_WINDOW_COUNT, MAX_WINDOW_COUNT)
+            .coerceAtLeast(MIN_WINDOW_COUNT)
         set(value) {
             preferences.edit()
-                .putInt(KEY_WINDOW_COUNT, value.coerceIn(MIN_WINDOW_COUNT, MAX_WINDOW_COUNT))
+                .putInt(KEY_WINDOW_COUNT, value.coerceAtLeast(MIN_WINDOW_COUNT))
                 .apply()
         }
 

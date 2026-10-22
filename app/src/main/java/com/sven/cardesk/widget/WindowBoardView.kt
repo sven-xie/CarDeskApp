@@ -181,7 +181,7 @@ class WindowBoardView @JvmOverloads constructor(
         packages: List<String?>,
         customRatios: Boolean = false
     ) {
-        val safeCount = count.coerceIn(MIN_WINDOWS, MAX_WINDOWS)
+        val safeCount = count.coerceAtLeast(MIN_WINDOWS)
         maxWindows = safeCount
         scrollOffset = 0
         ratiosCustomized = customRatios
@@ -194,13 +194,11 @@ class WindowBoardView @JvmOverloads constructor(
         packages
             .filterNotNull()
             .filter { it.isNotBlank() }
-            .take(safeCount)
+            .take((safeCount - 1).coerceAtLeast(0))
             .forEach { packageName ->
                 addWindowItem(packageName)
             }
-        if (items.isEmpty() || items.size < safeCount) {
-            addWindowItem(null)
-        }
+        addWindowItem(null)
         ratios = normalize(newRatios, items.size)
         windowAdapter.notifyDataSetChanged()
         updateOrientation()
@@ -219,12 +217,17 @@ class WindowBoardView @JvmOverloads constructor(
         val item = WindowItem(nextId++, binding, packageName)
         setupBinding(item)
         items.add(item)
+        if (items.size > maxWindows) maxWindows = items.size
         windowAdapter.notifyItemInserted(items.lastIndex)
     }
 
     fun ensureEmptyWindow() {
-        if (items.size >= maxWindows) return
-        if (items.any { it.binding.appWindowHost.currentPackageName == null }) return
+        if (items.lastOrNull()?.binding?.appWindowHost?.currentPackageName == null) return
+        reserveQuickWindowSlot()
+    }
+
+    fun reserveQuickWindowSlot(): Boolean {
+        if (items.size >= maxWindows) maxWindows = items.size + 1
         addWindowItem(null)
         ratios = if (!ratiosCustomized &&
             ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
@@ -237,15 +240,14 @@ class WindowBoardView @JvmOverloads constructor(
         updateOrientation()
         recycler.requestLayout()
         onWindowsChanged?.invoke()
+        return true
     }
 
     fun closeWindow(index: Int) {
         if (index !in items.indices) return
         if (items[index].binding.appWindowHost.currentPackageName == null) return
         removeWindowItem(index)
-        if (items.none { it.binding.appWindowHost.currentPackageName == null } &&
-            items.size < maxWindows
-        ) {
+        if (items.none { it.binding.appWindowHost.currentPackageName == null }) {
             addWindowItem(null)
         }
         ratios = if (!ratiosCustomized &&
@@ -290,7 +292,7 @@ class WindowBoardView @JvmOverloads constructor(
                 }
             }
         }
-        if (!keptEmpty && items.size < maxWindows) {
+        if (!keptEmpty) {
             addWindowItem(null)
         }
         ratios = if (!ratiosCustomized &&
@@ -462,6 +464,7 @@ class WindowBoardView @JvmOverloads constructor(
         binding.windowDragHandle.setOnLongClickListener {
             if (fullscreenIndex != null || dragging) return@setOnLongClickListener true
             val position = items.indexOf(item)
+            if (isQuickLaunchIndex(position)) return@setOnLongClickListener true
             val holder = recycler.findViewHolderForAdapterPosition(position)
                 ?: return@setOnLongClickListener true
             setDragging(true)
@@ -481,6 +484,10 @@ class WindowBoardView @JvmOverloads constructor(
     private fun persistOrder() {
         onOrderChanged?.invoke(items.map { it.binding.appWindowHost.currentPackageName })
     }
+
+    private fun isQuickLaunchIndex(index: Int): Boolean =
+        index == items.lastIndex &&
+                items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
     private fun dpFloat(value: Float): Float = DisplayUtils.dip2pxF(value)
@@ -637,6 +644,7 @@ class WindowBoardView @JvmOverloads constructor(
             recyclerView: RecyclerView,
             viewHolder: RecyclerView.ViewHolder
         ): Int {
+            if (isQuickLaunchIndex(viewHolder.bindingAdapterPosition)) return 0
             val drag = if (orientationVertical) {
                 ItemTouchHelper.UP or ItemTouchHelper.DOWN
             } else {
@@ -653,6 +661,7 @@ class WindowBoardView @JvmOverloads constructor(
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
             if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+            if (isQuickLaunchIndex(from) || isQuickLaunchIndex(to)) return false
             windowAdapter.moveItem(from, to)
             return true
         }
@@ -820,7 +829,6 @@ class WindowBoardView @JvmOverloads constructor(
 
     private companion object {
         const val MIN_WINDOWS = 3
-        const val MAX_WINDOWS = 5
         const val MIN_HORIZONTAL_WINDOW_WIDTH_DP = 260
     }
 }

@@ -265,7 +265,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun setupWindowLayout() {
         binding.windowCountSeek.min = DesktopPreferences.MIN_WINDOW_COUNT
-        binding.windowCountSeek.max = DesktopPreferences.MAX_WINDOW_COUNT
+        binding.windowCountSeek.max = maxOf(
+            DesktopPreferences.MAX_WINDOW_COUNT,
+            preferences.windowCount
+        )
         binding.windowCountSeek.progress = preferences.windowCount
         updateWindowCountLabel(binding.windowCountSeek.progress)
         binding.windowCountSeek.setOnSeekBarChangeListener(

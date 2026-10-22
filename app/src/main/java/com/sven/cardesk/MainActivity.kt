@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         (0 until preferences.windowCount).map { preferences.windowPackage(it) }
 
     private fun persistWindowState() {
+        preferences.windowCount = binding.windowBoard.windowCount
         val packages = windowBindings.map { it.appWindowHost.currentPackageName }
         repeat(preferences.windowCount) { index ->
             preferences.setWindowPackage(index, packages.getOrNull(index))
@@ -349,6 +350,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreWindowApps() {
         windowBindings.forEachIndexed { index, window ->
+            if (index == binding.windowBoard.windowCount - 1) {
+                window.appWindowHost.clearApp()
+                setWindowIcon(window, null)
+                return@forEachIndexed
+            }
             val packageName = window.appWindowHost.currentPackageName
                 ?: binding.windowBoard.packageHintAt(index)
                 ?: preferences.windowPackage(index)
@@ -992,14 +998,11 @@ class MainActivity : AppCompatActivity() {
             persistWindowState()
             return board.windowCount - 1
         }
-        if (preferences.windowCount < DesktopPreferences.MAX_WINDOW_COUNT) {
-            preferences.windowCount = preferences.windowCount + 1
-            applyWindowBoardConfiguration()
-            return (0 until board.windowCount).firstOrNull {
-                preferences.windowPackage(it).isNullOrBlank()
-            }
+        board.reserveQuickWindowSlot()
+        persistWindowState()
+        return (0 until board.windowCount).firstOrNull {
+            preferences.windowPackage(it).isNullOrBlank()
         }
-        return null
     }
 
     private fun openAppDrawer() {
@@ -1051,9 +1054,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchAppToWindow(index: Int, app: AppInfo) {
-        val windowIndex = index.coerceIn(0, binding.windowBoard.windowCount - 1)
+        val board = binding.windowBoard
+        val windowIndex = index.coerceIn(0, board.windowCount - 1)
+        if (windowIndex == board.windowCount - 1) {
+            board.reserveQuickWindowSlot()
+        }
         windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
-        binding.windowBoard.ensureEmptyWindow()
+        board.ensureEmptyWindow()
         preferences.setWindowPackage(windowIndex, app.packageName)
         preferences.pushRecentApp(app.packageName)
         setWindowIcon(windowBindings[windowIndex], app.packageName)
