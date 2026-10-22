@@ -159,9 +159,10 @@ class WindowBoardView @JvmOverloads constructor(
                     pageGestureStartOffset = scrollOffset
                     pageGesturePointerCount = event.pointerCount
                 }
-                val target = (pageGestureStartOffset - (pointerCentroidX(event) - pageGestureStartX))
-                    .roundToInt()
-                    .coerceIn(0, maxScrollOffset())
+                val target =
+                    (pageGestureStartOffset - (pointerCentroidX(event) - pageGestureStartX))
+                        .roundToInt()
+                        .coerceIn(0, maxScrollOffset())
                 if (target != scrollOffset) {
                     scrollOffset = target
                     recycler.requestLayout()
@@ -840,7 +841,7 @@ class WindowBoardView @JvmOverloads constructor(
                     paint.color = ContextCompat.getColor(context, R.color.accent_red)
                     paint.alpha = 255
                 } else {
-                    paint.style = Paint.Style.STROKE
+                    paint.style = Paint.Style.FILL
                     paint.strokeWidth = dpFloat(0.4f)
                     paint.color = ContextCompat.getColor(context, R.color.text_secondary)
                     paint.alpha = 255
@@ -850,7 +851,12 @@ class WindowBoardView @JvmOverloads constructor(
                     val x = parent.width / 2f
                     val y = (child.bottom + gap / 2f).coerceAtMost(parent.height - dpFloat(2f))
                     c.drawRoundRect(
-                        RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f),
+                        RectF(
+                            x - thickness / 2f,
+                            y - length / 2f,
+                            x + thickness / 2f,
+                            y + length / 2f
+                        ),
                         thickness / 2f,
                         thickness / 2f,
                         paint
@@ -859,7 +865,12 @@ class WindowBoardView @JvmOverloads constructor(
                     val x = (child.right + gap / 2f).coerceAtMost(parent.width - dpFloat(2f))
                     val y = parent.height / 2f
                     c.drawRoundRect(
-                        RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f),
+                        RectF(
+                            x - thickness / 2f,
+                            y - length / 2f,
+                            x + thickness / 2f,
+                            y + length / 2f
+                        ),
                         thickness / 2f,
                         thickness / 2f,
                         paint
@@ -879,12 +890,14 @@ class WindowBoardView @JvmOverloads constructor(
             for (index in 0 until recycler.childCount - 1) {
                 val child = recycler.getChildAt(index) ?: continue
                 if (orientationVertical) {
-                    val handleY = (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
+                    val handleY =
+                        (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
                     if (abs(y - handleY) <= hit &&
                         abs(x - recycler.width / 2f) <= length / 2f
                     ) return index
                 } else {
-                    val handleX = (child.right + gap / 2f).coerceAtMost(recycler.width - dpFloat(2f))
+                    val handleX =
+                        (child.right + gap / 2f).coerceAtMost(recycler.width - dpFloat(2f))
                     if (abs(x - handleX) <= hit &&
                         abs(y - recycler.height / 2f) <= length / 2f
                     ) return index
