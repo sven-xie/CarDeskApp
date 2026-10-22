@@ -288,6 +288,7 @@ class MainActivity : AppCompatActivity() {
         }
         board.onRatiosChanged = { ratios, isFinal ->
             preferences.cardRatios = ratios
+            preferences.windowRatiosCustomized = true
             preferences.secondaryWidthRatio = ratios.lastOrNull() ?: preferences.secondaryWidthRatio
             if (isFinal) {
                 updateQuickLaunchForEmptyWindows()
@@ -302,7 +303,8 @@ class MainActivity : AppCompatActivity() {
         board.configure(
             preferences.windowCount,
             preferences.cardRatios,
-            storedWindowPackages()
+            storedWindowPackages(),
+            preferences.windowRatiosCustomized
         )
         restoreWindowApps()
         board.normalizeEmptyWindows()
@@ -328,7 +330,12 @@ class MainActivity : AppCompatActivity() {
         if (board.maxWindowCount != count) {
             board.setShrinkCount(preferences.windowShrinkCount)
             restoringWindows = true
-            board.configure(count, preferences.cardRatios, storedWindowPackages())
+            board.configure(
+                count,
+                preferences.cardRatios,
+                storedWindowPackages(),
+                preferences.windowRatiosCustomized
+            )
             restoreWindowApps()
             board.normalizeEmptyWindows()
             restoringWindows = false

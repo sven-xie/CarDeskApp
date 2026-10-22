@@ -198,17 +198,19 @@ class AppWindowHostView @JvmOverloads constructor(
         if (resizeDeferred) {
             return
         }
-        updateQuickLaunchLayout()
-        if (virtualDisplay == null &&
-            outputSurface != null &&
-            requestedPackage != null &&
-            width > 0 &&
-            height > 0
-        ) {
-            createVirtualDisplay()
-            launchRequestedApp()
-        } else {
-            resizeVirtualDisplay(width, height)
+        content.quickLaunchList.post {
+            updateQuickLaunchLayout()
+            if (virtualDisplay == null &&
+                outputSurface != null &&
+                requestedPackage != null &&
+                width > 0 &&
+                height > 0
+            ) {
+                createVirtualDisplay()
+                launchRequestedApp()
+            } else {
+                resizeVirtualDisplay(width, height)
+            }
         }
     }
 

@@ -36,6 +36,12 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    var windowRatiosCustomized: Boolean
+        get() = preferences.getBoolean(KEY_WINDOW_RATIOS_CUSTOMIZED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_WINDOW_RATIOS_CUSTOMIZED, value).apply()
+        }
+
     var windowShrinkCount: Int
         get() = preferences.getInt(KEY_WINDOW_SHRINK_COUNT, 2)
             .coerceIn(1, 4)
@@ -134,8 +140,12 @@ class DesktopPreferences(context: Context) {
         val safe = FloatArray(count) { index ->
             values.getOrElse(index) { fallback }.coerceAtLeast(0.05f)
         }
-        val sum = safe.sum().takeIf { it > 0f } ?: count.toFloat()
-        return FloatArray(count) { safe[it] / sum }
+        val sum = safe.sum()
+        return if (sum > 1f) {
+            FloatArray(count) { safe[it] / sum }
+        } else {
+            safe
+        }
     }
 
     enum class BackgroundType {
@@ -151,6 +161,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_CARD_RATIOS = "card_ratios"
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_SHRINK_COUNT = "window_shrink_count"
+        private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_SECONDARY_WIDTH_RATIO = "secondary_width_ratio"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"

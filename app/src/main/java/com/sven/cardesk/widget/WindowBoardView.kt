@@ -52,6 +52,7 @@ class WindowBoardView @JvmOverloads constructor(
     private var nextId = 1L
     private var maxWindows = MIN_WINDOWS
     private var shrinkCount = 2
+    private var ratiosCustomized = false
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
     private var dragging = false
@@ -105,10 +106,12 @@ class WindowBoardView @JvmOverloads constructor(
     fun configure(
         count: Int,
         newRatios: FloatArray,
-        packages: List<String?>
+        packages: List<String?>,
+        customRatios: Boolean = false
     ) {
         val safeCount = count.coerceIn(MIN_WINDOWS, MAX_WINDOWS)
         maxWindows = safeCount
+        ratiosCustomized = customRatios
         fullscreenIndex = null
         items.forEach { item ->
             (item.binding.root.parent as? ViewGroup)?.removeView(item.binding.root)
@@ -150,7 +153,9 @@ class WindowBoardView @JvmOverloads constructor(
         if (items.size >= maxWindows) return
         if (items.any { it.binding.appWindowHost.currentPackageName == null }) return
         addWindowItem(null)
-        ratios = if (ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }) {
+        ratios = if (!ratiosCustomized &&
+            ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
+        ) {
             FloatArray(items.size) { 1f / items.size }
         } else {
             normalize(ratios, items.size)
@@ -175,7 +180,9 @@ class WindowBoardView @JvmOverloads constructor(
         if (!keptEmpty && items.size < maxWindows) {
             addWindowItem(null)
         }
-        ratios = if (ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }) {
+        ratios = if (!ratiosCustomized &&
+            ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
+        ) {
             FloatArray(items.size) { 1f / items.size }
         } else {
             normalize(ratios, items.size)
@@ -201,6 +208,7 @@ class WindowBoardView @JvmOverloads constructor(
 
     fun applyLastRatio(targetRatio: Float, notify: Boolean = true) {
         if (items.isEmpty()) return
+        ratiosCustomized = true
         val target = targetRatio.coerceIn(0.2f, 0.8f)
         if (items.size == 1) {
             setRatios(floatArrayOf(1f), notify)
@@ -265,6 +273,9 @@ class WindowBoardView @JvmOverloads constructor(
                 (availableWidth / items.size) < minWidth
         if (vertical == orientationVertical) return
         orientationVertical = vertical
+        if (vertical) {
+            ratios = FloatArray(items.size) { 1f / items.size }
+        }
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -278,7 +289,7 @@ class WindowBoardView @JvmOverloads constructor(
             }
         )
         items.forEachIndexed { index, item ->
-            val highlighted = active && (index == resizingIndex || index == resizingIndex + 1)
+            val highlighted = active && index == resizingIndex
             showModeOverlay(item, if (highlighted) hint else null)
         }
     }
@@ -289,8 +300,9 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun activateResize(index: Int) {
-        if (index < 0 || index >= items.size - 1) return
+        if (index < 0 || index >= items.size) return
         resizingIndex = index
+        ratiosCustomized = true
         resizePendingIndex = -1
         val content = if (orientationVertical) {
             (recycler.height - recycler.paddingTop - recycler.paddingBottom - dp(10) * (items.size - 1))
@@ -409,7 +421,7 @@ class WindowBoardView @JvmOverloads constructor(
             } else {
                 (availableWidth - gapTotal).coerceAtLeast(1)
             }
-            val useDefaultWidths = !orientationVertical && uniform &&
+            val useDefaultWidths = !orientationVertical && uniform && !ratiosCustomized &&
                     (defaultWidth * state.itemCount + gapTotal <= availableWidth)
             var offset = paddingTop
             if (!orientationVertical) offset = paddingLeft
@@ -565,51 +577,41 @@ class WindowBoardView @JvmOverloads constructor(
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-            if (fullscreenIndex != null || parent.childCount < 2) return
-            val active = resizingIndex >= 0
-            if (active) {
-                paint.style = Paint.Style.FILL
-                paint.strokeWidth = dpFloat(1f)
-                paint.color = ContextCompat.getColor(context, R.color.accent_red)
-                paint.alpha = 255
-            } else {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dpFloat(0.8f)
-                paint.color = ContextCompat.getColor(context, R.color.text_secondary)
-                paint.alpha = 80
-            }
-            val thickness = dpFloat(5f)
+            if (fullscreenIndex != null || parent.childCount == 0) return
             val gap = dpFloat(10f)
             val length = min(
                 (if (orientationVertical) parent.width else parent.height) * 0.32f,
                 dpFloat(52f)
             )
-            for (index in 0 until parent.childCount - 1) {
+            for (index in 0 until parent.childCount) {
                 val child = parent.getChildAt(index) ?: continue
+                val active = resizingIndex == index
+                if (active) {
+                    paint.style = Paint.Style.FILL
+                    paint.strokeWidth = dpFloat(1f)
+                    paint.color = ContextCompat.getColor(context, R.color.accent_red)
+                    paint.alpha = 255
+                } else {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = dpFloat(0.8f)
+                    paint.color = ContextCompat.getColor(context, R.color.text_secondary)
+                    paint.alpha = 80
+                }
+                val thickness = if (active) dpFloat(5f) else dpFloat(5f)
                 if (orientationVertical) {
                     val x = parent.width / 2f
-                    val y = child.bottom + gap / 2f
+                    val y = (child.bottom + gap / 2f).coerceAtMost(parent.height - dpFloat(2f))
                     c.drawRoundRect(
-                        RectF(
-                            x - thickness / 2f,
-                            y - length / 2f,
-                            x + thickness / 2f,
-                            y + length / 2f
-                        ),
+                        RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f),
                         thickness / 2f,
                         thickness / 2f,
                         paint
                     )
                 } else {
-                    val x = child.right + gap / 2f
+                    val x = (child.right + gap / 2f).coerceAtMost(parent.width - dpFloat(2f))
                     val y = parent.height / 2f
                     c.drawRoundRect(
-                        RectF(
-                            x - thickness / 2f,
-                            y - length / 2f,
-                            x + thickness / 2f,
-                            y + length / 2f
-                        ),
+                        RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f),
                         thickness / 2f,
                         thickness / 2f,
                         paint
@@ -618,7 +620,7 @@ class WindowBoardView @JvmOverloads constructor(
             }
         }
 
-        fun findBoundary(x: Float, y: Float): Int {
+        fun findResizeIndex(x: Float, y: Float): Int {
             if (fullscreenIndex != null) return -1
             val gap = dpFloat(10f)
             val hit = dpFloat(8f)
@@ -626,14 +628,16 @@ class WindowBoardView @JvmOverloads constructor(
                 (if (orientationVertical) recycler.width else recycler.height) * 0.32f,
                 dpFloat(52f)
             )
-            for (index in 0 until recycler.childCount - 1) {
+            for (index in 0 until recycler.childCount) {
                 val child = recycler.getChildAt(index) ?: continue
                 if (orientationVertical) {
-                    if (abs(y - (child.bottom + gap / 2f)) <= hit &&
+                    val handleY = (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
+                    if (abs(y - handleY) <= hit &&
                         abs(x - recycler.width / 2f) <= length / 2f
                     ) return index
                 } else {
-                    if (abs(x - (child.right + gap / 2f)) <= hit &&
+                    val handleX = (child.right + gap / 2f).coerceAtMost(recycler.width - dpFloat(2f))
+                    if (abs(x - handleX) <= hit &&
                         abs(y - recycler.height / 2f) <= length / 2f
                     ) return index
                 }
@@ -645,7 +649,7 @@ class WindowBoardView @JvmOverloads constructor(
     private inner class ResizeTouchListener : RecyclerView.OnItemTouchListener {
         override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
             if (e.actionMasked != MotionEvent.ACTION_DOWN || dragging) return false
-            val index = resizeDecoration.findBoundary(e.x, e.y)
+            val index = resizeDecoration.findResizeIndex(e.x, e.y)
             if (index < 0) return false
             resizePendingIndex = index
             resizeStartX = e.x
@@ -683,13 +687,22 @@ class WindowBoardView @JvmOverloads constructor(
                         ).toFloat()
                     }
                     val delta = if (orientationVertical) e.y - resizeStartY else e.x - resizeStartX
-                    val pair =
-                        resizeStartRatios[resizingIndex] + resizeStartRatios[resizingIndex + 1]
-                    val minRatio = min(pair * 0.35f, dpFloat(140f) / available)
-                    val newFirst = (resizeStartRatios[resizingIndex] + delta / available)
-                        .coerceIn(minRatio, pair - minRatio)
-                    ratios[resizingIndex] = newFirst
-                    ratios[resizingIndex + 1] = pair - newFirst
+                    val start = resizeStartRatios[resizingIndex]
+                    val others = resizeStartRatios.sum() - start
+                    val viewHeight = (rv.height - rv.paddingTop - rv.paddingBottom).toFloat()
+                    val minRatio = if (orientationVertical) {
+                        dpFloat(140f) / available
+                    } else {
+                        (viewHeight * (9f / 18f)) / available
+                    }
+                    val maxFit = (1f - others).coerceAtLeast(minRatio)
+                    val maxHeight = if (orientationVertical) {
+                        maxFit
+                    } else {
+                        (viewHeight * 0.99f / available).coerceAtMost(maxFit)
+                    }
+                    ratios[resizingIndex] = (start + delta / available)
+                        .coerceIn(minRatio, maxHeight.coerceAtLeast(minRatio))
                     recycler.requestLayout()
                 }
 
@@ -708,8 +721,14 @@ class WindowBoardView @JvmOverloads constructor(
         val safe = FloatArray(count) { index ->
             values.getOrElse(index) { fallback }.coerceAtLeast(0.02f)
         }
-        val sum = safe.sum().takeIf { it > 0f } ?: count.toFloat()
-        return FloatArray(count) { safe[it] / sum }
+        val sum = safe.sum()
+        // Keep aspect-based widths that do not fill the whole board. Only shrink
+        // when the requested window widths would overflow the available space.
+        return if (sum > 1f) {
+            FloatArray(count) { safe[it] / sum }
+        } else {
+            safe
+        }
     }
 
     private companion object {
