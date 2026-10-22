@@ -3,7 +3,9 @@ package com.sven.cardesk.widget
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.Gravity
@@ -58,6 +60,11 @@ class WindowBoardView @JvmOverloads constructor(
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
     private var windowShadowsEnabled = false
+    private var windowShadowsSuspended = false
+    private val showWindowShadowsRunnable = Runnable {
+        windowShadowsSuspended = false
+        recycler.invalidateItemDecorations()
+    }
     private var dragging = false
     private var resizingIndex = -1
     private var resizeStartRatios = FloatArray(0)
@@ -117,16 +124,24 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun pageForward() {
         val target = pageOffsets().firstOrNull { it > scrollOffset + 1 } ?: return
+        deferWindowShadows()
         scrollOffset = target
         recycler.requestLayout()
-        post { updatePageButtons() }
+        post {
+            updatePageButtons()
+            items.forEach { it.binding.windowGlass.invalidate() }
+        }
     }
 
     private fun pageBackward() {
         val target = pageOffsets().lastOrNull { it < scrollOffset - 1 } ?: 0
+        deferWindowShadows()
         scrollOffset = target.coerceAtLeast(0)
         recycler.requestLayout()
-        post { updatePageButtons() }
+        post {
+            updatePageButtons()
+            items.forEach { it.binding.windowGlass.invalidate() }
+        }
     }
 
     private fun viewportWidth(): Int =
@@ -451,6 +466,7 @@ class WindowBoardView @JvmOverloads constructor(
         binding.appWindowHost.onAppChanged = {
             item.packageName = binding.appWindowHost.currentPackageName
             updateDragHandleVisibility(item)
+            recycler.invalidateItemDecorations()
             onAppChanged?.invoke(items.indexOf(item), binding)
         }
         updateDragHandleVisibility(item)
@@ -488,18 +504,22 @@ class WindowBoardView @JvmOverloads constructor(
     fun enableWindowShadows() {
         if (windowShadowsEnabled) return
         windowShadowsEnabled = true
-        items.forEach { item ->
-            if (item.binding.appWindowHost.currentPackageName != null) {
-                item.binding.root.cardElevation = dpFloat(4f)
-            }
+        recycler.invalidateItemDecorations()
+    }
+
+    private fun deferWindowShadows() {
+        if (!windowShadowsEnabled) return
+        removeCallbacks(showWindowShadowsRunnable)
+        if (!windowShadowsSuspended) {
+            windowShadowsSuspended = true
+            recycler.invalidateItemDecorations()
         }
+        postDelayed(showWindowShadowsRunnable, PAGE_SHADOW_DELAY_MS)
     }
 
     private fun updateDragHandleVisibility(item: WindowItem) {
         val empty = item.binding.appWindowHost.currentPackageName == null
         item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
-        item.binding.root.cardElevation =
-            if (!empty && windowShadowsEnabled) dpFloat(4f) else 0f
         item.binding.root.setCardBackgroundColor(
             ContextCompat.getColor(
                 context,
@@ -719,6 +739,47 @@ class WindowBoardView @JvmOverloads constructor(
     private inner class ResizeDecoration : RecyclerView.ItemDecoration() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val cardPath = Path()
+
+        override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (fullscreenIndex != null || parent.childCount == 0) return
+            if (!windowShadowsEnabled || windowShadowsSuspended) return
+            val radius = dpFloat(14f)
+            val blur = dpFloat(5f)
+            for (index in 0 until parent.childCount) {
+                val child = parent.getChildAt(index) ?: continue
+                val position = parent.getChildAdapterPosition(child)
+                if (position == RecyclerView.NO_POSITION) continue
+                val item = items.getOrNull(position) ?: continue
+                if (item.binding.appWindowHost.currentPackageName == null) continue
+                if (child.right <= 0 || child.left >= parent.width) continue
+                val left = child.left.toFloat()
+                val top = child.top.toFloat()
+                val right = child.right.toFloat()
+                val bottom = child.bottom.toFloat()
+                cardPath.reset()
+                cardPath.addRoundRect(
+                    RectF(left, top, right, bottom),
+                    radius,
+                    radius,
+                    Path.Direction.CW
+                )
+                c.save()
+                c.clipOutPath(cardPath)
+                for (step in SHADOW_STEPS downTo 1) {
+                    val grow = blur * step / SHADOW_STEPS
+                    shadowPaint.color = Color.BLACK
+                    shadowPaint.alpha = SHADOW_ALPHA * (SHADOW_STEPS - step + 1) / SHADOW_STEPS
+                    c.drawRoundRect(
+                        RectF(left - grow, top - grow, right + grow, bottom + grow),
+                        radius + grow,
+                        radius + grow,
+                        shadowPaint
+                    )
+                }
+                c.restore()
+            }
+        }
 
         override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (fullscreenIndex != null || parent.childCount == 0) return
@@ -857,5 +918,8 @@ class WindowBoardView @JvmOverloads constructor(
     private companion object {
         const val MIN_WINDOWS = 3
         const val MIN_HORIZONTAL_WINDOW_WIDTH_DP = 260
+        const val PAGE_SHADOW_DELAY_MS = 200L
+        const val SHADOW_STEPS = 6
+        const val SHADOW_ALPHA = 9
     }
 }
