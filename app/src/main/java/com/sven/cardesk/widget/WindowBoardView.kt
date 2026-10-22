@@ -54,7 +54,6 @@ class WindowBoardView @JvmOverloads constructor(
     private val items = mutableListOf<WindowItem>()
     private var nextId = 1L
     private var maxWindows = MIN_WINDOWS
-    private var shrinkCount = 2
     private var ratiosCustomized = false
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
@@ -114,11 +113,6 @@ class WindowBoardView @JvmOverloads constructor(
 
     val maxWindowCount: Int
         get() = maxWindows
-
-    fun setShrinkCount(value: Int) {
-        shrinkCount = value.coerceIn(1, 4)
-        updateOrientation()
-    }
 
     private fun pageForward() {
         val target = pageStarts.firstOrNull { it > scrollOffset + 1 } ?: return
@@ -324,30 +318,6 @@ class WindowBoardView @JvmOverloads constructor(
         ratios = normalize(values, items.size)
         recycler.requestLayout()
         if (notify) onRatiosChanged?.invoke(ratios.copyOf(), true)
-    }
-
-    fun applyLastRatio(targetRatio: Float, notify: Boolean = true) {
-        if (items.isEmpty()) return
-        ratiosCustomized = true
-        val target = targetRatio.coerceIn(0.2f, 0.8f)
-        if (items.size == 1) {
-            setRatios(floatArrayOf(1f), notify)
-            return
-        }
-        val remaining = 1f - target
-        val otherTotal = ratios.dropLast(1).sum()
-        val newRatios = FloatArray(items.size)
-        if (otherTotal > 0.01f) {
-            for (index in 0 until items.lastIndex) {
-                newRatios[index] = ratios[index] / otherTotal * remaining
-            }
-        } else {
-            for (index in 0 until items.lastIndex) {
-                newRatios[index] = remaining / items.lastIndex
-            }
-        }
-        newRatios[items.lastIndex] = target
-        setRatios(newRatios, notify)
     }
 
     fun launchApp(index: Int, packageName: String, label: String? = null) {

@@ -77,7 +77,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -292,7 +291,6 @@ class MainActivity : AppCompatActivity() {
         board.onRatiosChanged = { ratios, isFinal ->
             preferences.cardRatios = ratios
             preferences.windowRatiosCustomized = true
-            preferences.secondaryWidthRatio = ratios.lastOrNull() ?: preferences.secondaryWidthRatio
             if (isFinal) {
                 updateQuickLaunchForEmptyWindows()
             }
@@ -301,7 +299,6 @@ class MainActivity : AppCompatActivity() {
             updateWindowGlassViews()
             if (!restoringWindows) persistWindowState()
         }
-        board.setShrinkCount(preferences.windowShrinkCount)
         restoringWindows = true
         board.configure(
             preferences.windowCount,
@@ -332,7 +329,6 @@ class MainActivity : AppCompatActivity() {
         val board = binding.windowBoard
         val count = preferences.windowCount
         if (board.maxWindowCount != count) {
-            board.setShrinkCount(preferences.windowShrinkCount)
             restoringWindows = true
             board.configure(
                 count,
@@ -544,14 +540,6 @@ class MainActivity : AppCompatActivity() {
     private fun setResizeOverlaysVisible(visible: Boolean) {
         windowBindings.forEach { window ->
             window.resizeOverlay.visibility = if (visible) View.VISIBLE else View.GONE
-        }
-    }
-
-    private fun applyStoredSecondaryWidth() {
-        val stored = preferences.secondaryWidthRatio
-        val current = binding.windowBoard.currentRatios.lastOrNull() ?: return
-        if (abs(current - stored) > 0.01f) {
-            binding.windowBoard.applyLastRatio(stored)
         }
     }
 

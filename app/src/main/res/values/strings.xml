@@ -182,7 +182,7 @@
     <string name="settings_pick_image">选择图片 / GIF</string>
     <string name="settings_pick_video">选择视频</string>
     <string name="settings_reset_background">恢复默认背景</string>
-    <string name="settings_background_default">默认渐变</string>
+    <string name="settings_background_default">默认背景</string>
     <string name="settings_background_unavailable">无法读取所选文件，请重新选择</string>
     <string name="settings_background_selected">已设置背景：%1$s</string>
     <string name="settings_background_type_image">图片 / GIF</string>
@@ -209,15 +209,8 @@
     <string name="settings_secondary_connected">已连接</string>
     <string name="settings_secondary_disconnected">未连接</string>
     <string name="settings_secondary_connected_size">已连接 · %1$d×%2$d</string>
-    <string name="settings_secondary_width">右侧窗口宽度</string>
-    <string name="settings_secondary_width_value">%1$d%%</string>
-    <string name="settings_secondary_width_hint">拖动桌面窗口之间的分隔条可调整宽度，窗口内的虚拟副屏会同步缩放。这里的比例对应最右侧窗口。</string>
-    <string name="settings_secondary_narrow">窄</string>
-    <string name="settings_secondary_wide">宽</string>
     <string name="settings_window_count">窗口数量</string>
     <string name="settings_window_count_value">%1$d 个</string>
-    <string name="settings_window_shrink_count">单行最多压缩窗口数</string>
-    <string name="settings_window_shrink_value">%1$d 个</string>
     <string name="settings_window_layout_hint">窗口始终横向并列；超出屏幕后可使用左右半透明翻页按钮查看被遮挡的窗口。</string>
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>

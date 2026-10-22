@@ -38,7 +38,6 @@ import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
@@ -83,7 +82,7 @@ class SettingsActivity : AppCompatActivity() {
         setupBackground()
         setupAccount()
         setupNavigation()
-        setupSecondary()
+        updateSecondaryStatus()
         setupWindowLayout()
         setupBottomBar()
         setupShortcutApps()
@@ -186,11 +185,12 @@ class SettingsActivity : AppCompatActivity() {
         when {
             uri == null || type == null -> {
                 binding.backgroundSummary.text = getString(R.string.settings_background_default)
-                binding.backgroundPreviewImage.setImageDrawable(null)
-                binding.backgroundPreviewImage.visibility = View.GONE
-                binding.backgroundPreviewLabel.visibility = View.VISIBLE
-                binding.backgroundPreviewLabel.text =
-                    getString(R.string.settings_background_default)
+                (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
+                binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                ImageViewCompat.setImageTintList(binding.backgroundPreviewImage, null)
+                binding.backgroundPreviewImage.setImageResource(R.drawable.main_default_bg_1)
+                binding.backgroundPreviewImage.visibility = View.VISIBLE
+                binding.backgroundPreviewLabel.visibility = View.GONE
             }
 
             type == DesktopPreferences.BackgroundType.VIDEO -> {
@@ -242,33 +242,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupSecondary() {
-        val ratio = preferences.secondaryWidthRatio
-        binding.secondaryWidthSeek.min = 20
-        binding.secondaryWidthSeek.max = 80
-        binding.secondaryWidthSeek.progress = (ratio * 100f).roundToInt()
-        updateSecondaryWidthLabel(binding.secondaryWidthSeek.progress)
-        binding.secondaryWidthSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    updateSecondaryWidthLabel(progress)
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-
-                override fun onStopTrackingTouch(seekBar: SeekBar) {
-                    preferences.secondaryWidthRatio = seekBar.progress / 100f
-                }
-            }
-        )
-        updateSecondaryStatus()
-    }
-
-    private fun updateSecondaryWidthLabel(progress: Int) {
-        binding.secondaryWidthValue.text =
-            getString(R.string.settings_secondary_width_value, progress)
-    }
-
     private fun setupWindowLayout() {
         binding.windowCountSeek.min = DesktopPreferences.MIN_WINDOW_COUNT
         binding.windowCountSeek.max = maxOf(
@@ -292,33 +265,10 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
             }
         )
-        binding.windowShrinkSeek.min = 1
-        binding.windowShrinkSeek.max = 4
-        binding.windowShrinkSeek.progress = preferences.windowShrinkCount
-        updateWindowShrinkLabel(binding.windowShrinkSeek.progress)
-        binding.windowShrinkSeek.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(
-                    seekBar: SeekBar,
-                    progress: Int,
-                    fromUser: Boolean
-                ) {
-                    updateWindowShrinkLabel(progress)
-                    if (fromUser) preferences.windowShrinkCount = progress
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-            }
-        )
     }
 
     private fun updateWindowCountLabel(count: Int) {
         binding.windowCountValue.text = getString(R.string.settings_window_count_value, count)
-    }
-
-    private fun updateWindowShrinkLabel(count: Int) {
-        binding.windowShrinkValue.text = getString(R.string.settings_window_shrink_value, count)
     }
 
     private fun setupBottomBar() {

@@ -42,15 +42,6 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_WINDOW_RATIOS_CUSTOMIZED, value).apply()
         }
 
-    var windowShrinkCount: Int
-        get() = preferences.getInt(KEY_WINDOW_SHRINK_COUNT, 2)
-            .coerceIn(1, 4)
-        set(value) {
-            preferences.edit()
-                .putInt(KEY_WINDOW_SHRINK_COUNT, value.coerceIn(1, 4))
-                .apply()
-        }
-
     var cardRatios: FloatArray
         get() {
             val raw = preferences.getString(KEY_CARD_RATIOS, null)
@@ -66,15 +57,6 @@ class DesktopPreferences(context: Context) {
             val normalized = normalize(value, value.size)
             preferences.edit()
                 .putString(KEY_CARD_RATIOS, normalized.joinToString(","))
-                .apply()
-        }
-
-    var secondaryWidthRatio: Float
-        get() = preferences.getFloat(KEY_SECONDARY_WIDTH_RATIO, DEFAULT_RATIO)
-            .coerceIn(MIN_RATIO, MAX_RATIO)
-        set(value) {
-            preferences.edit()
-                .putFloat(KEY_SECONDARY_WIDTH_RATIO, value.coerceIn(MIN_RATIO, MAX_RATIO))
                 .apply()
         }
 
@@ -155,9 +137,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"
         private const val KEY_WINDOW_COUNT = "window_count"
-        private const val KEY_WINDOW_SHRINK_COUNT = "window_shrink_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
-        private const val KEY_SECONDARY_WIDTH_RATIO = "secondary_width_ratio"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
@@ -165,12 +145,9 @@ class DesktopPreferences(context: Context) {
         const val COMMON_APP_COUNT = 3
         private const val MAX_RECENT_APPS = 12
 
-        private const val DEFAULT_RATIO = 1f / 3f
         const val DEFAULT_WINDOW_COUNT = 3
         const val MIN_WINDOW_COUNT = 3
         const val MAX_WINDOW_COUNT = 5
-        const val MIN_RATIO = 0.2f
-        const val MAX_RATIO = 0.8f
         const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
         const val DEFAULT_BOTTOM_BAR_HEIGHT = 46
