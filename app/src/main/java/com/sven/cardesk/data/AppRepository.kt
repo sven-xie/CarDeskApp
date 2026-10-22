@@ -2,6 +2,7 @@ package com.sven.cardesk.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.os.Process
@@ -20,15 +21,23 @@ class AppRepository(private val context: Context) {
         val collator = Collator.getInstance(Locale.CHINA)
         val apps = LinkedHashMap<String, AppInfo>()
 
-        fun add(packageName: String, label: CharSequence, icon: android.graphics.drawable.Drawable) {
+        fun add(
+            packageName: String,
+            label: CharSequence,
+            icon: android.graphics.drawable.Drawable,
+            isSystem: Boolean
+        ) {
             if (packageName == context.packageName) return
+            val resolvedLabel = label.toString().ifBlank { packageName }
             apps.putIfAbsent(
                 packageName,
                 AppInfo(
                     packageName = packageName,
-                    label = label.toString().ifBlank { packageName },
+                    label = resolvedLabel,
                     icon = runCatching { IconUtils.rounded(context, icon) }
-                        .getOrDefault(icon)
+                        .getOrDefault(icon),
+                    isSystem = isSystem,
+                    popularity = PopularApps.rankFor(packageName, resolvedLabel)
                 )
             )
         }
@@ -48,7 +57,8 @@ class AppRepository(private val context: Context) {
                 runCatching { packageManager.getApplicationLabel(info) }
                     .getOrDefault(packageName),
                 runCatching { packageManager.getApplicationIcon(info) }
-                    .getOrDefault(android.graphics.drawable.ColorDrawable(0))
+                    .getOrDefault(android.graphics.drawable.ColorDrawable(0)),
+                isSystemApp(info)
             )
         }
 
@@ -64,7 +74,8 @@ class AppRepository(private val context: Context) {
                 runCatching { resolved.loadLabel(packageManager) }
                     .getOrDefault(info.packageName),
                 runCatching { resolved.loadIcon(packageManager) }
-                    .getOrDefault(android.graphics.drawable.ColorDrawable(0))
+                    .getOrDefault(android.graphics.drawable.ColorDrawable(0)),
+                isSystemApp(info.applicationInfo)
             )
         }
 
@@ -78,10 +89,17 @@ class AppRepository(private val context: Context) {
                 info.packageName,
                 activityInfo.label,
                 runCatching { activityInfo.getBadgedIcon(0) }
-                    .getOrDefault(android.graphics.drawable.ColorDrawable(0))
+                    .getOrDefault(android.graphics.drawable.ColorDrawable(0)),
+                isSystemApp(info)
             )
         }
 
         apps.values.sortedWith { first, second -> collator.compare(first.label, second.label) }
+    }
+
+    private fun isSystemApp(info: ApplicationInfo?): Boolean {
+        if (info == null) return false
+        val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        return info.flags and systemFlags != 0
     }
 }

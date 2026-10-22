@@ -1144,6 +1144,9 @@ class MainActivity : AppCompatActivity() {
             .filter { it.isNotBlank() }
             .toSet()
         val configured = preferences.commonApps().filterNot { it in openPackages }
+        if (configured.isEmpty()) {
+            return defaultCommonApps(openPackages)
+        }
         val recent = preferences.recentApps()
             .filterNot { it in openPackages || it in configured }
         val packages = (configured + recent)
@@ -1153,6 +1156,17 @@ class MainActivity : AppCompatActivity() {
             allApps.firstOrNull { it.packageName == packageName }
         }
     }
+
+    private fun defaultCommonApps(excludePackages: Set<String>): List<AppInfo> =
+        allApps.asSequence()
+            .filterNot { it.packageName in excludePackages }
+            .sortedWith(
+                compareBy<AppInfo> { it.isSystem }
+                    .thenByDescending { it.popularity }
+                    .thenBy { it.label }
+            )
+            .take(DesktopPreferences.COMMON_APP_COUNT)
+            .toList()
 
     private fun updateCommonApps() {
         val apps = commonAppCandidates()
