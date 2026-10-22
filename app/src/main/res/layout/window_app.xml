@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:layout_marginHorizontal="2dp"
     app:cardBackgroundColor="@color/glass_surface"
     app:cardCornerRadius="14dp"
     app:cardElevation="10dp"
@@ -81,5 +80,23 @@
                 android:src="@drawable/ic_apps"
                 app:tint="@color/text_secondary" />
         </FrameLayout>
+
+        <View
+            android:id="@+id/windowDragScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#66000000"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/windowResizeTint"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#3300C7B7"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

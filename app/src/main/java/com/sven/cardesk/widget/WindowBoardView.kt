@@ -1,0 +1,670 @@
+package com.sven.cardesk.widget
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DefaultItemAnimator
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
+import com.sven.cardesk.R
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.databinding.WindowAppBinding
+import com.sven.cardesk.utils.DisplayUtils
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class WindowBoardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private data class WindowItem(
+        val id: Long,
+        val binding: WindowAppBinding,
+        var packageName: String? = null
+    )
+
+    private val windowAdapter = WindowAdapter()
+    private val recycler = RecyclerView(context).apply {
+        layoutManager = WindowLayoutManager()
+        adapter = windowAdapter
+        itemAnimator = DefaultItemAnimator()
+        clipToPadding = false
+        isNestedScrollingEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        setPadding(dp(8), 0, dp(8), 0)
+    }
+    private val resizeDecoration = ResizeDecoration()
+    private val resizeTouchListener = ResizeTouchListener()
+    private val itemTouchHelper = ItemTouchHelper(DragCallback())
+    private val items = mutableListOf<WindowItem>()
+    private var nextId = 1L
+    private var maxWindows = MIN_WINDOWS
+    private var shrinkCount = 2
+    private var orientationVertical = false
+    private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
+    private var dragging = false
+    private var resizingIndex = -1
+    private var resizeStartRatios = FloatArray(0)
+    private var resizeStartX = 0f
+    private var resizeStartY = 0f
+    private var resizePendingIndex = -1
+    private var resizeLongPress: Runnable? = null
+    private var fullscreenIndex: Int? = null
+
+    var onAllAppsClick: ((Int) -> Unit)? = null
+    var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
+    var onWindowClick: ((Int, WindowAppBinding) -> Unit)? = null
+    var onAppChanged: ((Int, WindowAppBinding) -> Unit)? = null
+    var onOrderChanged: ((List<String?>) -> Unit)? = null
+    var onRatiosChanged: ((FloatArray, Boolean) -> Unit)? = null
+    var onWindowsChanged: (() -> Unit)? = null
+
+    val windowBindings: List<WindowAppBinding>
+        get() = items.map { it.binding }
+
+    val windowCount: Int
+        get() = items.size
+
+    val maxWindowCount: Int
+        get() = maxWindows
+
+    fun setShrinkCount(value: Int) {
+        shrinkCount = value.coerceIn(1, 4)
+        updateOrientation()
+    }
+
+    val currentRatios: FloatArray
+        get() = ratios.copyOf()
+
+    val currentFullscreenIndex: Int?
+        get() = fullscreenIndex
+
+    init {
+        clipChildren = false
+        addView(
+            recycler,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        recycler.addItemDecoration(resizeDecoration)
+        recycler.addOnItemTouchListener(resizeTouchListener)
+        itemTouchHelper.attachToRecyclerView(recycler)
+    }
+
+    fun configure(
+        count: Int,
+        newRatios: FloatArray,
+        packages: List<String?>
+    ) {
+        val safeCount = count.coerceIn(MIN_WINDOWS, MAX_WINDOWS)
+        maxWindows = safeCount
+        fullscreenIndex = null
+        items.forEach { item ->
+            (item.binding.root.parent as? ViewGroup)?.removeView(item.binding.root)
+            item.binding.appWindowHost.clearApp()
+        }
+        items.clear()
+        packages
+            .filterNotNull()
+            .filter { it.isNotBlank() }
+            .take(safeCount)
+            .forEach { packageName ->
+                addWindowItem(packageName)
+            }
+        if (items.isEmpty() || items.size < safeCount) {
+            addWindowItem(null)
+        }
+        ratios = normalize(newRatios, items.size)
+        windowAdapter.notifyDataSetChanged()
+        updateOrientation()
+        post {
+            recycler.requestLayout()
+            onWindowsChanged?.invoke()
+        }
+    }
+
+    private fun addWindowItem(packageName: String?) {
+        val binding = WindowAppBinding.inflate(
+            LayoutInflater.from(context),
+            recycler,
+            false
+        )
+        val item = WindowItem(nextId++, binding, packageName)
+        setupBinding(item)
+        items.add(item)
+        windowAdapter.notifyItemInserted(items.lastIndex)
+    }
+
+    fun ensureEmptyWindow() {
+        if (items.size >= maxWindows) return
+        if (items.any { it.binding.appWindowHost.currentPackageName == null }) return
+        addWindowItem(null)
+        ratios = if (ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }) {
+            FloatArray(items.size) { 1f / items.size }
+        } else {
+            normalize(ratios, items.size)
+        }
+        updateOrientation()
+        recycler.requestLayout()
+        onWindowsChanged?.invoke()
+    }
+
+    fun normalizeEmptyWindows() {
+        var keptEmpty = false
+        for (index in items.indices.reversed()) {
+            val empty = items[index].binding.appWindowHost.currentPackageName == null
+            if (empty) {
+                if (keptEmpty) {
+                    removeWindowItem(index)
+                } else {
+                    keptEmpty = true
+                }
+            }
+        }
+        if (!keptEmpty && items.size < maxWindows) {
+            addWindowItem(null)
+        }
+        ratios = if (ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }) {
+            FloatArray(items.size) { 1f / items.size }
+        } else {
+            normalize(ratios, items.size)
+        }
+        updateOrientation()
+        recycler.requestLayout()
+        onWindowsChanged?.invoke()
+    }
+
+    private fun removeWindowItem(index: Int) {
+        if (index !in items.indices) return
+        val item = items.removeAt(index)
+        (item.binding.root.parent as? ViewGroup)?.removeView(item.binding.root)
+        item.binding.appWindowHost.clearApp()
+        windowAdapter.notifyItemRemoved(index)
+    }
+
+    fun setRatios(values: FloatArray, notify: Boolean = false) {
+        ratios = normalize(values, items.size)
+        recycler.requestLayout()
+        if (notify) onRatiosChanged?.invoke(ratios.copyOf(), true)
+    }
+
+    fun applyLastRatio(targetRatio: Float, notify: Boolean = true) {
+        if (items.isEmpty()) return
+        val target = targetRatio.coerceIn(0.2f, 0.8f)
+        if (items.size == 1) {
+            setRatios(floatArrayOf(1f), notify)
+            return
+        }
+        val remaining = 1f - target
+        val otherTotal = ratios.dropLast(1).sum()
+        val newRatios = FloatArray(items.size)
+        if (otherTotal > 0.01f) {
+            for (index in 0 until items.lastIndex) {
+                newRatios[index] = ratios[index] / otherTotal * remaining
+            }
+        } else {
+            for (index in 0 until items.lastIndex) {
+                newRatios[index] = remaining / items.lastIndex
+            }
+        }
+        newRatios[items.lastIndex] = target
+        setRatios(newRatios, notify)
+    }
+
+    fun launchApp(index: Int, packageName: String, label: String? = null) {
+        items.getOrNull(index)?.binding?.appWindowHost?.launchApp(packageName, label)
+    }
+
+    fun clearApp(index: Int) {
+        items.getOrNull(index)?.binding?.appWindowHost?.clearApp()
+    }
+
+    fun packageNameAt(index: Int): String? =
+        items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName
+
+    fun packageHintAt(index: Int): String? = items.getOrNull(index)?.packageName
+
+    fun windowAt(index: Int): WindowAppBinding? = items.getOrNull(index)?.binding
+
+    fun setFullscreen(index: Int?) {
+        fullscreenIndex = index?.takeIf { it in items.indices }
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+    }
+
+    fun refreshSizes() {
+        recycler.requestLayout()
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        updateOrientation()
+    }
+
+    private fun updateOrientation() {
+        if (width <= 0 || height <= 0 || items.isEmpty()) return
+        val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+        val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
+        val defaultWidth = availableHeight * (1080f / 1920f)
+        val minWidth = dpFloat(140f)
+        val totalDefault = defaultWidth * items.size
+        val shrinkable = (items.size - 1).coerceAtMost(shrinkCount)
+        val reduced = totalDefault - shrinkable * (defaultWidth - minWidth).coerceAtLeast(0f)
+        val vertical = reduced > availableWidth ||
+            (availableWidth / items.size) < minWidth
+        if (vertical == orientationVertical) return
+        orientationVertical = vertical
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+    }
+
+    private fun setResizeHighlight(active: Boolean) {
+        items.forEachIndexed { index, item ->
+            val highlighted = active && (index == resizingIndex || index == resizingIndex + 1)
+            item.binding.windowResizeTint.visibility =
+                if (highlighted) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun activateResize(index: Int) {
+        if (index < 0 || index >= items.size - 1) return
+        resizingIndex = index
+        resizePendingIndex = -1
+        val content = if (orientationVertical) {
+            (recycler.height - recycler.paddingTop - recycler.paddingBottom - dp(10) * (items.size - 1))
+        } else {
+            (recycler.width - recycler.paddingLeft - recycler.paddingRight - dp(10) * (items.size - 1))
+        }.coerceAtLeast(1).toFloat()
+        ratios = FloatArray(items.size) { position ->
+            val child = recycler.findViewHolderForAdapterPosition(position)?.itemView
+            val size = if (orientationVertical) child?.height ?: 0 else child?.width ?: 0
+            size / content
+        }
+        if (ratios.sum() <= 0f) ratios = FloatArray(items.size) { 1f / items.size }
+        resizeStartRatios = ratios.copyOf()
+        setResizeHighlight(true)
+        recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        recycler.invalidateItemDecorations()
+    }
+
+    private fun finishResize() {
+        resizeLongPress?.let { recycler.removeCallbacks(it) }
+        resizeLongPress = null
+        if (resizingIndex >= 0) {
+            resizingIndex = -1
+            setResizeHighlight(false)
+            applyRatios()
+            onRatiosChanged?.invoke(ratios.copyOf(), true)
+            recycler.invalidateItemDecorations()
+        }
+        resizePendingIndex = -1
+    }
+
+    private fun applyRatios() {
+        recycler.requestLayout()
+    }
+
+    private fun setupBinding(item: WindowItem) {
+        val binding = item.binding
+        binding.appWindowHost.onAllAppsClick = {
+            onAllAppsClick?.invoke(items.indexOf(item))
+        }
+        binding.appWindowHost.onQuickLaunchApp = { app ->
+            onQuickLaunchApp?.invoke(items.indexOf(item), app)
+        }
+        binding.appWindowHost.onAppChanged = {
+            item.packageName = binding.appWindowHost.currentPackageName
+            onAppChanged?.invoke(items.indexOf(item), binding)
+        }
+        binding.windowDragHandle.setOnClickListener {
+            onWindowClick?.invoke(items.indexOf(item), binding)
+        }
+        binding.windowDragHandle.setOnLongClickListener {
+            if (fullscreenIndex != null || dragging) return@setOnLongClickListener true
+            val position = items.indexOf(item)
+            val holder = recycler.findViewHolderForAdapterPosition(position) ?: return@setOnLongClickListener true
+            setDragging(true)
+            itemTouchHelper.startDrag(holder)
+            true
+        }
+    }
+
+    private fun setDragging(value: Boolean) {
+        dragging = value
+        items.forEach { item ->
+            item.binding.windowDragScrim.visibility =
+                if (value) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun persistOrder() {
+        onOrderChanged?.invoke(items.map { it.binding.appWindowHost.currentPackageName })
+    }
+
+    private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
+    private fun dpFloat(value: Float): Float = DisplayUtils.dip2pxF(value)
+
+    private inner class WindowLayoutManager : RecyclerView.LayoutManager() {
+        override fun generateDefaultLayoutParams(): RecyclerView.LayoutParams =
+            RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.MATCH_PARENT
+            )
+
+        override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
+            if (state.itemCount == 0) {
+                detachAndScrapAttachedViews(recycler)
+                return
+            }
+            val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+            val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+            detachAndScrapAttachedViews(recycler)
+
+            val targetIndex = fullscreenIndex
+            if (targetIndex != null) {
+                if (targetIndex !in 0 until state.itemCount) return
+                val view = recycler.getViewForPosition(targetIndex)
+                addView(view)
+                measureExact(view, availableWidth, availableHeight)
+                layoutDecoratedWithMargins(
+                    view,
+                    paddingLeft,
+                    paddingTop,
+                    paddingLeft + availableWidth,
+                    paddingTop + availableHeight
+                )
+                return
+            }
+
+            val normalized = normalize(ratios, state.itemCount)
+            val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
+            val gap = dp(10)
+            val gapTotal = gap * (state.itemCount - 1).coerceAtLeast(0)
+            val defaultWidth = (availableHeight * (1080f / 1920f)).roundToInt()
+            val contentMain = if (orientationVertical) {
+                (availableHeight - gapTotal).coerceAtLeast(1)
+            } else {
+                (availableWidth - gapTotal).coerceAtLeast(1)
+            }
+            val useDefaultWidths = !orientationVertical && uniform &&
+                (defaultWidth * state.itemCount + gapTotal <= availableWidth)
+            var offset = paddingTop
+            if (!orientationVertical) offset = paddingLeft
+            for (index in 0 until state.itemCount) {
+                val view = recycler.getViewForPosition(index)
+                addView(view)
+                val childWidth: Int
+                val childHeight: Int
+                if (orientationVertical) {
+                    childWidth = availableWidth
+                    childHeight = (contentMain * normalized[index]).roundToInt().coerceAtLeast(1)
+                } else if (useDefaultWidths) {
+                    childWidth = defaultWidth
+                    childHeight = availableHeight
+                } else {
+                    childWidth = (contentMain * normalized[index]).roundToInt().coerceAtLeast(1)
+                    childHeight = availableHeight
+                }
+                measureExact(view, childWidth, childHeight)
+                val left = if (orientationVertical) paddingLeft else offset
+                val top = if (orientationVertical) offset else paddingTop
+                layoutDecoratedWithMargins(
+                    view,
+                    left,
+                    top,
+                    left + childWidth,
+                    top + childHeight
+                )
+                offset += (if (orientationVertical) childHeight else childWidth) + gap
+            }
+        }
+
+        private fun measureExact(view: View, width: Int, height: Int) {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+        }
+
+        override fun canScrollVertically(): Boolean = false
+
+        override fun canScrollHorizontally(): Boolean = false
+
+        override fun scrollToPosition(position: Int) {
+            requestLayout()
+        }
+    }
+
+    private inner class WindowAdapter : RecyclerView.Adapter<WindowViewHolder>() {
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WindowViewHolder {
+            val container = FrameLayout(parent.context)
+            container.layoutParams = RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.MATCH_PARENT
+            )
+            return WindowViewHolder(container)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        override fun getItemId(position: Int): Long = items[position].id
+
+        override fun onBindViewHolder(holder: WindowViewHolder, position: Int) {
+            val item = items[position]
+            val root = item.binding.root
+            (root.parent as? ViewGroup)?.removeView(root)
+            holder.container.removeAllViews()
+            holder.container.addView(
+                root,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            holder.container.layoutParams = (holder.container.layoutParams as? RecyclerView.LayoutParams
+                ?: RecyclerView.LayoutParams(0, 0))
+        }
+
+        fun moveItem(from: Int, to: Int) {
+            val item = items.removeAt(from)
+            items.add(to, item)
+            notifyItemMoved(from, to)
+        }
+    }
+
+    private class WindowViewHolder(val container: FrameLayout) :
+        RecyclerView.ViewHolder(container)
+
+    private inner class DragCallback : ItemTouchHelper.Callback() {
+        override fun isLongPressDragEnabled(): Boolean = false
+
+        override fun getMovementFlags(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder
+        ): Int {
+            val drag = if (orientationVertical) {
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN
+            } else {
+                ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+            }
+            return makeMovementFlags(drag, 0)
+        }
+
+        override fun onMove(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder
+        ): Boolean {
+            val from = viewHolder.bindingAdapterPosition
+            val to = target.bindingAdapterPosition
+            if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+            windowAdapter.moveItem(from, to)
+            return true
+        }
+
+        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+        override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(viewHolder, actionState)
+            if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                setDragging(true)
+            } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
+                setDragging(false)
+            }
+        }
+
+        override fun clearView(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder
+        ) {
+            super.clearView(recyclerView, viewHolder)
+            setDragging(false)
+            persistOrder()
+            recycler.requestLayout()
+        }
+    }
+
+    private inner class ResizeDecoration : RecyclerView.ItemDecoration() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (fullscreenIndex != null || parent.childCount < 2) return
+            val active = resizingIndex >= 0
+            paint.color = ContextCompat.getColor(
+                context,
+                if (active) R.color.accent_red else R.color.text_tertiary
+            )
+            paint.alpha = if (active) 255 else 180
+            shadowPaint.color = android.graphics.Color.BLACK
+            shadowPaint.alpha = if (active) 100 else 55
+            val thickness = dpFloat(5f)
+            val shadow = dpFloat(9f)
+            val gap = dpFloat(10f)
+            val length = min(
+                (if (orientationVertical) parent.width else parent.height) * 0.32f,
+                dpFloat(52f)
+            )
+            for (index in 0 until parent.childCount - 1) {
+                val child = parent.getChildAt(index) ?: continue
+                if (orientationVertical) {
+                    val x = parent.width / 2f
+                    val y = child.bottom + gap / 2f
+                    c.drawRoundRect(RectF(x - shadow / 2f, y - length / 2f, x + shadow / 2f, y + length / 2f), shadow / 2f, shadow / 2f, shadowPaint)
+                    c.drawRoundRect(RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f), thickness / 2f, thickness / 2f, paint)
+                } else {
+                    val x = child.right + gap / 2f
+                    val y = parent.height / 2f
+                    c.drawRoundRect(RectF(x - shadow / 2f, y - length / 2f, x + shadow / 2f, y + length / 2f), shadow / 2f, shadow / 2f, shadowPaint)
+                    c.drawRoundRect(RectF(x - thickness / 2f, y - length / 2f, x + thickness / 2f, y + length / 2f), thickness / 2f, thickness / 2f, paint)
+                }
+            }
+        }
+
+        fun findBoundary(x: Float, y: Float): Int {
+            if (fullscreenIndex != null) return -1
+            val gap = dpFloat(10f)
+            val hit = dpFloat(8f)
+            val length = min(
+                (if (orientationVertical) recycler.width else recycler.height) * 0.32f,
+                dpFloat(52f)
+            )
+            for (index in 0 until recycler.childCount - 1) {
+                val child = recycler.getChildAt(index) ?: continue
+                if (orientationVertical) {
+                    if (abs(y - (child.bottom + gap / 2f)) <= hit &&
+                        abs(x - recycler.width / 2f) <= length / 2f
+                    ) return index
+                } else {
+                    if (abs(x - (child.right + gap / 2f)) <= hit &&
+                        abs(y - recycler.height / 2f) <= length / 2f
+                    ) return index
+                }
+            }
+            return -1
+        }
+    }
+
+    private inner class ResizeTouchListener : RecyclerView.OnItemTouchListener {
+        override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+            if (e.actionMasked != MotionEvent.ACTION_DOWN || dragging) return false
+            val index = resizeDecoration.findBoundary(e.x, e.y)
+            if (index < 0) return false
+            resizePendingIndex = index
+            resizeStartX = e.x
+            resizeStartY = e.y
+            val runnable = Runnable {
+                if (resizePendingIndex == index) activateResize(index)
+            }
+            resizeLongPress = runnable
+            rv.postDelayed(runnable, 420L)
+            rv.parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (resizingIndex < 0) {
+                        val dx = e.x - resizeStartX
+                        val dy = e.y - resizeStartY
+                        if (dx * dx + dy * dy > dpFloat(8f) * dpFloat(8f)) {
+                            resizeLongPress?.let { rv.removeCallbacks(it) }
+                            resizeLongPress = null
+                            resizePendingIndex = -1
+                        }
+                        return
+                    }
+                    val available = if (orientationVertical) {
+                        (rv.height - rv.paddingTop - rv.paddingBottom - dp(10) * (items.size - 1)).coerceAtLeast(1).toFloat()
+                    } else {
+                        (rv.width - rv.paddingLeft - rv.paddingRight - dp(10) * (items.size - 1)).coerceAtLeast(1).toFloat()
+                    }
+                    val delta = if (orientationVertical) e.y - resizeStartY else e.x - resizeStartX
+                    val pair = resizeStartRatios[resizingIndex] + resizeStartRatios[resizingIndex + 1]
+                    val minRatio = min(pair * 0.35f, dpFloat(140f) / available)
+                    val newFirst = (resizeStartRatios[resizingIndex] + delta / available)
+                        .coerceIn(minRatio, pair - minRatio)
+                    ratios[resizingIndex] = newFirst
+                    ratios[resizingIndex + 1] = pair - newFirst
+                    recycler.requestLayout()
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    rv.parent?.requestDisallowInterceptTouchEvent(false)
+                    finishResize()
+                }
+            }
+        }
+
+        override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
+    }
+
+    private fun normalize(values: FloatArray, count: Int): FloatArray {
+        val fallback = 1f / count.coerceAtLeast(1)
+        val safe = FloatArray(count) { index ->
+            values.getOrElse(index) { fallback }.coerceAtLeast(0.02f)
+        }
+        val sum = safe.sum().takeIf { it > 0f } ?: count.toFloat()
+        return FloatArray(count) { safe[it] / sum }
+    }
+
+    private companion object {
+        const val MIN_WINDOWS = 3
+        const val MAX_WINDOWS = 5
+        const val MIN_HORIZONTAL_WINDOW_WIDTH_DP = 260
+    }
+}

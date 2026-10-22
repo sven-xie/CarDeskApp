@@ -21,6 +21,7 @@
         android:padding="24dp">
 
         <TextView
+            android:id="@+id/quickLaunchTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
@@ -73,14 +74,18 @@
                     app:tint="@color/white" />
             </FrameLayout>
 
-            <TextView
+            <androidx.appcompat.widget.AppCompatTextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:autoSizeMaxTextSize="14sp"
                 android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
                 android:text="@string/all_apps"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:textSize="14sp"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeTextType="uniform" />
         </LinearLayout>
 
         <TextView

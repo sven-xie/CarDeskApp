@@ -463,21 +463,49 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private fun renderQuickLaunchItems() {
         content.quickLaunchContainer.removeAllViews()
+        val compact = height < DisplayUtils.dip2px(210f) ||
+            width < DisplayUtils.dip2px(260f)
+        val horizontalPadding = DisplayUtils.dip2px(if (compact) 8f else 24f)
+        content.appPlaceholder.setPadding(
+            horizontalPadding,
+            DisplayUtils.dip2px(if (compact) 6f else 24f),
+            horizontalPadding,
+            DisplayUtils.dip2px(if (compact) 6f else 24f)
+        )
+        content.quickLaunchTitle.visibility = if (compact) View.GONE else View.VISIBLE
+        (content.quickLaunchContainer.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+            params.topMargin = DisplayUtils.dip2px(if (compact) 4f else 14f)
+            content.quickLaunchContainer.layoutParams = params
+        }
+        (content.allAppsRow.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+            params.topMargin = DisplayUtils.dip2px(if (compact) 8f else 16f)
+            params.height = DisplayUtils.dip2px(if (compact) 38f else 44f)
+            content.allAppsRow.setPadding(
+                DisplayUtils.dip2px(if (compact) 10f else 16f),
+                0,
+                DisplayUtils.dip2px(if (compact) 10f else 16f),
+                0
+            )
+            content.allAppsRow.layoutParams = params
+        }
+
         if (quickLaunchApps.isEmpty()) {
-            content.quickLaunchEmpty.visibility = View.VISIBLE
+            content.quickLaunchEmpty.visibility = if (compact) View.GONE else View.VISIBLE
             return
         }
         content.quickLaunchEmpty.visibility = View.GONE
 
-        val availableWidth = (width - DisplayUtils.dip2px(48f))
+        val availableWidth = (width - DisplayUtils.dip2px(if (compact) 16f else 48f))
             .coerceAtLeast(DisplayUtils.dip2px(60f))
         val count = quickLaunchApps.size.coerceAtLeast(1)
-        val gap = DisplayUtils.dip2px(10f)
-        val itemPadding = DisplayUtils.dip2px(6f)
+        val gap = DisplayUtils.dip2px(if (compact) 6f else 10f)
+        val itemPadding = DisplayUtils.dip2px(if (compact) 4f else 6f)
         val maxItemWidth = ((availableWidth - gap * (count - 1)) / count)
             .coerceAtLeast(DisplayUtils.dip2px(40f))
-        val iconSize = (maxItemWidth - itemPadding * 2)
+        val heightCap = (height * 0.28f).toInt()
             .coerceIn(DisplayUtils.dip2px(26f), DisplayUtils.dip2px(50f))
+        val iconSize = (maxItemWidth - itemPadding * 2)
+            .coerceIn(DisplayUtils.dip2px(26f), heightCap)
         val itemWidth = iconSize + itemPadding * 2
 
         quickLaunchApps.forEachIndexed { index, app ->

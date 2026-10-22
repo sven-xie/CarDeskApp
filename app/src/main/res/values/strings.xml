@@ -199,6 +199,11 @@
     <string name="settings_secondary_width_hint">拖动桌面窗口之间的分隔条可调整宽度，窗口内的虚拟副屏会同步缩放。这里的比例对应最右侧窗口。</string>
     <string name="settings_secondary_narrow">窄</string>
     <string name="settings_secondary_wide">宽</string>
+    <string name="settings_window_count">窗口数量</string>
+    <string name="settings_window_count_value">%1$d 个</string>
+    <string name="settings_window_shrink_count">单行最多压缩窗口数</string>
+    <string name="settings_window_shrink_value">%1$d 个</string>
+    <string name="settings_window_layout_hint">默认横向并排；空间不足时先压缩窗口宽度，仍放不下再自动改为上下排列。</string>
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>
     <string name="settings_bottom_bar_height_value">%1$d dp</string>

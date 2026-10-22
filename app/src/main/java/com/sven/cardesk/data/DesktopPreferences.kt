@@ -27,22 +27,37 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putString(KEY_BACKGROUND_TYPE, value?.name).apply()
         }
 
+    var windowCount: Int
+        get() = preferences.getInt(KEY_WINDOW_COUNT, DEFAULT_WINDOW_COUNT)
+            .coerceIn(MIN_WINDOW_COUNT, MAX_WINDOW_COUNT)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_WINDOW_COUNT, value.coerceIn(MIN_WINDOW_COUNT, MAX_WINDOW_COUNT))
+                .apply()
+        }
+
+    var windowShrinkCount: Int
+        get() = preferences.getInt(KEY_WINDOW_SHRINK_COUNT, 2)
+            .coerceIn(1, 4)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_WINDOW_SHRINK_COUNT, value.coerceIn(1, 4))
+                .apply()
+        }
+
     var cardRatios: FloatArray
         get() {
-            val raw = preferences.getString(KEY_CARD_RATIOS, null) ?: return floatArrayOf(
-                DEFAULT_RATIO,
-                DEFAULT_RATIO,
-                DEFAULT_RATIO
-            )
-            val values = raw.split(',').mapNotNull { it.toFloatOrNull() }
-            return if (values.size == 3 && values.all { it > 0f }) {
-                normalize(values.toFloatArray())
+            val raw = preferences.getString(KEY_CARD_RATIOS, null)
+            val values = raw?.split(',')?.mapNotNull { it.toFloatOrNull() }.orEmpty()
+            return if (values.isNotEmpty() && values.all { it > 0f }) {
+                normalize(values.toFloatArray(), values.size)
             } else {
-                floatArrayOf(DEFAULT_RATIO, DEFAULT_RATIO, DEFAULT_RATIO)
+                FloatArray(windowCount) { 1f / windowCount }
             }
         }
         set(value) {
-            val normalized = normalize(value)
+            if (value.isEmpty()) return
+            val normalized = normalize(value, value.size)
             preferences.edit()
                 .putString(KEY_CARD_RATIOS, normalized.joinToString(","))
                 .apply()
@@ -114,12 +129,13 @@ class DesktopPreferences(context: Context) {
             .apply()
     }
 
-    private fun normalize(values: FloatArray): FloatArray {
-        val safe = FloatArray(3) { index ->
-            values.getOrElse(index) { DEFAULT_RATIO }.coerceAtLeast(0.05f)
+    private fun normalize(values: FloatArray, count: Int): FloatArray {
+        val fallback = 1f / count.coerceAtLeast(1)
+        val safe = FloatArray(count) { index ->
+            values.getOrElse(index) { fallback }.coerceAtLeast(0.05f)
         }
-        val sum = safe.sum().takeIf { it > 0f } ?: 3f
-        return FloatArray(3) { safe[it] / sum }
+        val sum = safe.sum().takeIf { it > 0f } ?: count.toFloat()
+        return FloatArray(count) { safe[it] / sum }
     }
 
     enum class BackgroundType {
@@ -133,6 +149,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_BACKGROUND_URI = "background_uri"
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"
+        private const val KEY_WINDOW_COUNT = "window_count"
+        private const val KEY_WINDOW_SHRINK_COUNT = "window_shrink_count"
         private const val KEY_SECONDARY_WIDTH_RATIO = "secondary_width_ratio"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
@@ -142,6 +160,9 @@ class DesktopPreferences(context: Context) {
         private const val MAX_RECENT_APPS = 12
 
         private const val DEFAULT_RATIO = 1f / 3f
+        const val DEFAULT_WINDOW_COUNT = 3
+        const val MIN_WINDOW_COUNT = 3
+        const val MAX_WINDOW_COUNT = 5
         const val MIN_RATIO = 0.2f
         const val MAX_RATIO = 0.8f
         const val MIN_BOTTOM_BAR_HEIGHT = 50

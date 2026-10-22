@@ -83,6 +83,7 @@ class SettingsActivity : AppCompatActivity() {
         setupAccount()
         setupNavigation()
         setupSecondary()
+        setupWindowLayout()
         setupBottomBar()
         setupShortcutApps()
         setupAbout()
@@ -260,6 +261,55 @@ class SettingsActivity : AppCompatActivity() {
     private fun updateSecondaryWidthLabel(progress: Int) {
         binding.secondaryWidthValue.text =
             getString(R.string.settings_secondary_width_value, progress)
+    }
+
+    private fun setupWindowLayout() {
+        binding.windowCountSeek.min = DesktopPreferences.MIN_WINDOW_COUNT
+        binding.windowCountSeek.max = DesktopPreferences.MAX_WINDOW_COUNT
+        binding.windowCountSeek.progress = preferences.windowCount
+        updateWindowCountLabel(binding.windowCountSeek.progress)
+        binding.windowCountSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    updateWindowCountLabel(progress)
+                    if (fromUser) preferences.windowCount = progress
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+            }
+        )
+        binding.windowShrinkSeek.min = 1
+        binding.windowShrinkSeek.max = 4
+        binding.windowShrinkSeek.progress = preferences.windowShrinkCount
+        updateWindowShrinkLabel(binding.windowShrinkSeek.progress)
+        binding.windowShrinkSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    updateWindowShrinkLabel(progress)
+                    if (fromUser) preferences.windowShrinkCount = progress
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+            }
+        )
+    }
+
+    private fun updateWindowCountLabel(count: Int) {
+        binding.windowCountValue.text = getString(R.string.settings_window_count_value, count)
+    }
+
+    private fun updateWindowShrinkLabel(count: Int) {
+        binding.windowShrinkValue.text = getString(R.string.settings_window_shrink_value, count)
     }
 
     private fun setupBottomBar() {

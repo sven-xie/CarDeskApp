@@ -69,6 +69,7 @@ import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
+import com.sven.cardesk.widget.WindowBoardView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -89,7 +90,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appAdapter: AppAdapter
     private val appRepository by lazy { AppRepository(this) }
 
-    private lateinit var windowBindings: List<WindowAppBinding>
+    private val windowBindings: List<WindowAppBinding>
+        get() = binding.windowBoard.windowBindings
     private lateinit var dockBindings: DockBindings
     private lateinit var mediaSessionMonitor: MediaSessionMonitor
     private val dockDividers = mutableListOf<View>()
@@ -103,6 +105,7 @@ class MainActivity : AppCompatActivity() {
     private var lastWeather: WeatherInfo? = null
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
+    private var restoringWindows = false
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -158,16 +161,13 @@ class MainActivity : AppCompatActivity() {
             binding.backgroundVideo,
             binding.backgroundScrim
         )
-        windowBindings = listOf(binding.windowLeft, binding.windowMiddle, binding.windowRight)
-        glassViews.addAll(windowBindings.map { it.windowGlass })
         glassViews.add(binding.dock.dockGlass)
         mediaSessionMonitor = MediaSessionMonitor(this) { state ->
             mediaState = state
             renderMediaState()
         }
 
-        setupWindows()
-        setupCardRow()
+        setupWindowBoard()
         setupDockModules()
         setupDock()
         setupAppDrawer()
@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                 handler.postDelayed(glassRefreshRunnable, GLASS_VIDEO_REFRESH_MS)
             }
         }
-        applyStoredSecondaryWidth()
+        applyWindowBoardConfiguration()
         applyBottomBarHeight()
         mediaSessionMonitor.start()
         renderMediaState()
@@ -252,6 +252,7 @@ class MainActivity : AppCompatActivity() {
             applyBottomBarHeight()
             applyDockScale()
         }
+        binding.windowBoard.refreshSizes()
         binding.mainRoot.post { refreshGlassBackdrop() }
     }
 
@@ -268,20 +269,101 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupWindows() {
-        windowBindings.forEachIndexed { index, window ->
-            window.appWindowHost.onAllAppsClick = { showAllAppsPicker(index) }
-            window.appWindowHost.onQuickLaunchApp = { app -> launchAppToWindow(index, app) }
-            window.appWindowHost.onAppChanged = {
-                setWindowIcon(window, window.appWindowHost.currentPackageName)
-            }
-            window.windowDragHandle.setOnClickListener { showWindowMenu(index) }
-            setupWindowDrag(index, window)
-            setWindowIcon(window, null)
-            preferences.windowPackage(index)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { window.appWindowHost.launchApp(it) }
+    private fun setupWindowBoard() {
+        val board = binding.windowBoard
+        board.onAllAppsClick = { index -> showAllAppsPicker(index) }
+        board.onQuickLaunchApp = { index, app -> launchAppToWindow(index, app) }
+        board.onWindowClick = { index, window -> showWindowMenu(index, window) }
+        board.onAppChanged = { index, window ->
+            setWindowIcon(window, window.appWindowHost.currentPackageName)
+            preferences.setWindowPackage(index, window.appWindowHost.currentPackageName)
         }
+        board.onOrderChanged = { packages ->
+            packages.forEachIndexed { index, packageName ->
+                preferences.setWindowPackage(index, packageName)
+            }
+            updateCommonApps()
+            updateWindowGlassViews()
+            persistWindowState()
+        }
+        board.onRatiosChanged = { ratios, isFinal ->
+            preferences.cardRatios = ratios
+            preferences.secondaryWidthRatio = ratios.lastOrNull() ?: preferences.secondaryWidthRatio
+            if (isFinal) {
+                updateQuickLaunchForEmptyWindows()
+            }
+        }
+        board.onWindowsChanged = {
+            updateWindowGlassViews()
+            if (!restoringWindows) persistWindowState()
+        }
+        board.setShrinkCount(preferences.windowShrinkCount)
+        restoringWindows = true
+        board.configure(
+            preferences.windowCount,
+            preferences.cardRatios,
+            storedWindowPackages()
+        )
+        restoreWindowApps()
+        board.normalizeEmptyWindows()
+        restoringWindows = false
+        persistWindowState()
+    }
+
+    private fun storedWindowPackages(): List<String?> =
+        (0 until preferences.windowCount).map { preferences.windowPackage(it) }
+
+    private fun persistWindowState() {
+        val packages = windowBindings.map { it.appWindowHost.currentPackageName }
+        repeat(preferences.windowCount) { index ->
+            preferences.setWindowPackage(index, packages.getOrNull(index))
+        }
+        preferences.cardRatios = binding.windowBoard.currentRatios
+        updateCommonApps()
+    }
+
+    private fun applyWindowBoardConfiguration() {
+        val board = binding.windowBoard
+        val count = preferences.windowCount
+        if (board.maxWindowCount != count) {
+            board.setShrinkCount(preferences.windowShrinkCount)
+            restoringWindows = true
+            board.configure(count, preferences.cardRatios, storedWindowPackages())
+            restoreWindowApps()
+            board.normalizeEmptyWindows()
+            restoringWindows = false
+            persistWindowState()
+        } else {
+            board.setRatios(preferences.cardRatios)
+            if (targetWindowIndex >= board.windowCount) targetWindowIndex = 0
+        }
+        updateWindowGlassViews()
+    }
+
+    private fun restoreWindowApps() {
+        windowBindings.forEachIndexed { index, window ->
+            val packageName = window.appWindowHost.currentPackageName
+                ?: binding.windowBoard.packageHintAt(index)
+                ?: preferences.windowPackage(index)
+            if (window.appWindowHost.currentPackageName != packageName) {
+                if (packageName.isNullOrBlank()) {
+                    window.appWindowHost.clearApp()
+                    setWindowIcon(window, null)
+                } else {
+                    window.appWindowHost.launchApp(packageName)
+                    setWindowIcon(window, packageName)
+                }
+            } else {
+                setWindowIcon(window, packageName)
+            }
+        }
+    }
+
+    private fun updateWindowGlassViews() {
+        glassViews.clear()
+        glassViews.addAll(windowBindings.map { it.windowGlass })
+        glassViews.add(binding.dock.dockGlass)
+        refreshGlassBackdrop()
     }
 
     private fun setWindowIcon(window: WindowAppBinding, packageName: String?) {
@@ -301,9 +383,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showWindowMenu(index: Int) {
-        val window = windowBindings[index]
-        val isFullscreen = fullscreenWindowIndex == index
+    private fun showWindowMenu(index: Int, window: WindowAppBinding) {
+        val isFullscreen = binding.windowBoard.currentFullscreenIndex == index
         val actions = listOf(
             WindowAction(
                 label = getString(
@@ -334,21 +415,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleFullscreen(index: Int) {
         beginWindowResizeTransition()
-        if (fullscreenWindowIndex == index) {
-            fullscreenWindowIndex = null
-            windowBindings.forEach { it.root.visibility = View.VISIBLE }
-            binding.handleLeft.visibility = View.VISIBLE
-            binding.handleRight.visibility = View.VISIBLE
-            binding.cardRow.setRatios(preferences.cardRatios)
-        } else {
-            fullscreenWindowIndex = index
-            windowBindings.forEachIndexed { windowIndex, window ->
-                window.root.visibility = if (windowIndex == index) View.VISIBLE else View.GONE
-            }
-            binding.handleLeft.visibility = View.GONE
-            binding.handleRight.visibility = View.GONE
-        }
-        binding.cardRow.requestLayout()
+        val board = binding.windowBoard
+        val target = if (board.currentFullscreenIndex == index) null else index
+        fullscreenWindowIndex = target
+        board.setFullscreen(target)
         finishWindowResizeTransition()
     }
 
@@ -358,133 +428,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun finishWindowResizeTransition() {
-        binding.cardRow.post {
+        binding.windowBoard.post {
             windowBindings.forEach { it.appWindowHost.setResizeDeferred(false) }
             setResizeOverlaysVisible(false)
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setupWindowDrag(index: Int, window: WindowAppBinding) {
-        val handle = window.windowDragHandle
-        var startRawX = 0f
-        var dragging = false
-        var moved = false
-        val touchSlop = dp(6f)
-
-        handle.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startRawX = event.rawX
-                    dragging = true
-                    moved = false
-                    window.root.elevation = dpFloat(18f)
-                    window.root.translationZ = dpFloat(18f)
-                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                    true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    if (!dragging) {
-                        false
-                    } else {
-                        val delta = event.rawX - startRawX
-                        if (abs(delta) > touchSlop) {
-                            moved = true
-                        }
-                        window.root.translationX = delta
-                        true
-                    }
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        false
-                    } else {
-                        dragging = false
-                        view.parent?.requestDisallowInterceptTouchEvent(false)
-                        val delta = window.root.translationX
-                        window.root.animate().translationX(0f).setDuration(160L).start()
-                        window.root.elevation = 0f
-                        window.root.translationZ = 0f
-                        if (moved && abs(delta) > dpFloat(10f)) {
-                            trySwapWindow(index, delta)
-                        }
-                        window.root.postDelayed(
-                            { updateQuickLaunchForEmptyWindows() },
-                            180L
-                        )
-                        if (!moved) {
-                            view.performClick()
-                        }
-                        true
-                    }
-                }
-
-                MotionEvent.ACTION_CANCEL -> {
-                    dragging = false
-                    moved = false
-                    view.parent?.requestDisallowInterceptTouchEvent(false)
-                    window.root.animate().translationX(0f).setDuration(120L).start()
-                    window.root.elevation = 0f
-                    window.root.translationZ = 0f
-                    true
-                }
-
-                else -> false
-            }
-        }
-    }
-
-    private fun trySwapWindow(index: Int, translationX: Float) {
-        if (windowBindings.any { it.root.width <= 0 }) return
-        val card = windowBindings[index].root
-        val movedLeft = card.left + translationX
-        val movedRight = movedLeft + card.width
-
-        var bestIndex = -1
-        var bestOverlap = 0f
-        windowBindings.forEachIndexed { otherIndex, other ->
-            if (otherIndex == index) return@forEachIndexed
-            val otherLeft = other.root.left.toFloat()
-            val otherRight = other.root.right.toFloat()
-            val overlap = min(movedRight, otherRight) - max(movedLeft, otherLeft)
-            if (overlap > bestOverlap) {
-                bestOverlap = overlap
-                bestIndex = otherIndex
-            }
-        }
-        if (bestIndex < 0) return
-
-        val threshold = min(card.width, windowBindings[bestIndex].root.width) / 2f
-        if (bestOverlap >= threshold) {
-            if (preferences.windowPackage(index).isNullOrBlank() &&
-                preferences.windowPackage(bestIndex).isNullOrBlank()
-            ) {
-                return
-            }
-            swapWindowContents(index, bestIndex)
-        }
-    }
-
-    private fun swapWindowContents(first: Int, second: Int) {
-        val firstPackage = preferences.windowPackage(first)
-        val secondPackage = preferences.windowPackage(second)
-        preferences.setWindowPackage(first, secondPackage)
-        preferences.setWindowPackage(second, firstPackage)
-        applyWindowPackage(first, secondPackage)
-        applyWindowPackage(second, firstPackage)
-        updateCommonApps()
-    }
-
-    private fun applyWindowPackage(index: Int, packageName: String?) {
-        val window = windowBindings[index]
-        if (packageName.isNullOrBlank()) {
-            window.appWindowHost.clearApp()
-            setWindowIcon(window, null)
-        } else {
-            window.appWindowHost.launchApp(packageName)
-            setWindowIcon(window, packageName)
         }
     }
 
@@ -494,9 +440,11 @@ class MainActivity : AppCompatActivity() {
         }
         val window = windowBindings[index]
         window.appWindowHost.clearApp()
+        binding.windowBoard.normalizeEmptyWindows()
         preferences.setWindowPackage(index, null)
         setWindowIcon(window, null)
         updateCommonApps()
+        persistWindowState()
     }
 
     private data class DockBindings(
@@ -571,18 +519,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupCardRow() {
-        binding.cardRow.setRatios(preferences.cardRatios)
-        binding.cardRow.onWidthsChanged = { ratios, isFinal ->
-            setResizeOverlaysVisible(!isFinal)
-            if (isFinal) {
-                preferences.cardRatios = ratios
-                preferences.secondaryWidthRatio = ratios[2]
-                updateQuickLaunchForEmptyWindows()
-            }
-        }
-    }
-
     private fun setResizeOverlaysVisible(visible: Boolean) {
         windowBindings.forEach { window ->
             window.resizeOverlay.visibility = if (visible) View.VISIBLE else View.GONE
@@ -591,8 +527,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyStoredSecondaryWidth() {
         val stored = preferences.secondaryWidthRatio
-        if (abs(binding.cardRow.secondaryRatio - stored) > 0.01f) {
-            binding.cardRow.applySecondaryRatio(stored)
+        val current = binding.windowBoard.currentRatios.lastOrNull() ?: return
+        if (abs(current - stored) > 0.01f) {
+            binding.windowBoard.applyLastRatio(stored)
         }
     }
 
@@ -743,12 +680,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setCardRowBottomGap(gapDp: Int) {
-        val params = binding.cardRow.layoutParams as? LinearLayout.LayoutParams ?: return
+        val params = binding.windowBoard.layoutParams as? LinearLayout.LayoutParams ?: return
         val gap = dp(gapDp)
         if (params.bottomMargin != gap) {
             params.bottomMargin = gap
-            binding.cardRow.layoutParams = params
-            binding.cardRow.requestLayout()
+            binding.windowBoard.layoutParams = params
+            binding.windowBoard.requestLayout()
         }
     }
 
@@ -1014,7 +951,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAllAppsPicker(index: Int) {
-        val windowIndex = index.coerceIn(0, 2)
+        val windowIndex = index.coerceIn(0, binding.windowBoard.windowCount - 1)
         if (allApps.isNotEmpty()) {
             AppPickerDialog(this, allApps) { app ->
                 launchAppToWindow(windowIndex, app)
@@ -1036,7 +973,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAppDrawerForNextWindow() {
-        val emptyWindow = (0..2).firstOrNull {
+        val emptyWindow = (0 until binding.windowBoard.windowCount).firstOrNull {
             preferences.windowPackage(it).isNullOrBlank()
         }
         showAllAppsPicker(emptyWindow ?: targetWindowIndex)
@@ -1087,16 +1024,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchApp(app: AppInfo) {
-        launchAppToWindow(targetWindowIndex.coerceIn(0, 2), app)
+        launchAppToWindow(targetWindowIndex.coerceIn(0, binding.windowBoard.windowCount - 1), app)
     }
 
     private fun launchAppToWindow(index: Int, app: AppInfo) {
-        val windowIndex = index.coerceIn(0, 2)
+        val windowIndex = index.coerceIn(0, binding.windowBoard.windowCount - 1)
         windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
+        binding.windowBoard.ensureEmptyWindow()
         preferences.setWindowPackage(windowIndex, app.packageName)
         preferences.pushRecentApp(app.packageName)
         setWindowIcon(windowBindings[windowIndex], app.packageName)
         updateCommonApps()
+        persistWindowState()
         closeAppDrawer()
         toast(getString(R.string.apps_launched_window, windowIndex + 1, app.label))
     }
@@ -1170,8 +1109,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun commonAppCandidates(): List<AppInfo> {
-        val openPackages = (0 until 3)
-            .mapNotNull { preferences.windowPackage(it) }
+        val openPackages = windowBindings
+            .mapNotNull { it.appWindowHost.currentPackageName }
             .filter { it.isNotBlank() }
             .toSet()
         val configured = preferences.commonApps().filterNot { it in openPackages }
