@@ -23,6 +23,7 @@
         android:contentDescription="@string/dock_menu"
         android:padding="11dp"
         android:src="@drawable/ic_apps"
+        android:visibility="gone"
         app:tint="@color/white" />
 
     <ImageButton

@@ -93,8 +93,8 @@
     <string name="dock_date">周六 10月17日</string>
     <string name="dock_weather">晴 / 31°C</string>
     <string name="dock_cpu">CPU</string>
-    <string name="dock_mem">MEM</string>
-    <string name="dock_temp">TEMP</string>
+    <string name="dock_mem">内存</string>
+    <string name="dock_temp">温度</string>
 
     <string name="apps_title">应用</string>
     <string name="app_picker_title">选择应用</string>

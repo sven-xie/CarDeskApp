@@ -512,7 +512,7 @@ class MainActivity : AppCompatActivity() {
         val divider = View(this).apply {
             setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.divider))
         }
-        val params = LinearLayout.LayoutParams(dp(1), dp(32))
+        val params = LinearLayout.LayoutParams(dp(1), dp(22))
         params.marginStart = dp(8)
         params.marginEnd = dp(8)
         parent.addView(divider, params)
@@ -520,7 +520,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDockDividerHeights(heightPx: Int) {
-        val dividerHeight = (heightPx * 0.4f).roundToInt().coerceAtLeast(1)
+        val dividerHeight = (heightPx * 0.3f).roundToInt().coerceAtLeast(1)
         dockDividers.forEach { divider ->
             val params = divider.layoutParams
             params.height = dividerHeight
@@ -730,7 +730,7 @@ class MainActivity : AppCompatActivity() {
         setTextSize(dockBindings.clock.dockDate, 10f, scale)
         setTextSize(dockBindings.clock.dockClock, 26f, scale)
 
-        val horizontalPadding = dp(6f * scale)
+        val horizontalPadding = dp(10f * scale)
         dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
     }
 

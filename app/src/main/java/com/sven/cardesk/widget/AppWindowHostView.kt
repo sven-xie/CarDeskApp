@@ -553,7 +553,7 @@ class AppWindowHostView @JvmOverloads constructor(
         content.quickLaunchEmpty.visibility = View.GONE
         content.allAppsRow.visibility = View.GONE
         val label = requestedLabel ?: packageName?.let { resolveLabel(it) }
-            ?: context.getString(R.string.window_empty_title)
+        ?: context.getString(R.string.window_empty_title)
         val icon = packageName?.let { pkg ->
             runCatching {
                 IconUtils.rounded(context, packageManager.getApplicationIcon(pkg))

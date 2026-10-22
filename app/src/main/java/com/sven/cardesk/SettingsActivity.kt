@@ -35,6 +35,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.databinding.ActivitySettingsBinding
 import com.sven.cardesk.media.MediaNotificationAccess
+import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -121,6 +122,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupBackground() {
+        val screenWidth = DisplayUtils.getScreenWidth()
+        val screenHeight = DisplayUtils.getScreenRealHeight()
+        val layoutParams = binding.backgroundPreviewContainer.layoutParams
+        layoutParams.width = (layoutParams.height * 1.0F / screenHeight * screenWidth).toInt()
+        binding.backgroundPreviewContainer.layoutParams = layoutParams
         binding.pickImageButton.setOnClickListener {
             pickImage.launch(arrayOf("image/*"))
         }
@@ -493,7 +499,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int = com.sven.cardesk.utils.DisplayUtils.dip2px(value.toFloat())
+    private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
 
     private fun setupShortcutApps() {
         shortcutAdapter = ShortcutAppsAdapter { showShortcutPicker() }
