@@ -567,13 +567,17 @@ class WindowBoardView @JvmOverloads constructor(
         override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (fullscreenIndex != null || parent.childCount < 2) return
             val active = resizingIndex >= 0
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dpFloat(0.8f)
-            paint.color = ContextCompat.getColor(
-                context,
-                if (active) R.color.accent_cyan else R.color.text_secondary
-            )
-            paint.alpha = if (active) 160 else 80
+            if (active) {
+                paint.style = Paint.Style.FILL
+                paint.strokeWidth = dpFloat(1f)
+                paint.color = ContextCompat.getColor(context, R.color.accent_red)
+                paint.alpha = 255
+            } else {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dpFloat(0.8f)
+                paint.color = ContextCompat.getColor(context, R.color.text_secondary)
+                paint.alpha = 80
+            }
             val thickness = dpFloat(5f)
             val gap = dpFloat(10f)
             val length = min(

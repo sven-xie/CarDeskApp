@@ -415,6 +415,7 @@ class AppWindowHostView @JvmOverloads constructor(
             startTaskPinning(packageName, display.display.displayId)
             content.appTexture.visibility = VISIBLE
             content.appPlaceholder.visibility = GONE
+            content.placeholderStatus.visibility = View.GONE
             onAppChanged?.invoke(label)
         } catch (error: Exception) {
             stopTaskPinning()
