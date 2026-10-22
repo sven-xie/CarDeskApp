@@ -31,6 +31,16 @@ android {
         buildConfigField("String", "MAIL_FROM", "\"${mailConfig("mail.from")}\"")
         buildConfigField("String", "MAIL_PASSWORD", "\"${mailConfig("mail.password")}\"")
         buildConfigField("String", "MAIL_TO", "\"${mailConfig("mail.to")}\"")
+        buildConfigField(
+            "String",
+            "UMENG_APP_KEY",
+            "\"${localProperties.getProperty("umeng.appKey", "6ad9f1486545637cd61e505e")}\""
+        )
+        buildConfigField(
+            "String",
+            "UMENG_CHANNEL",
+            "\"${localProperties.getProperty("umeng.channel", "CarDesk")}\""
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -84,6 +94,8 @@ dependencies {
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
     implementation("com.tencent.bugly:crashreport:4.1.9")
+    implementation("com.umeng.umsdk:common:9.5.0")
+    implementation("com.umeng.umsdk:asms:1.4.1")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

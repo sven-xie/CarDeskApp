@@ -7,6 +7,8 @@ import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.update.AppUpdateManager
 import com.sven.cardesk.utils.Utils
+import com.umeng.analytics.MobclickAgent
+import com.umeng.commonsdk.UMConfigure
 import com.tencent.bugly.crashreport.CrashReport
 
 class MyApplication : Application() {
