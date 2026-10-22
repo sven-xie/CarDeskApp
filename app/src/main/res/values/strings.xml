@@ -43,14 +43,10 @@
     <string name="media_artist">周杰伦</string>
     <string name="media_none_title">暂无音乐</string>
     <string name="media_none_artist">未检测到媒体播放</string>
-    <string name="settings_media_access">媒体通知权限</string>
-    <string name="settings_media_access_enabled">已开启，可显示和控制当前音乐</string>
-    <string name="settings_media_access_disabled">未开启，无法读取正在播放的音乐</string>
-    <string name="settings_media_access_open">去开启</string>
     <string name="media_access_dialog_title">需要媒体通知权限</string>
     <string name="media_access_dialog_message">开启通知使用权后，桌面才能显示和控制当前播放的音乐。</string>
-    <string name="media_access_dialog_later">稍后</string>
-    <string name="media_access_play_anyway">直接播放</string>
+    <string name="media_access_dialog_later">取消</string>
+    <string name="media_access_dialog_open">去开启</string>
     <string name="media_lyric_previous">爱成了阻碍</string>
     <string name="media_lyric_current">手中的风筝放太快回不来</string>
     <string name="media_lyric_next">不要你离开</string>
@@ -215,7 +211,12 @@
     <string name="settings_about">关于</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_package">包名：%1$s</string>
-    <string name="settings_about_summary">MyCarDesk 车机桌面 · ViewBinding 实现</string>
+    <string name="settings_agreement_user">用户协议</string>
+    <string name="settings_agreement_privacy">隐私协议</string>
+    <string name="settings_agreement_member">会员协议</string>
+    <string name="settings_agreement_user_url">https://www.imycar.cn/userhost</string>
+    <string name="settings_agreement_privacy_url">https://imycar.cn/privacyhost</string>
+    <string name="settings_agreement_member_url">https://imycar.cn/buyhost</string>
     <string name="settings_preview">背景预览</string>
 
     <string name="secondary_title">副屏已连接</string>

@@ -115,6 +115,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".WebViewActivity"
+            android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".account.LoginActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"

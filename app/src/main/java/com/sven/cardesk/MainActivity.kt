@@ -66,6 +66,7 @@ import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.AppPickerDialog
+import com.sven.cardesk.widget.MediaAccessDialog
 import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
@@ -556,12 +557,12 @@ class MainActivity : AppCompatActivity() {
             mediaSessionMonitor.skipToNext()
         }
         dockBindings.media.dockPlayPause.setOnClickListener {
+            if (!MediaNotificationAccess.isEnabled(this)) {
+                showMediaAccessDialog()
+                return@setOnClickListener
+            }
             if (mediaState == null) {
-                if (MediaNotificationAccess.isEnabled(this)) {
-                    dispatchMediaPlayKey()
-                } else {
-                    showMediaAccessDialog()
-                }
+                dispatchMediaPlayKey()
             } else {
                 mediaSessionMonitor.togglePlayPause()
             }
@@ -1305,17 +1306,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMediaAccessDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.media_access_dialog_title)
-            .setMessage(R.string.media_access_dialog_message)
-            .setPositiveButton(R.string.settings_media_access_open) { _, _ ->
-                MediaNotificationAccess.openSettings(this)
-            }
-            .setNegativeButton(R.string.media_access_dialog_later, null)
-            .setNeutralButton(R.string.media_access_play_anyway) { _, _ ->
-                dispatchMediaPlayKey()
-            }
-            .show()
+        MediaAccessDialog(this) {
+            MediaNotificationAccess.openSettings(this)
+        }.show()
     }
 
     private fun dispatchMediaPlayKey() {
