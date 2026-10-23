@@ -42,6 +42,9 @@
         android:name="android.permission.ADD_TRUSTED_DISPLAY"
         tools:ignore="ProtectedPermissions" />
     <uses-permission
+        android:name="android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission
         android:name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT"
         tools:ignore="ProtectedPermissions" />
     <uses-permission

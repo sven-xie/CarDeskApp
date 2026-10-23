@@ -11,7 +11,21 @@ val localProperties = Properties().apply {
     }
 }
 
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
 fun mailConfig(key: String): String = localProperties.getProperty(key, "")
+
+fun signingValue(key: String): String? =
+    keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
+
+val releaseSigningConfigured =
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .all { signingValue(it) != null }
 
 android {
     namespace = "com.sven.cardesk"
@@ -45,8 +59,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = rootProject.file(signingValue("storeFile")!!)
+                storePassword = signingValue("storePassword")
+                keyAlias = signingValue("keyAlias")
+                keyPassword = signingValue("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // Keep R8 disabled: the optimized Kotlin collections triggered an
             // IllegalAccessError on the Android 14 platform runtime.
             optimization {
@@ -99,4 +130,11 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+}
+
+tasks.register<Copy>("packageSystemApk") {
+    dependsOn("assembleRelease")
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    into(rootProject.file("system"))
+    rename { "MyCarDesk.apk" }
 }

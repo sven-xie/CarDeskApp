@@ -24,3 +24,7 @@ captures/
 # Signing material
 *.jks
 *.keystore
+keystore.properties
+
+# Generated root/Magisk packages
+/system/build/

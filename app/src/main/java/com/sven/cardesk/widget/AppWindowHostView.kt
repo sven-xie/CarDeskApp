@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -12,6 +13,7 @@ import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.Display
@@ -21,6 +23,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -30,8 +33,11 @@ import com.sven.cardesk.R
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
+import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
  * Hosts a third-party app inside one desktop window.
@@ -57,7 +63,6 @@ class AppWindowHostView @JvmOverloads constructor(
     )
     private val displayManager = context.getSystemService(DisplayManager::class.java)
     private val packageManager = context.packageManager
-    private val densityDpi = resources.displayMetrics.densityDpi
 
     private var virtualDisplay: VirtualDisplay? = null
     private var outputSurface: Surface? = null
@@ -93,6 +98,24 @@ class AppWindowHostView @JvmOverloads constructor(
     }.getOrNull() ?: runCatching {
         InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
     }.getOrNull()
+    private val directInjectionAvailable: Boolean by lazy {
+        injectInputMethod != null &&
+                setDisplayIdMethod != null &&
+                context.checkSelfPermission("android.permission.INJECT_EVENTS") ==
+                PackageManager.PERMISSION_GRANTED
+    }
+    private val rootInputExecutor = Executors.newSingleThreadExecutor()
+    private val inputServerExecutor = Executors.newSingleThreadExecutor()
+    private val inputSendExecutor = Executors.newSingleThreadExecutor()
+    private val inputClient = InputClient(context)
+    private var lastInputServerStartAt = 0L
+    private var rootInjectionFallback = false
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchLastX = 0f
+    private var touchLastY = 0f
+    private var touchDownAt = 0L
+    private var touchMaxDistance = 0f
 
     init {
         isClickable = true
@@ -328,7 +351,17 @@ class AppWindowHostView @JvmOverloads constructor(
 
         if (virtualDisplay == null) {
             showLaunchError(requestedPackage, R.string.window_display_failed)
+        } else {
+            ensureInputServer()
         }
+    }
+
+    private fun ensureInputServer() {
+        if (directInjectionAvailable || inputClient.isConnected()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastInputServerStartAt < INPUT_SERVER_RETRY_MS) return
+        lastInputServerStartAt = now
+        inputServerExecutor.execute { inputClient.start() }
     }
 
     /**
@@ -349,7 +382,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     name,
                     width,
                     height,
-                    densityDpi,
+                    displayDensityDpi(width),
                     surface,
                     flags
                 )
@@ -373,7 +406,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType
-            ).newInstance(name, width, height, densityDpi)
+            ).newInstance(name, width, height, displayDensityDpi(width))
             builderClass.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
             builderClass.getMethod("setFlags", Int::class.javaPrimitiveType)
                 .invoke(builder, flags)
@@ -403,6 +436,13 @@ class AppWindowHostView @JvmOverloads constructor(
         }.getOrNull()
     }
 
+    private fun displayDensityDpi(widthPx: Int): Int {
+        if (widthPx <= 0) return resources.displayMetrics.densityDpi
+        return (widthPx * 160f / TARGET_WINDOW_WIDTH_DP)
+            .roundToInt()
+            .coerceIn(MIN_WINDOW_DENSITY_DPI, MAX_WINDOW_DENSITY_DPI)
+    }
+
     private fun systemDisplayFlags(includeFocus: Boolean): Int {
         var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
@@ -422,7 +462,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun resizeVirtualDisplay(width: Int, height: Int) {
         if (resizeDeferred || width <= 0 || height <= 0) return
         val display = virtualDisplay ?: return
-        runCatching { display.resize(width, height, densityDpi) }
+        runCatching { display.resize(width, height, displayDensityDpi(width)) }
             .onFailure { Log.d(TAG, "Unable to resize virtual display", it) }
     }
 
@@ -478,6 +518,7 @@ class AppWindowHostView @JvmOverloads constructor(
         virtualDisplay?.release()
         virtualDisplay = null
         currentPackage = null
+        inputServerExecutor.execute { inputClient.stop() }
     }
 
     private fun startTaskPinning(packageName: String, displayId: Int) {
@@ -603,22 +644,98 @@ class AppWindowHostView @JvmOverloads constructor(
         if (displayWidth <= 0 || displayHeight <= 0 || width <= 0 || height <= 0) return
         val scaleX = displayWidth.toFloat() / width.toFloat()
         val scaleY = displayHeight.toFloat() / height.toFloat()
+        val displayId = display.display.displayId
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = event.x
+                touchDownY = event.y
+                touchDownAt = event.eventTime
+                touchMaxDistance = 0f
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - touchDownX
+                val dy = event.y - touchDownY
+                touchMaxDistance = maxOf(touchMaxDistance, dx * dx + dy * dy)
+            }
+        }
+        touchLastX = event.x
+        touchLastY = event.y
+
         val setDisplayId = setDisplayIdMethod
         val injectInput = injectInputMethod
-        if (setDisplayId == null || injectInput == null) {
-            Log.d(TAG, "Input injection is unavailable; system build is required")
+        if (!rootInjectionFallback && directInjectionAvailable &&
+            setDisplayId != null && injectInput != null
+        ) {
+            val copy = MotionEvent.obtain(event)
+            if (scaleX != 1f || scaleY != 1f) {
+                val matrix = Matrix().apply { setScale(scaleX, scaleY) }
+                copy.transform(matrix)
+            }
+            val injected = runCatching {
+                setDisplayId.invoke(copy, displayId)
+                injectInput.invoke(inputManager, copy, 0)
+            }.onFailure {
+                Log.d(TAG, "Direct input injection failed; using root fallback", it)
+                rootInjectionFallback = true
+            }.isSuccess
+            copy.recycle()
+            if (injected) return
+        }
+
+        if (!inputClient.isConnected()) ensureInputServer()
+        if (inputClient.isConnected()) {
+            val serverEvent = MotionEvent.obtain(event)
+            if (scaleX != 1f || scaleY != 1f) {
+                val matrix = Matrix().apply { setScale(scaleX, scaleY) }
+                serverEvent.transform(matrix)
+            }
+            inputSendExecutor.execute {
+                inputClient.send(serverEvent, displayId)
+                serverEvent.recycle()
+            }
             return
         }
-        val copy = MotionEvent.obtain(event)
-        if (scaleX != 1f || scaleY != 1f) {
-            val matrix = Matrix().apply { setScale(scaleX, scaleY) }
-            copy.transform(matrix)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_UP ->
+                sendRootGesture(displayId, scaleX, scaleY, event.eventTime)
+
+            MotionEvent.ACTION_CANCEL ->
+                touchMaxDistance = 0f
         }
-        runCatching {
-            setDisplayId.invoke(copy, display.display.displayId)
-            injectInput.invoke(inputManager, copy, 0)
-        }.onFailure { Log.d(TAG, "Unable to forward touch to virtual display", it) }
-        copy.recycle()
+    }
+
+    private fun sendRootGesture(displayId: Int, scaleX: Float, scaleY: Float, eventTime: Long) {
+        val startX = (touchDownX * scaleX).roundToInt()
+        val startY = (touchDownY * scaleY).roundToInt()
+        val endX = (touchLastX * scaleX).roundToInt()
+        val endY = (touchLastY * scaleY).roundToInt()
+        val duration = (eventTime - touchDownAt).coerceAtLeast(0L)
+        val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        val command = when {
+            touchMaxDistance > slop * slop ->
+                "swipe $startX $startY $endX $endY ${duration.coerceIn(100L, 1000L)}"
+
+            duration >= LONG_PRESS_MS ->
+                "motionevent DOWN $startX $startY; sleep 0.6; " +
+                        "/system/bin/input -d $displayId motionevent UP $startX $startY"
+
+            else -> "tap $startX $startY"
+        }
+        runRootInput("-d $displayId $command")
+    }
+
+    private fun runRootInput(arguments: String) {
+        rootInputExecutor.execute {
+            runCatching {
+                ProcessBuilder("su", "-c", "/system/bin/input $arguments")
+                    .redirectErrorStream(true)
+                    .start()
+                    .waitFor()
+            }.onFailure { Log.d(TAG, "Root input fallback failed", it) }
+        }
     }
 
     private fun resolveLabel(packageName: String): String = runCatching {
@@ -629,6 +746,11 @@ class AppWindowHostView @JvmOverloads constructor(
     private companion object {
         const val TAG = "AppWindowHost"
         const val TASK_PIN_INTERVAL_MS = 700L
+        const val LONG_PRESS_MS = 500L
+        const val INPUT_SERVER_RETRY_MS = 2000L
+        const val TARGET_WINDOW_WIDTH_DP = 360f
+        const val MIN_WINDOW_DENSITY_DPI = 160
+        const val MAX_WINDOW_DENSITY_DPI = 420
         const val FLAG_SUPPORTS_TOUCH = 1 shl 6
         const val FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
         const val FLAG_TRUSTED = 1 shl 10

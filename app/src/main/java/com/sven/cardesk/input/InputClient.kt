@@ -1,0 +1,154 @@
+package com.sven.cardesk.input
+
+import android.content.Context
+import android.os.Parcel
+import android.util.Log
+import android.view.MotionEvent
+import java.io.DataOutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.UUID
+
+/**
+ * Client for [InputServer]. The server is launched with root and injects events through
+ * the framework, so the app does not need the signature-only INJECT_EVENTS permission.
+ */
+class InputClient(private val context: Context) {
+
+    private val lock = Any()
+    private var socket: Socket? = null
+    private var output: DataOutputStream? = null
+    private var process: Process? = null
+
+    @Volatile
+    private var connected = false
+
+    fun isConnected(): Boolean = connected
+
+    fun start(): Boolean {
+        synchronized(lock) {
+            if (connected) return true
+            stopLocked()
+            val port = runCatching {
+                ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            }.getOrNull() ?: return false
+            val token = UUID.randomUUID().toString()
+            val codePath = context.packageCodePath
+            val command = "CLASSPATH=${shellQuote(codePath)} /system/bin/app_process " +
+                    "/system/bin ${InputServer::class.java.name} $port $token"
+            val started = runCatching {
+                ProcessBuilder("su", "-c", command)
+                    .redirectErrorStream(true)
+                    .start()
+            }.getOrNull() ?: return false
+            process = started
+            Thread {
+                runCatching {
+                    started.inputStream.bufferedReader().forEachLine {
+                        Log.d(TAG, "input server: $it")
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            Thread {
+                val code = runCatching { started.waitFor() }.getOrDefault(-1)
+                Log.w(TAG, "Input server exited with code $code")
+            }.apply {
+                isDaemon = true
+                start()
+            }
+
+            val deadline = System.currentTimeMillis() + SERVER_START_TIMEOUT_MS
+            var client: Socket? = null
+            while (System.currentTimeMillis() < deadline) {
+                val candidate = Socket()
+                val ok = runCatching {
+                    candidate.connect(
+                        InetSocketAddress(InetAddress.getByName("127.0.0.1"), port),
+                        200
+                    )
+                }.isSuccess
+                if (ok) {
+                    client = candidate
+                    break
+                }
+                candidate.close()
+                Thread.sleep(50L)
+            }
+            if (client == null) {
+                Log.w(TAG, "Input server did not start")
+                stopLocked()
+                return false
+            }
+            return runCatching {
+                val stream = DataOutputStream(client.getOutputStream())
+                stream.writeUTF(token)
+                stream.flush()
+                socket = client
+                output = stream
+                connected = true
+                Log.d(TAG, "Input server connected on port $port")
+                true
+            }.getOrElse {
+                Log.w(TAG, "Unable to handshake with input server", it)
+                runCatching { client.close() }
+                stopLocked()
+                false
+            }
+        }
+    }
+
+    fun send(event: MotionEvent, displayId: Int): Boolean {
+        synchronized(lock) {
+            if (!connected) return false
+            val stream = output ?: return false
+            val parcel = Parcel.obtain()
+            return try {
+                event.writeToParcel(parcel, 0)
+                val bytes = parcel.marshall()
+                stream.writeInt(bytes.size)
+                stream.writeInt(displayId)
+                stream.write(bytes)
+                stream.flush()
+                true
+            } catch (error: Throwable) {
+                Log.d(
+                    TAG,
+                    "Input server send failed: ${error.javaClass.simpleName}: ${error.message}"
+                )
+                stopLocked()
+                false
+            } finally {
+                parcel.recycle()
+            }
+        }
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            stopLocked()
+        }
+    }
+
+    private fun stopLocked() {
+        connected = false
+        runCatching { output?.close() }
+        runCatching { socket?.close() }
+        output = null
+        socket = null
+        runCatching { process?.destroy() }
+        process = null
+    }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
+    private companion object {
+        const val TAG = "InputClient"
+        const val SERVER_START_TIMEOUT_MS = 3000L
+    }
+}
