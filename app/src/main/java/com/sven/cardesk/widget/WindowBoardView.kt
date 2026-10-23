@@ -478,6 +478,7 @@ class WindowBoardView @JvmOverloads constructor(
         }
         if (ratios.sum() <= 0f) ratios = FloatArray(items.size) { 1f / items.size }
         resizeStartRatios = ratios.copyOf()
+        items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(true)
         setResizeHighlight(true)
         recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         recycler.invalidateItemDecorations()
@@ -487,9 +488,11 @@ class WindowBoardView @JvmOverloads constructor(
         resizeLongPress?.let { recycler.removeCallbacks(it) }
         resizeLongPress = null
         if (resizingIndex >= 0) {
+            val index = resizingIndex
             resizingIndex = -1
             setResizeHighlight(false)
             applyRatios()
+            items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
             onRatiosChanged?.invoke(ratios.copyOf(), true)
             recycler.invalidateItemDecorations()
         }

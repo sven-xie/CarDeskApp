@@ -313,6 +313,17 @@ object SecondaryDisplayManager {
             .onFailure { Log.d(TAG, "Live secondary resize is not available", it) }
     }
 
+    /**
+     * Best-effort immediate resize of the app task hosted on a virtual display.
+     * VirtualDisplay.resize alone can leave the task bounds stale on some Android
+     * versions, which makes the hosted app reflow a couple of seconds late.
+     */
+    fun resizeTaskOnDisplay(displayId: Int, width: Int, height: Int) {
+        if (displayId == Display.DEFAULT_DISPLAY || width <= 0 || height <= 0) return
+        runCatching { resizeTopTask(displayId, Rect(0, 0, width, height)) }
+            .onFailure { Log.d(TAG, "Unable to resize task on display $displayId", it) }
+    }
+
     fun boundsFor(context: Context, display: Display, widthRatio: Float): Rect {
         val metrics = displayMetrics(context, display)
         val width = (metrics.widthPixels * widthRatio.coerceIn(0.2f, 0.8f)).roundToInt()

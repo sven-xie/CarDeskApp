@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -71,6 +72,13 @@ class AppWindowHostView @JvmOverloads constructor(
     private var currentPackage: String? = null
     private var displayWidth = 0
     private var displayHeight = 0
+    private var hostWidth = 0
+    private var hostHeight = 0
+    private var textureScale = 1f
+    private var textureOffsetX = 0f
+    private var textureOffsetY = 0f
+    private var virtualDisplayDensity = 0
+    private var currentAppResizeable = true
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var appLaunchFailed = false
@@ -107,6 +115,12 @@ class AppWindowHostView @JvmOverloads constructor(
     private val rootInputExecutor = Executors.newSingleThreadExecutor()
     private val inputServerExecutor = Executors.newSingleThreadExecutor()
     private val inputSendExecutor = Executors.newSingleThreadExecutor()
+    private val resizeTaskHandler = Handler(Looper.getMainLooper())
+    private var pendingTaskResize: Runnable? = null
+    private var lastTaskResizeAt = 0L
+    private var latestResizeDisplayId = -1
+    private var latestResizeWidth = 0
+    private var latestResizeHeight = 0
     private val inputClient = InputClient(context)
     private var lastInputServerStartAt = 0L
     private var rootInjectionFallback = false
@@ -139,11 +153,11 @@ class AppWindowHostView @JvmOverloads constructor(
                 width: Int,
                 height: Int
             ) {
-                surfaceTexture.setDefaultBufferSize(width, height)
+                hostWidth = width
+                hostHeight = height
+                updateSurfaceBufferSize()
                 outputSurface?.release()
                 outputSurface = Surface(surfaceTexture)
-                displayWidth = width
-                displayHeight = height
                 if (requestedPackage != null && !resizeDeferred) {
                     createVirtualDisplay()
                     launchRequestedApp()
@@ -155,10 +169,13 @@ class AppWindowHostView @JvmOverloads constructor(
                 width: Int,
                 height: Int
             ) {
-                surfaceTexture.setDefaultBufferSize(width, height)
-                if (!resizeDeferred) {
-                    resizeVirtualDisplay(width, height)
+                hostWidth = width
+                hostHeight = height
+                if (resizeDeferred) {
+                    return
                 }
+                updateSurfaceBufferSize()
+                resizeVirtualDisplay(width, height)
             }
 
             override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
@@ -231,7 +248,12 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun setResizeDeferred(deferred: Boolean) {
         resizeDeferred = deferred
-        if (deferred) return
+        if (deferred) {
+            if (virtualDisplay != null) {
+                content.appTexture.visibility = View.INVISIBLE
+            }
+            return
+        }
         content.quickLaunchList.post {
             updateQuickLaunchLayout()
             if (virtualDisplay == null &&
@@ -244,18 +266,21 @@ class AppWindowHostView @JvmOverloads constructor(
                 launchRequestedApp()
             } else {
                 resizeVirtualDisplay(width, height)
+                if (virtualDisplay != null && currentPackage != null) {
+                    content.appTexture.visibility = View.VISIBLE
+                }
             }
         }
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
-        displayWidth = width
-        displayHeight = height
-        content.appTexture.surfaceTexture?.setDefaultBufferSize(width, height)
+        hostWidth = width
+        hostHeight = height
         if (resizeDeferred) {
             return
         }
+        updateSurfaceBufferSize()
         content.quickLaunchList.post {
             updateQuickLaunchLayout()
             if (virtualDisplay == null &&
@@ -276,10 +301,10 @@ class AppWindowHostView @JvmOverloads constructor(
         super.onAttachedToWindow()
         if (content.appTexture.isAvailable && outputSurface == null && width > 0 && height > 0) {
             val surfaceTexture = content.appTexture.surfaceTexture ?: return
-            surfaceTexture.setDefaultBufferSize(width, height)
+            hostWidth = width
+            hostHeight = height
+            updateSurfaceBufferSize()
             outputSurface = Surface(surfaceTexture)
-            displayWidth = width
-            displayHeight = height
             if (requestedPackage != null && !resizeDeferred) {
                 createVirtualDisplay()
                 launchRequestedApp()
@@ -314,9 +339,15 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private fun createVirtualDisplay() {
         val surface = outputSurface ?: return
-        if (displayWidth <= 0 || displayHeight <= 0) return
-        val width = displayWidth
-        val height = displayHeight
+        val targetWidth = if (hostWidth > 0) hostWidth else width
+        val targetHeight = if (hostHeight > 0) hostHeight else height
+        if (targetWidth <= 0 || targetHeight <= 0) return
+        displayWidth = targetWidth
+        displayHeight = targetHeight
+        updateSurfaceBufferSize()
+        virtualDisplayDensity = displayDensityDpi(targetWidth)
+        val width = targetWidth
+        val height = targetHeight
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
 
         val secureTrustedFlags = systemDisplayFlags(includeFocus = true)
@@ -382,7 +413,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     name,
                     width,
                     height,
-                    displayDensityDpi(width),
+                    virtualDisplayDensity,
                     surface,
                     flags
                 )
@@ -406,7 +437,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType
-            ).newInstance(name, width, height, displayDensityDpi(width))
+            ).newInstance(name, width, height, virtualDisplayDensity)
             builderClass.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
             builderClass.getMethod("setFlags", Int::class.javaPrimitiveType)
                 .invoke(builder, flags)
@@ -462,8 +493,112 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun resizeVirtualDisplay(width: Int, height: Int) {
         if (resizeDeferred || width <= 0 || height <= 0) return
         val display = virtualDisplay ?: return
-        runCatching { display.resize(width, height, displayDensityDpi(width)) }
+        displayWidth = width
+        displayHeight = height
+        updateSurfaceBufferSize()
+        if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width)
+        runCatching { display.resize(width, height, virtualDisplayDensity) }
             .onFailure { Log.d(TAG, "Unable to resize virtual display", it) }
+        if (currentAppResizeable) {
+            scheduleTaskResize(display.display.displayId, width, height)
+        }
+    }
+
+    private fun updateSurfaceBufferSize() {
+        val width = if (virtualDisplay != null) displayWidth else hostWidth
+        val height = if (virtualDisplay != null) displayHeight else hostHeight
+        if (width > 0 && height > 0) {
+            content.appTexture.surfaceTexture?.setDefaultBufferSize(width, height)
+        }
+        updateTextureTransform()
+    }
+
+    private fun updateTextureTransform() {
+        if (displayWidth <= 0 || displayHeight <= 0 || hostWidth <= 0 || hostHeight <= 0) {
+            textureScale = 1f
+            textureOffsetX = 0f
+            textureOffsetY = 0f
+            content.appTexture.setTransform(Matrix())
+            return
+        }
+        val pixelScale = maxOf(
+            hostWidth.toFloat() / displayWidth.toFloat(),
+            hostHeight.toFloat() / displayHeight.toFloat()
+        )
+        val dx = (hostWidth - displayWidth * pixelScale) / 2f
+        val dy = (hostHeight - displayHeight * pixelScale) / 2f
+        textureScale = pixelScale
+        textureOffsetX = dx
+        textureOffsetY = dy
+        // TextureView maps the whole surface to the view by default, so the
+        // matrix has to undo that non-uniform stretch before applying the
+        // uniform fit scale.
+        val xScale = pixelScale * displayWidth.toFloat() / hostWidth.toFloat()
+        val yScale = pixelScale * displayHeight.toFloat() / hostHeight.toFloat()
+        content.appTexture.setTransform(
+            Matrix().apply {
+                setScale(xScale, yScale)
+                postTranslate(dx, dy)
+            }
+        )
+    }
+
+    private fun toDisplayX(x: Float): Float = (x - textureOffsetX) / textureScale
+
+    private fun toDisplayY(y: Float): Float = (y - textureOffsetY) / textureScale
+
+    private fun transformToDisplay(event: MotionEvent): MotionEvent {
+        val copy = MotionEvent.obtain(event)
+        if (textureScale != 1f || textureOffsetX != 0f || textureOffsetY != 0f) {
+            val matrix = Matrix().apply {
+                setScale(1f / textureScale, 1f / textureScale)
+                postTranslate(-textureOffsetX / textureScale, -textureOffsetY / textureScale)
+            }
+            copy.transform(matrix)
+        }
+        return copy
+    }
+
+    private fun scheduleTaskResize(displayId: Int, width: Int, height: Int) {
+        latestResizeDisplayId = displayId
+        latestResizeWidth = width
+        latestResizeHeight = height
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - lastTaskResizeAt
+        if (elapsed >= TASK_RESIZE_INTERVAL_MS) {
+            lastTaskResizeAt = now
+            performTaskResize(displayId, width, height)
+        }
+        if (pendingTaskResize != null) return
+        val delay = if (elapsed >= TASK_RESIZE_INTERVAL_MS) {
+            TASK_RESIZE_INTERVAL_MS
+        } else {
+            TASK_RESIZE_INTERVAL_MS - elapsed
+        }
+        val runnable = Runnable {
+            pendingTaskResize = null
+            lastTaskResizeAt = SystemClock.elapsedRealtime()
+            performTaskResize(
+                latestResizeDisplayId,
+                latestResizeWidth,
+                latestResizeHeight
+            )
+        }
+        pendingTaskResize = runnable
+        resizeTaskHandler.postDelayed(runnable, delay)
+    }
+
+    private fun performTaskResize(displayId: Int, width: Int, height: Int) {
+        if (context.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS") ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            SecondaryDisplayManager.resizeTaskOnDisplay(displayId, width, height)
+        }
+        if (inputClient.isConnected()) {
+            inputSendExecutor.execute {
+                inputClient.sendResize(displayId, width, height)
+            }
+        }
     }
 
     private fun launchRequestedApp() {
@@ -477,6 +612,15 @@ class AppWindowHostView @JvmOverloads constructor(
             return
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved = packageManager.resolveActivity(launchIntent, 0)
+        val activityInfo = resolved?.activityInfo
+        val resizeableField = runCatching {
+            ActivityInfo::class.java.getField("resizeableActivity")
+        }.getOrNull()
+        val declaresResizeable = resizeableField != null && activityInfo != null &&
+                runCatching { resizeableField.getBoolean(activityInfo) }.getOrDefault(false)
+        currentAppResizeable = activityInfo != null &&
+                (declaresResizeable || (activityInfo.flags and FLAG_RESIZEABLE_FOR_SCREENS) != 0)
         val options = ActivityOptions.makeBasic()
             .setLaunchDisplayId(display.display.displayId)
             .setLaunchBounds(Rect(0, 0, displayWidth, displayHeight))
@@ -515,8 +659,14 @@ class AppWindowHostView @JvmOverloads constructor(
         virtualDisplay?.display?.displayId?.let {
             SecondaryDisplayManager.finishTasksOnDisplay(it)
         }
+        pendingTaskResize?.let { resizeTaskHandler.removeCallbacks(it) }
+        pendingTaskResize = null
         virtualDisplay?.release()
         virtualDisplay = null
+        virtualDisplayDensity = 0
+        displayWidth = 0
+        displayHeight = 0
+        updateSurfaceBufferSize()
         currentPackage = null
         inputServerExecutor.execute { inputClient.stop() }
     }
@@ -642,8 +792,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun forwardTouch(event: MotionEvent) {
         val display = virtualDisplay ?: return
         if (displayWidth <= 0 || displayHeight <= 0 || width <= 0 || height <= 0) return
-        val scaleX = displayWidth.toFloat() / width.toFloat()
-        val scaleY = displayHeight.toFloat() / height.toFloat()
         val displayId = display.display.displayId
 
         when (event.actionMasked) {
@@ -668,11 +816,7 @@ class AppWindowHostView @JvmOverloads constructor(
         if (!rootInjectionFallback && directInjectionAvailable &&
             setDisplayId != null && injectInput != null
         ) {
-            val copy = MotionEvent.obtain(event)
-            if (scaleX != 1f || scaleY != 1f) {
-                val matrix = Matrix().apply { setScale(scaleX, scaleY) }
-                copy.transform(matrix)
-            }
+            val copy = transformToDisplay(event)
             val injected = runCatching {
                 setDisplayId.invoke(copy, displayId)
                 injectInput.invoke(inputManager, copy, 0)
@@ -686,11 +830,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
         if (!inputClient.isConnected()) ensureInputServer()
         if (inputClient.isConnected()) {
-            val serverEvent = MotionEvent.obtain(event)
-            if (scaleX != 1f || scaleY != 1f) {
-                val matrix = Matrix().apply { setScale(scaleX, scaleY) }
-                serverEvent.transform(matrix)
-            }
+            val serverEvent = transformToDisplay(event)
             inputSendExecutor.execute {
                 inputClient.send(serverEvent, displayId)
                 serverEvent.recycle()
@@ -700,18 +840,18 @@ class AppWindowHostView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_UP ->
-                sendRootGesture(displayId, scaleX, scaleY, event.eventTime)
+                sendRootGesture(displayId, event.eventTime)
 
             MotionEvent.ACTION_CANCEL ->
                 touchMaxDistance = 0f
         }
     }
 
-    private fun sendRootGesture(displayId: Int, scaleX: Float, scaleY: Float, eventTime: Long) {
-        val startX = (touchDownX * scaleX).roundToInt()
-        val startY = (touchDownY * scaleY).roundToInt()
-        val endX = (touchLastX * scaleX).roundToInt()
-        val endY = (touchLastY * scaleY).roundToInt()
+    private fun sendRootGesture(displayId: Int, eventTime: Long) {
+        val startX = toDisplayX(touchDownX).roundToInt()
+        val startY = toDisplayY(touchDownY).roundToInt()
+        val endX = toDisplayX(touchLastX).roundToInt()
+        val endY = toDisplayY(touchLastY).roundToInt()
         val duration = (eventTime - touchDownAt).coerceAtLeast(0L)
         val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         val command = when {
@@ -748,6 +888,8 @@ class AppWindowHostView @JvmOverloads constructor(
         const val TASK_PIN_INTERVAL_MS = 700L
         const val LONG_PRESS_MS = 500L
         const val INPUT_SERVER_RETRY_MS = 2000L
+        const val TASK_RESIZE_INTERVAL_MS = 50L
+        const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160
         const val MAX_WINDOW_DENSITY_DPI = 420

@@ -110,8 +110,9 @@ class InputClient(private val context: Context) {
             return try {
                 event.writeToParcel(parcel, 0)
                 val bytes = parcel.marshall()
-                stream.writeInt(bytes.size)
+                stream.writeInt(TYPE_MOTION)
                 stream.writeInt(displayId)
+                stream.writeInt(bytes.size)
                 stream.write(bytes)
                 stream.flush()
                 true
@@ -124,6 +125,30 @@ class InputClient(private val context: Context) {
                 false
             } finally {
                 parcel.recycle()
+            }
+        }
+    }
+
+    fun sendResize(displayId: Int, width: Int, height: Int): Boolean {
+        synchronized(lock) {
+            if (!connected) return false
+            val stream = output ?: return false
+            return try {
+                stream.writeInt(TYPE_RESIZE)
+                stream.writeInt(displayId)
+                stream.writeInt(0)
+                stream.writeInt(0)
+                stream.writeInt(width)
+                stream.writeInt(height)
+                stream.flush()
+                true
+            } catch (error: Throwable) {
+                Log.d(
+                    TAG,
+                    "Input server resize failed: ${error.javaClass.simpleName}: ${error.message}"
+                )
+                stopLocked()
+                false
             }
         }
     }
@@ -150,5 +175,7 @@ class InputClient(private val context: Context) {
     private companion object {
         const val TAG = "InputClient"
         const val SERVER_START_TIMEOUT_MS = 3000L
+        const val TYPE_MOTION = 0
+        const val TYPE_RESIZE = 1
     }
 }

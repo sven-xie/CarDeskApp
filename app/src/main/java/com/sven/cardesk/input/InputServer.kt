@@ -1,5 +1,6 @@
 package com.sven.cardesk.input
 
+import android.graphics.Rect
 import android.os.Parcel
 import android.view.InputEvent
 import android.view.MotionEvent
@@ -28,13 +29,29 @@ object InputServer {
                     val input = DataInputStream(client.getInputStream())
                     if (input.readUTF() != token) return
                     val injector = Injector()
+                    val resizer = TaskResizer()
                     while (true) {
-                        val size = input.readInt()
-                        if (size <= 0) break
-                        val displayId = input.readInt()
-                        val bytes = ByteArray(size)
-                        input.readFully(bytes)
-                        injector.inject(bytes, displayId)
+                        when (input.readInt()) {
+                            0 -> {
+                                val displayId = input.readInt()
+                                val size = input.readInt()
+                                if (size <= 0) return
+                                val bytes = ByteArray(size)
+                                input.readFully(bytes)
+                                injector.inject(bytes, displayId)
+                            }
+
+                            1 -> {
+                                val displayId = input.readInt()
+                                val left = input.readInt()
+                                val top = input.readInt()
+                                val right = input.readInt()
+                                val bottom = input.readInt()
+                                resizer.resize(displayId, Rect(left, top, right, bottom))
+                            }
+
+                            else -> return
+                        }
                     }
                 }
             }
@@ -107,6 +124,65 @@ object InputServer {
             } finally {
                 parcel.recycle()
             }
+        }
+    }
+
+    private class TaskResizer {
+        private val service: Any? = runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            atmClass.getMethod("getService").invoke(null)
+        }.getOrNull()
+        private val getTasks: java.lang.reflect.Method? = service?.let { instance ->
+            instance.javaClass.methods.firstOrNull { method ->
+                method.name == "getTasks" &&
+                        method.parameterTypes.firstOrNull() == Int::class.javaPrimitiveType
+            }
+        }
+        private val resizeTask: java.lang.reflect.Method? = service?.let { instance ->
+            instance.javaClass.methods.firstOrNull { method ->
+                method.name == "resizeTask" &&
+                        method.parameterTypes.size == 3 &&
+                        method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                        method.parameterTypes[1] == Rect::class.java
+            }
+        }
+
+        fun resize(displayId: Int, bounds: Rect) {
+            val service = service ?: return
+            val getTasks = getTasks ?: return
+            val resizeTask = resizeTask ?: return
+            val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
+            args[0] = 20
+            for (index in 1 until args.size) {
+                args[index] = when (getTasks.parameterTypes[index]) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType ->
+                        if (index == getTasks.parameterTypes.lastIndex) displayId else 0
+
+                    else -> null
+                }
+            }
+            val tasks = runCatching {
+                (getTasks.invoke(service, *args) as? List<*>)
+                    ?.filterIsInstance<Any>()
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+            val task = tasks.firstOrNull { readInt(it, "displayId") == displayId } ?: return
+            val taskId = readInt(task, "taskId") ?: return
+            resizeTask.invoke(service, taskId, bounds, 0)
+        }
+
+        private fun readInt(instance: Any, fieldName: String): Int? {
+            var type: Class<*>? = instance.javaClass
+            while (type != null) {
+                runCatching {
+                    val field = type.getDeclaredField(fieldName)
+                    field.isAccessible = true
+                    return field.getInt(instance)
+                }
+                type = type.superclass
+            }
+            return null
         }
     }
 }
