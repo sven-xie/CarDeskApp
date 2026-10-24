@@ -82,7 +82,9 @@ class WindowBoardView @JvmOverloads constructor(
     private var pageGestureStartX = 0f
     private var pageGestureStartOffset = 0
     private var pageGesturePointerCount = 0
+    private var pageGestureDirection = 0
     private var pageSnapAnimator: ValueAnimator? = null
+    private var pendingVisibleWindow: Int? = null
 
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
@@ -148,6 +150,7 @@ class WindowBoardView @JvmOverloads constructor(
         pageGestureStartX = pointerCentroidX(event)
         pageGestureStartOffset = scrollOffset
         pageGesturePointerCount = event.pointerCount
+        pageGestureDirection = 0
         deferWindowShadows()
     }
 
@@ -159,8 +162,13 @@ class WindowBoardView @JvmOverloads constructor(
                     pageGestureStartOffset = scrollOffset
                     pageGesturePointerCount = event.pointerCount
                 }
+                val centroid = pointerCentroidX(event)
+                val drag = pageGestureStartX - centroid
+                if (abs(drag) > dp(6)) {
+                    pageGestureDirection = if (drag > 0f) 1 else -1
+                }
                 val target =
-                    (pageGestureStartOffset - (pointerCentroidX(event) - pageGestureStartX))
+                    (pageGestureStartOffset - (centroid - pageGestureStartX))
                         .roundToInt()
                         .coerceIn(0, maxScrollOffset())
                 if (target != scrollOffset) {
@@ -189,7 +197,15 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun finishPageGesture() {
         pageGestureActive = false
-        val target = pageOffsets().minByOrNull { abs(it - scrollOffset) } ?: 0
+        val offsets = pageOffsets()
+        val target = when {
+            pageGestureDirection > 0 ->
+                offsets.firstOrNull { it > scrollOffset + 1 } ?: maxScrollOffset()
+            pageGestureDirection < 0 ->
+                offsets.lastOrNull { it < scrollOffset - 1 } ?: 0
+            else -> offsets.minByOrNull { abs(it - scrollOffset) } ?: 0
+        }
+        pageGestureDirection = 0
         animateScrollTo(target.coerceIn(0, maxScrollOffset()))
     }
 
@@ -430,6 +446,16 @@ class WindowBoardView @JvmOverloads constructor(
         recycler.requestLayout()
     }
 
+    /**
+     * Scrolls the board so the requested window is fully visible. The actual offset is
+     * resolved during the next layout pass, after new windows have been measured.
+     */
+    fun scrollToWindow(index: Int) {
+        if (index !in items.indices || fullscreenIndex != null) return
+        pendingVisibleWindow = index
+        recycler.requestLayout()
+    }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         updateOrientation()
@@ -641,6 +667,21 @@ class WindowBoardView @JvmOverloads constructor(
                 0
             }
             val maxOffset = (contentEnd - availableWidth).coerceAtLeast(0)
+            val pendingWindow = pendingVisibleWindow
+            if (pendingWindow != null) {
+                if (pendingWindow in starts.indices) {
+                    val start = starts[pendingWindow]
+                    val width = widths[pendingWindow]
+                    scrollOffset = when {
+                        width >= availableWidth -> start
+                        scrollOffset > start -> start
+                        scrollOffset + availableWidth < start + width ->
+                            start + width - availableWidth
+                        else -> scrollOffset
+                    }
+                }
+                pendingVisibleWindow = null
+            }
             scrollOffset = scrollOffset.coerceIn(0, maxOffset)
             for (index in 0 until state.itemCount) {
                 val view = recycler.getViewForPosition(index)

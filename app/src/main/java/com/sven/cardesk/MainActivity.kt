@@ -1132,6 +1132,7 @@ class MainActivity : AppCompatActivity() {
         setWindowIcon(windowBindings[windowIndex], app.packageName)
         updateCommonApps()
         persistWindowState()
+        board.scrollToWindow(windowIndex)
         closeAppDrawer()
         toast(getString(R.string.apps_launched_window, windowIndex + 1, app.label))
         return true
