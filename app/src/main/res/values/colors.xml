@@ -42,8 +42,8 @@
     <color name="dock_gauge_track">#D8D4CC</color>
     <color name="dock_action_primary_bg">#0FB5A6</color>
     <color name="dock_action_neutral_bg">#767B84</color>
-    <color name="dock_action_settings_bg">#0A84FF</color>
-    <color name="dock_action_volume_bg">#6C5CE7</color>
+    <color name="dock_action_volume_bg">#0A84FF</color>
+    <color name="dock_action_settings_bg">#6C5CE7</color>
     <color name="dock_action_icon">#FFFFFFFF</color>
     <color name="dock_toggle_off_bg">#E2DED6</color>
 
@@ -62,8 +62,6 @@
     <color name="road">#D7D4CE</color>
     <color name="road_line">#FFFFFF</color>
     <color name="secondary_badge">#B3000000</color>
-
-
 
 
     <color name="transparent">#00000000</color>
