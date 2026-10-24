@@ -717,10 +717,9 @@ class MainActivity : AppCompatActivity() {
         val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
         updateDockDividerHeights(heightPx)
 
-        resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
-        resizeView(dockBindings.actions.dockMenu, 44, 44, scale)
-        resizeView(dockBindings.actions.dockSettings, 44, 44, scale)
-        resizeView(dockBindings.actions.dockHide, 44, 44, scale)
+        resizeView(dockBindings.actions.dockLogo, 54, 54, scale)
+        resizeView(dockBindings.actions.dockSettings, 42, 42, scale)
+        resizeView(dockBindings.actions.dockHide, 42, 42, scale)
         resizeView(dockBindings.weather.dockWeatherIconBg, 38, 38, scale)
         resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
         resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
@@ -759,13 +758,12 @@ class MainActivity : AppCompatActivity() {
         view.layoutParams = params
         if (view is ImageView) {
             if (view == dockBindings.actions.dockLogo) {
+                val iconSize = min(params.width, params.height) / 2
                 val context = view.context
-                val cornerPx = dp(14f).toFloat()
-                val radius = 90F * cornerPx / params.width.coerceAtLeast(1)
                 val drawable = IconUtils.rounded(
                     context,
                     ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!,
-                    radius
+                    iconSize.toFloat()
                 )
                 view.setImageDrawable(drawable)
                 view.setPadding(0, 0, 0, 0)

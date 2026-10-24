@@ -10,6 +10,7 @@
         android:id="@+id/dockLogo"
         android:layout_width="54dp"
         android:layout_height="54dp"
+        android:layout_marginStart="2dp"
         android:contentDescription="@string/dock_logo"
         android:src="@mipmap/ic_launcher" />
 

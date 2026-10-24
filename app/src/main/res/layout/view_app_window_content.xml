@@ -22,8 +22,8 @@
 
         <ImageView
             android:id="@+id/placeholderAppIcon"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
             android:visibility="gone" />
@@ -111,13 +111,15 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
         android:layout_marginBottom="18dp"
         android:background="@drawable/bg_error_tips_red"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="2"
-        android:paddingVertical="5dp"
         android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp"
         android:textColor="@color/white"
         android:textSize="11sp"
         android:visibility="gone" />
