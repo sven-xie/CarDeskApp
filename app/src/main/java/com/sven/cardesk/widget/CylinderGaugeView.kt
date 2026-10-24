@@ -3,6 +3,7 @@ package com.sven.cardesk.widget
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
@@ -39,6 +40,7 @@ class CylinderGaugeView @JvmOverloads constructor(
     }
     private val trackRect = RectF()
     private val fillRect = RectF()
+    private val trackPath = Path()
 
     private var label = "CPU"
     private var percent = 0
@@ -83,12 +85,21 @@ class CylinderGaugeView @JvmOverloads constructor(
         val radius = cylinderWidth / 2f
 
         trackRect.set(left, top, left + cylinderWidth, bottom)
-        canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
+        trackPath.reset()
+        trackPath.addRoundRect(trackRect, radius, radius, Path.Direction.CW)
+        canvas.drawPath(trackPath, trackPaint)
 
         val fillHeight = (bottom - top) * percent / 100f
         if (fillHeight > 0f) {
             fillRect.set(left, bottom - fillHeight, left + cylinderWidth, bottom)
-            canvas.drawRoundRect(fillRect, radius, radius, fillPaint)
+            // Clip the fill against the track instead of relying on drawRoundRect's
+            // radius clamping. At small values (e.g. 1%) the old code turned the
+            // bottom of the fill into a square; clipping keeps the track's rounded
+            // arc at every percentage.
+            val saveCount = canvas.save()
+            canvas.clipPath(trackPath)
+            canvas.drawRect(fillRect, fillPaint)
+            canvas.restoreToCount(saveCount)
         }
 
         val textLeft = left + cylinderWidth + DisplayUtils.dip2pxF(5f)
