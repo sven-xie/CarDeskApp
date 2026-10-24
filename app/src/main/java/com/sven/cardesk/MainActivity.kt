@@ -396,7 +396,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runCatching {
-            val icon = packageManager.getApplicationIcon(packageName)
+            val icon = IconUtils.roundedForDisplay(
+                this,
+                packageManager.getApplicationIcon(packageName)
+            )
             window.resizeAppIcon.setImageDrawable(icon)
             window.resizeAppIcon.imageTintList = null
         }.onFailure {
@@ -408,7 +411,8 @@ class MainActivity : AppCompatActivity() {
         val packageName = window.appWindowHost.currentPackageName
         if (packageName.isNullOrBlank()) return
         val icon = runCatching {
-            packageManager.getApplicationIcon(packageName)
+            val raw = packageManager.getApplicationIcon(packageName)
+            IconUtils.roundedForDisplay(this, raw)
         }.getOrNull()
         val label = window.appWindowHost.currentLabel ?: runCatching {
             packageManager.getApplicationLabel(
@@ -1251,7 +1255,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }
             val icon = ImageView(this).apply {
-                setImageDrawable(app.icon)
+                setImageDrawable(IconUtils.roundedForDisplay(context, app.icon))
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             }
             val label = TextView(this).apply {

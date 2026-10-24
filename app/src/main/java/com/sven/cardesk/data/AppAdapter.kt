@@ -6,6 +6,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.databinding.ItemAppBinding
+import com.sven.cardesk.utils.IconUtils
 
 class AppAdapter(
     private val onAppClick: (AppInfo) -> Unit
@@ -29,7 +30,7 @@ class AppAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(app: AppInfo) {
-            binding.appIcon.setImageDrawable(app.icon)
+            binding.appIcon.setImageDrawable(IconUtils.roundedForDisplay(binding.appIcon.context, app.icon))
             binding.appName.text = app.label
             binding.root.contentDescription = app.label
             binding.root.setOnClickListener { onAppClick(app) }

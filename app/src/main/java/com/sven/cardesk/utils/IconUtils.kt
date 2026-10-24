@@ -2,9 +2,12 @@ package com.sven.cardesk.utils
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.drawable.RoundedBitmapDrawable
 import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import androidx.core.graphics.drawable.toBitmap
+import kotlin.math.min
 
 object IconUtils {
 
@@ -18,6 +21,23 @@ object IconUtils {
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_SIZE
         val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: ICON_SIZE
         return drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Applies a rounded display mask without modifying the original cached icon. App-list
+     * surfaces call this when binding so every installed-app logo is shown with the same
+     * rounded corners while the cache keeps the untouched source image.
+     */
+    fun roundedForDisplay(context: Context, drawable: Drawable): Drawable {
+        if (drawable is RoundedBitmapDrawable) return drawable
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: run {
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_SIZE
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: ICON_SIZE
+            drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        return RoundedBitmapDrawableFactory.create(context.resources, bitmap).apply {
+            cornerRadius = min(bitmap.width, bitmap.height) * 0.22f
+        }
     }
 
     /**

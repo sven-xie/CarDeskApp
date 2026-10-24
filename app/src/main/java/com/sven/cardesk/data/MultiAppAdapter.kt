@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.databinding.ItemAppMultiBinding
+import com.sven.cardesk.utils.IconUtils
 
 class MultiAppAdapter(
     initialApps: List<AppInfo>,
@@ -68,7 +69,7 @@ class MultiAppAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(app: AppInfo) {
-            binding.multiAppIcon.setImageDrawable(app.icon)
+            binding.multiAppIcon.setImageDrawable(IconUtils.roundedForDisplay(binding.multiAppIcon.context, app.icon))
             binding.multiAppName.text = app.label
             val selected = app.packageName in selectedPackages
             binding.root.isSelected = selected

@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.ItemShortcutAppBinding
+import com.sven.cardesk.utils.IconUtils
 
 class ShortcutAppsAdapter(
     private val onChoose: () -> Unit
@@ -49,7 +50,9 @@ class ShortcutAppsAdapter(
 
         fun bind(app: AppInfo?) {
             if (app != null) {
-                binding.shortcutAppIcon.setImageDrawable(app.icon)
+                binding.shortcutAppIcon.setImageDrawable(
+                    IconUtils.roundedForDisplay(binding.shortcutAppIcon.context, app.icon)
+                )
                 binding.shortcutAppIcon.imageTintList = null
                 binding.shortcutAppName.text = app.label
                 binding.root.contentDescription = app.label
