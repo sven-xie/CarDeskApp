@@ -2,10 +2,10 @@ package com.sven.cardesk.wxapi
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.sven.cardesk.R
 import com.sven.cardesk.account.WeChatAuthManager
+import com.sven.cardesk.utils.ToastUtils
 import com.tencent.mm.opensdk.constants.ConstantsAPI
 import com.tencent.mm.opensdk.modelbase.BaseReq
 import com.tencent.mm.opensdk.modelbase.BaseResp
@@ -36,12 +36,12 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
                 }
 
                 BaseResp.ErrCode.ERR_USER_CANCEL -> {
-                    Toast.makeText(this, R.string.login_wechat_cancel, Toast.LENGTH_SHORT).show()
+                    ToastUtils.show(this, R.string.login_wechat_cancel)
                     WeChatAuthManager.deliverCode(null)
                 }
 
                 else -> {
-                    Toast.makeText(this, R.string.login_failed, Toast.LENGTH_SHORT).show()
+                    ToastUtils.show(this, R.string.login_failed)
                     WeChatAuthManager.deliverCode(null)
                 }
             }

@@ -10,7 +10,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -18,6 +17,7 @@ import com.sven.cardesk.R
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.MultiAppAdapter
 import com.sven.cardesk.databinding.DialogMultiAppPickerBinding
+import com.sven.cardesk.utils.ToastUtils
 
 class MultiAppPickerDialog(
     context: Context,
@@ -62,7 +62,7 @@ class MultiAppPickerDialog(
             initialApps = initialApps,
             initialSelected = initialSelected,
             onMaxReached = {
-                Toast.makeText(context, R.string.shortcut_max_reached, Toast.LENGTH_SHORT).show()
+                ToastUtils.show(context, R.string.shortcut_max_reached)
             },
             onSelectionChanged = { updateSummary(it) }
         )

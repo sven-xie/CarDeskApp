@@ -1,7 +1,6 @@
 package com.sven.cardesk
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -10,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.LogReporter
 import com.sven.cardesk.databinding.ActivityFeedbackBinding
+import com.sven.cardesk.utils.ToastUtils
 import kotlinx.coroutines.launch
 
 class FeedbackActivity : AppCompatActivity() {
@@ -64,6 +64,6 @@ class FeedbackActivity : AppCompatActivity() {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        ToastUtils.show(this, message)
     }
 }

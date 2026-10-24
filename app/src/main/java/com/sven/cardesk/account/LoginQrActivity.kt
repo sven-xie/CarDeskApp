@@ -3,7 +3,6 @@ package com.sven.cardesk.account
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -12,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.ActivityLoginQrBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.ToastUtils
 import com.tencent.mm.opensdk.diffdev.DiffDevOAuthFactory
 import com.tencent.mm.opensdk.diffdev.IDiffDevOAuth
 import com.tencent.mm.opensdk.diffdev.OAuthErrCode
@@ -124,8 +124,7 @@ class LoginQrActivity : AppCompatActivity() {
             val data = LoginRepository.login(this@LoginQrActivity, code)
             if (data?.token.isNullOrBlank()) {
                 showError()
-                Toast.makeText(this@LoginQrActivity, R.string.login_failed, Toast.LENGTH_SHORT)
-                    .show()
+                ToastUtils.show(this@LoginQrActivity, R.string.login_failed)
                 return@launch
             }
             LoginStore.save(

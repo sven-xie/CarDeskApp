@@ -14,7 +14,6 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -39,6 +38,7 @@ import com.sven.cardesk.update.AppUpdateManager
 import com.sven.cardesk.update.UpdateRepository
 import com.sven.cardesk.databinding.ActivitySettingsBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -674,7 +674,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        ToastUtils.show(this, message)
     }
 
     private companion object {

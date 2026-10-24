@@ -33,7 +33,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -67,6 +66,7 @@ import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
+import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.MediaAccessDialog
 import com.sven.cardesk.widget.GlassView
@@ -1410,7 +1410,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        ToastUtils.show(this, message)
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())

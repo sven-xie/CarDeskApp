@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -16,6 +15,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.ActivityLoginBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.ToastUtils
 import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
@@ -55,7 +55,7 @@ class LoginActivity : AppCompatActivity() {
                 if (!code.isNullOrBlank()) {
                     loginWithCode(code)
                 } else {
-                    Toast.makeText(this, R.string.login_failed, Toast.LENGTH_SHORT).show()
+                    ToastUtils.show(this, R.string.login_failed)
                 }
             }
         }
@@ -149,7 +149,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun performWechatLogin() {
         if (!WeChatAuthManager.sendAuth()) {
-            Toast.makeText(this, R.string.login_wechat_not_installed, Toast.LENGTH_SHORT).show()
+            ToastUtils.show(this, R.string.login_wechat_not_installed)
             return
         }
         showLoading(getString(R.string.login_loading))
@@ -161,7 +161,7 @@ class LoginActivity : AppCompatActivity() {
             val data = LoginRepository.login(this@LoginActivity, code)
             hideLoading()
             if (data?.token.isNullOrBlank()) {
-                Toast.makeText(this@LoginActivity, R.string.login_failed, Toast.LENGTH_SHORT).show()
+                ToastUtils.show(this@LoginActivity, R.string.login_failed)
                 return@launch
             }
             LoginStore.save(
@@ -172,7 +172,7 @@ class LoginActivity : AppCompatActivity() {
                 nickname = data.nickname,
                 avatar = data.headimgurl
             )
-            Toast.makeText(this@LoginActivity, R.string.login_success, Toast.LENGTH_SHORT).show()
+            ToastUtils.show(this@LoginActivity, R.string.login_success)
             setResult(RESULT_OK)
             finish()
         }
