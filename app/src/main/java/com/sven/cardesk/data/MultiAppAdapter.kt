@@ -6,13 +6,15 @@ import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.databinding.ItemAppMultiBinding
 
 class MultiAppAdapter(
-    private val apps: List<AppInfo>,
+    initialApps: List<AppInfo>,
     initialSelected: List<String>,
     private val onMaxReached: () -> Unit,
     private val onSelectionChanged: (List<AppInfo>) -> Unit
 ) : RecyclerView.Adapter<MultiAppAdapter.ViewHolder>() {
 
+    private var apps: List<AppInfo> = initialApps
     private var filteredApps: List<AppInfo> = apps
+    private var currentQuery = ""
     private val selectedPackages = initialSelected
         .filter { packageName -> apps.any { it.packageName == packageName } }
         .distinct()
@@ -35,12 +37,20 @@ class MultiAppAdapter(
     }
 
     fun filter(query: String) {
+        currentQuery = query
         filteredApps = if (query.isBlank()) {
             apps
         } else {
             apps.filter { it.label.contains(query, ignoreCase = true) }
         }
         notifyDataSetChanged()
+    }
+
+    fun updateApps(newApps: List<AppInfo>) {
+        apps = newApps
+        selectedPackages.retainAll(newApps.mapTo(HashSet()) { it.packageName })
+        filter(currentQuery)
+        onSelectionChanged(selectedApps())
     }
 
     fun clear() {

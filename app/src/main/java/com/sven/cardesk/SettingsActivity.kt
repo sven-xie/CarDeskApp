@@ -486,21 +486,39 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showShortcutPicker() {
-        if (allApps.isEmpty()) {
+        val existing = allApps
+        val dialog = if (existing.isNotEmpty()) {
+            createShortcutPicker(existing).also { it.show() }
+        } else {
             toast(getString(R.string.apps_loading))
-            return
+            null
         }
+
+        // Refresh on every open so newly installed apps are available in the picker.
+        lifecycleScope.launch {
+            val refreshed = appRepository.refreshApps()
+            if (refreshed.isEmpty()) return@launch
+            allApps = refreshed
+            updateShortcutApps()
+            if (dialog == null) {
+                createShortcutPicker(refreshed).show()
+            } else if (dialog.isShowing) {
+                dialog.submitApps(refreshed)
+            }
+        }
+    }
+
+    private fun createShortcutPicker(apps: List<AppInfo>): MultiAppPickerDialog =
         MultiAppPickerDialog(
             this,
-            allApps,
+            apps,
             preferences.commonApps()
         ) { selectedPackages ->
             repeat(3) { index ->
                 preferences.setCommonApp(index, selectedPackages.getOrNull(index))
             }
             updateShortcutApps()
-        }.show()
-    }
+        }
 
     private fun updateShortcutApps() {
         val slots = (0 until 3).map { index ->

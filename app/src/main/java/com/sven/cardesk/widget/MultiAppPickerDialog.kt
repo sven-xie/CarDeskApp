@@ -21,13 +21,23 @@ import com.sven.cardesk.databinding.DialogMultiAppPickerBinding
 
 class MultiAppPickerDialog(
     context: Context,
-    private val apps: List<AppInfo>,
+    private val initialApps: List<AppInfo>,
     private val initialSelected: List<String>,
     private val onConfirm: (List<String>) -> Unit
 ) : Dialog(context) {
 
     private val binding = DialogMultiAppPickerBinding.inflate(LayoutInflater.from(context))
     private lateinit var adapter: MultiAppAdapter
+
+    /**
+     * Replaces the list after a background refresh while preserving the current search and
+     * selected packages.
+     */
+    fun submitApps(newApps: List<AppInfo>) {
+        if (newApps.isEmpty() || !::adapter.isInitialized) return
+        adapter.updateApps(newApps)
+        updateSummary(adapter.selectedApps())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +59,7 @@ class MultiAppPickerDialog(
         setCanceledOnTouchOutside(true)
 
         adapter = MultiAppAdapter(
-            apps = apps,
+            initialApps = initialApps,
             initialSelected = initialSelected,
             onMaxReached = {
                 Toast.makeText(context, R.string.shortcut_max_reached, Toast.LENGTH_SHORT).show()

@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private var targetWindowIndex = 0
     private var allApps: List<AppInfo> = emptyList()
     private var appsLoadJob: Job? = null
+    private var appsRefreshJob: Job? = null
     private var isDrawerOpen = false
     private var isDockVisible = true
     private var fullscreenWindowIndex: Int? = null
@@ -973,21 +974,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAllAppsPicker(index: Int) {
         val windowIndex = index.coerceIn(0, binding.windowBoard.windowCount - 1)
-        if (allApps.isNotEmpty()) {
-            AppPickerDialog(this, allApps) { app ->
-                launchAppToWindow(windowIndex, app)
-            }.show()
-            return
-        }
         lifecycleScope.launch {
-            val apps = appRepository.ensureAppsLoaded()
-            if (apps.isNotEmpty()) {
-                applyApps(apps)
-                AppPickerDialog(this@MainActivity, allApps) { app ->
+            var apps = allApps
+            if (apps.isEmpty()) {
+                apps = appRepository.loadCachedApps()
+                if (apps.isNotEmpty()) applyApps(apps)
+            }
+            val dialog = if (apps.isNotEmpty()) {
+                AppPickerDialog(this@MainActivity, apps) { app ->
+                    launchAppToWindow(windowIndex, app)
+                }.also { it.show() }
+            } else {
+                null
+            }
+
+            // Opening the full app list always forces a refresh + cache update so a newly
+            // installed app can be selected without restarting the desktop.
+            val refreshed = appRepository.refreshApps()
+            if (refreshed.isEmpty()) {
+                if (dialog == null) toast(getString(R.string.apps_empty))
+                return@launch
+            }
+            applyApps(refreshed)
+            if (dialog == null) {
+                AppPickerDialog(this@MainActivity, refreshed) { app ->
                     launchAppToWindow(windowIndex, app)
                 }.show()
-            } else {
-                toast(getString(R.string.apps_empty))
+            } else if (dialog.isShowing) {
+                dialog.submitApps(refreshed)
             }
         }
     }
@@ -1025,7 +1039,7 @@ class MainActivity : AppCompatActivity() {
         binding.appDrawer.alpha = 0f
         binding.appDrawer.animate().alpha(1f).setDuration(180L).start()
         binding.appSearch.setText("")
-        loadAppsIfNeeded()
+        refreshAppsInBackground()
         updateCommonApps()
     }
 
@@ -1046,8 +1060,20 @@ class MainActivity : AppCompatActivity() {
         appsLoadJob = lifecycleScope.launch {
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
-            val refreshed = appRepository.refreshIfStale()
-            applyApps(refreshed)
+            applyApps(appRepository.refreshIfStale())
+        }
+    }
+
+    /**
+     * Force a scan + cache update when the user opens the full app list, so apps installed
+     * while the desktop was running appear immediately.
+     */
+    private fun refreshAppsInBackground() {
+        if (appsRefreshJob?.isActive == true) return
+        appsRefreshJob = lifecycleScope.launch {
+            val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
+            if (cached.isNotEmpty()) applyApps(cached)
+            applyApps(appRepository.refreshApps())
         }
     }
 

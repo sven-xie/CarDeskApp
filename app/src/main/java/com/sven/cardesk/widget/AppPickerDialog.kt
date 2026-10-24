@@ -25,14 +25,36 @@ import com.sven.cardesk.databinding.DialogAppPickerBinding
  */
 class AppPickerDialog(
     context: Context,
-    private val apps: List<AppInfo>,
+    initialApps: List<AppInfo>,
     private val onSelected: (AppInfo) -> Unit
 ) : Dialog(context) {
 
+    private var apps: List<AppInfo> = initialApps
     private val binding = DialogAppPickerBinding.inflate(LayoutInflater.from(context))
     private val adapter = AppAdapter { app ->
         onSelected(app)
         dismiss()
+    }
+
+    /**
+     * Replaces the list after a background refresh so apps installed while the dialog is open
+     * become selectable without closing / reopening it.
+     */
+    fun submitApps(newApps: List<AppInfo>) {
+        if (newApps.isEmpty()) return
+        apps = newApps
+        applyFilter(binding.appPickerSearch.text?.toString().orEmpty())
+    }
+
+    private fun applyFilter(query: String) {
+        val filtered = if (query.isBlank()) {
+            apps
+        } else {
+            apps.filter { it.label.contains(query, ignoreCase = true) }
+        }
+        adapter.submitList(filtered)
+        binding.appPickerEmpty.visibility =
+            if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +82,7 @@ class AppPickerDialog(
             .coerceIn(4, 8)
         binding.appPickerGrid.layoutManager = GridLayoutManager(context, columns)
         binding.appPickerGrid.adapter = adapter
-        adapter.submitList(apps)
+        applyFilter("")
 
         binding.appPickerClose.setOnClickListener { dismiss() }
         binding.appPickerSearchToggle.setOnClickListener { showSearch() }
@@ -74,14 +96,7 @@ class AppPickerDialog(
             }
         })
         binding.appPickerSearch.doAfterTextChanged { query ->
-            val filtered = if (query.isNullOrBlank()) {
-                apps
-            } else {
-                apps.filter { it.label.contains(query.toString(), ignoreCase = true) }
-            }
-            adapter.submitList(filtered)
-            binding.appPickerEmpty.visibility =
-                if (filtered.isEmpty()) View.VISIBLE else View.GONE
+            applyFilter(query?.toString().orEmpty())
         }
         binding.appPickerSearch.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) {

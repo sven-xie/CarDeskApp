@@ -62,11 +62,6 @@ class AppRepository private constructor(context: Context) {
         }
     }
 
-    suspend fun ensureAppsLoaded(): List<AppInfo> {
-        val cached = loadCachedApps()
-        return cached.ifEmpty { refreshIfStale() }
-    }
-
     suspend fun refreshIfStale(): List<AppInfo> = withContext(Dispatchers.IO) {
         refreshMutex.withLock {
             val cached = memoryCache ?: readCache()
@@ -326,7 +321,7 @@ class AppRepository private constructor(context: Context) {
         private const val CACHE_DIR = "app_cache"
         private const val ICON_DIR = "icons"
         private const val CACHE_FILE = "apps.json"
-        private const val CACHE_VERSION = 1
+        private const val CACHE_VERSION = 2
         private const val MIN_REFRESH_INTERVAL_MS = 30_000L
 
         @Volatile
