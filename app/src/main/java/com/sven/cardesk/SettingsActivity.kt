@@ -49,7 +49,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var preferences: DesktopPreferences
-    private val appRepository by lazy { AppRepository(this) }
+    private val appRepository by lazy { AppRepository.get(this) }
     private var allApps: List<AppInfo> = emptyList()
     private var pendingNavIndex: Int? = null
     private var pendingScrollY = -1
@@ -472,8 +472,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         updateShortcutApps()
         lifecycleScope.launch {
-            allApps = appRepository.loadLaunchableApps()
-            updateShortcutApps()
+            val cached = appRepository.loadCachedApps()
+            if (cached.isNotEmpty()) {
+                allApps = cached
+                updateShortcutApps()
+            }
+            val refreshed = appRepository.refreshIfStale()
+            if (refreshed.isNotEmpty()) {
+                allApps = refreshed
+                updateShortcutApps()
+            }
         }
     }
 

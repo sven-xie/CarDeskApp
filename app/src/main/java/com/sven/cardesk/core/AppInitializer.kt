@@ -5,6 +5,7 @@ import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.HiddenApiAccess
+import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.update.AppUpdateManager
 import com.tencent.bugly.crashreport.CrashReport
 import com.umeng.analytics.MobclickAgent
@@ -20,6 +21,9 @@ object AppInitializer {
         val appContext = context.applicationContext
         HiddenApiAccess.allow()
         AnalyticsTracker.init(appContext)
+        // Warm the installed-app cache in the background so the quick launch row can be
+        // rendered from disk on the next launch.
+        AppRepository.get(appContext).warmUp()
         initBugly(appContext)
         initUmeng(appContext)
         AppUpdateManager.start(appContext)

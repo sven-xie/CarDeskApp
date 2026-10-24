@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var preferences: DesktopPreferences
     private lateinit var backgroundController: DesktopBackgroundController
     private lateinit var appAdapter: AppAdapter
-    private val appRepository by lazy { AppRepository(this) }
+    private val appRepository by lazy { AppRepository.get(this) }
 
     private val windowBindings: List<WindowAppBinding>
         get() = binding.windowBoard.windowBindings
@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private val dockDividers = mutableListOf<View>()
     private var targetWindowIndex = 0
     private var allApps: List<AppInfo> = emptyList()
+    private var appsLoadJob: Job? = null
     private var isDrawerOpen = false
     private var isDockVisible = true
     private var fullscreenWindowIndex: Int? = null
@@ -204,6 +205,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updatePerformance()
         updateCommonApps()
+        loadAppsIfNeeded()
         binding.windowBoard.post {
             windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
         }
@@ -978,10 +980,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lifecycleScope.launch {
-            allApps = appRepository.loadLaunchableApps()
-            filterApps(binding.appSearch.text?.toString().orEmpty())
-            updateCommonApps()
-            if (allApps.isNotEmpty()) {
+            val apps = appRepository.ensureAppsLoaded()
+            if (apps.isNotEmpty()) {
+                applyApps(apps)
                 AppPickerDialog(this@MainActivity, allApps) { app ->
                     launchAppToWindow(windowIndex, app)
                 }.show()
@@ -1041,12 +1042,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadAppsIfNeeded() {
-        if (allApps.isNotEmpty()) return
-        lifecycleScope.launch {
-            val apps = appRepository.loadLaunchableApps()
-            allApps = apps
-            filterApps(binding.appSearch.text?.toString().orEmpty())
-            updateCommonApps()
+        if (appsLoadJob?.isActive == true) return
+        appsLoadJob = lifecycleScope.launch {
+            val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
+            if (cached.isNotEmpty()) applyApps(cached)
+            val refreshed = appRepository.refreshIfStale()
+            applyApps(refreshed)
+        }
+    }
+
+    private fun applyApps(apps: List<AppInfo>) {
+        if (apps.isEmpty() || sameApps(allApps, apps)) return
+        allApps = apps
+        filterApps(binding.appSearch.text?.toString().orEmpty())
+        updateCommonApps()
+    }
+
+    private fun sameApps(oldApps: List<AppInfo>, newApps: List<AppInfo>): Boolean {
+        if (oldApps.size != newApps.size) return false
+        return oldApps.indices.all { index ->
+            val old = oldApps[index]
+            val new = newApps[index]
+            old.packageName == new.packageName &&
+                    old.label == new.label &&
+                    old.isSystem == new.isSystem
         }
     }
 
