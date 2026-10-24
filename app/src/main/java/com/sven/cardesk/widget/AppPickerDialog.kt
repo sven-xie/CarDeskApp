@@ -26,14 +26,13 @@ import com.sven.cardesk.databinding.DialogAppPickerBinding
 class AppPickerDialog(
     context: Context,
     initialApps: List<AppInfo>,
-    private val onSelected: (AppInfo) -> Unit
+    private val onSelected: (AppInfo) -> Boolean
 ) : Dialog(context) {
 
     private var apps: List<AppInfo> = initialApps
     private val binding = DialogAppPickerBinding.inflate(LayoutInflater.from(context))
     private val adapter = AppAdapter { app ->
-        onSelected(app)
-        dismiss()
+        if (onSelected(app)) dismiss()
     }
 
     /**

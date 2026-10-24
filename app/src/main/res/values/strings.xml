@@ -106,6 +106,7 @@
     <string name="apps_launched_secondary">已在副屏启动：%1$s</string>
     <string name="apps_launched_primary_debug">调试模式：已在主屏启动 %1$s</string>
     <string name="apps_launched_window">已在窗口 %1$d 启动：%2$s</string>
+    <string name="apps_already_open">该应用已在窗口 %1$d 打开：%2$s</string>
 
     <string name="window_default_title">窗口 %1$d</string>
     <string name="quick_launch_title">快捷启动</string>

@@ -1109,9 +1109,17 @@ class MainActivity : AppCompatActivity() {
         launchAppToWindow(targetWindowIndex.coerceIn(0, binding.windowBoard.windowCount - 1), app)
     }
 
-    private fun launchAppToWindow(index: Int, app: AppInfo) {
+    private fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
         val board = binding.windowBoard
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
+        val existingWindow = windowBindings.indexOfFirst {
+            it.appWindowHost.currentPackageName == app.packageName
+        }
+        if (existingWindow >= 0) {
+            closeAppDrawer()
+            toast(getString(R.string.apps_already_open, existingWindow + 1, app.label))
+            return false
+        }
         AnalyticsTracker.track(
             "app_launch",
             mapOf("package" to app.packageName, "window" to windowIndex)
@@ -1128,6 +1136,7 @@ class MainActivity : AppCompatActivity() {
         persistWindowState()
         closeAppDrawer()
         toast(getString(R.string.apps_launched_window, windowIndex + 1, app.label))
+        return true
     }
 
     private fun updateClockAndDate() {
