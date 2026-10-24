@@ -10,7 +10,8 @@ class MultiAppAdapter(
     initialApps: List<AppInfo>,
     initialSelected: List<String>,
     private val onMaxReached: () -> Unit,
-    private val onSelectionChanged: (List<AppInfo>) -> Unit
+    private val onSelectionChanged: (List<AppInfo>) -> Unit,
+    private val maxSelection: Int = 3
 ) : RecyclerView.Adapter<MultiAppAdapter.ViewHolder>() {
 
     private var apps: List<AppInfo> = initialApps
@@ -19,7 +20,7 @@ class MultiAppAdapter(
     private val selectedPackages = initialSelected
         .filter { packageName -> apps.any { it.packageName == packageName } }
         .distinct()
-        .take(3)
+        .take(maxSelection)
         .toMutableList()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -79,7 +80,7 @@ class MultiAppAdapter(
                 if (position == RecyclerView.NO_POSITION) return@setOnClickListener
                 if (app.packageName in selectedPackages) {
                     selectedPackages.remove(app.packageName)
-                } else if (selectedPackages.size >= 3) {
+                } else if (selectedPackages.size >= maxSelection) {
                     onMaxReached()
                     return@setOnClickListener
                 } else {

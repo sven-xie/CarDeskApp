@@ -1,0 +1,183 @@
+package com.sven.cardesk.orderassistant
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import com.sven.cardesk.core.log.AppLog
+
+/**
+ * Voice capture for the "报手机尾号" flow.
+ *
+ * The desktop hosts the driver app on a virtual display, so after recognition we inject the
+ * digits into that display instead of relying on the phone's IME.
+ */
+class OrderVoiceInputManager(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+
+    @Volatile
+    private var listening = false
+
+    fun isListening(): Boolean = listening
+
+    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
+
+    fun start(
+        onPartial: (String) -> Unit,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        mainHandler.post {
+            if (listening) return@post
+            if (!isAvailable()) {
+                onError("当前车机未安装语音识别服务")
+                return@post
+            }
+            OrderTtsHelper.stop()
+            releaseRecognizer()
+            val created = runCatching {
+                SpeechRecognizer.createSpeechRecognizer(appContext)
+            }.getOrNull()
+            if (created == null) {
+                onError("语音识别初始化失败")
+                return@post
+            }
+            recognizer = created
+            created.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listening = true
+                }
+
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(onPartial)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    val text = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (text.isBlank()) {
+                        onError("没有听清，请再说一次")
+                    } else {
+                        onResult(text)
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    listening = false
+                    onError(errorMessage(error))
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    900L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    700L
+                )
+            }
+            runCatching { created.startListening(intent) }
+                .onFailure {
+                    AppLog.i("OrderVoiceInputManager start failed: $it")
+                    listening = false
+                    onError("语音识别启动失败")
+                }
+            listening = true
+        }
+    }
+
+    fun stop() {
+        mainHandler.post {
+            listening = false
+            runCatching { recognizer?.stopListening() }
+        }
+    }
+
+    fun release() {
+        mainHandler.post {
+            listening = false
+            releaseRecognizer()
+        }
+    }
+
+    private fun releaseRecognizer() {
+        runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+    }
+
+    private fun errorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_AUDIO -> "录音出现错误"
+        SpeechRecognizer.ERROR_CLIENT -> "语音识别已取消"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "没有麦克风权限"
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络异常"
+
+        SpeechRecognizer.ERROR_NO_MATCH -> "没有听清，请再说一次"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "语音识别忙碌中，请稍后"
+        SpeechRecognizer.ERROR_SERVER -> "语音识别服务异常"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "未检测到说话"
+        else -> "语音识别失败（$error）"
+    }
+
+    companion object {
+        private val chineseDigits = mapOf(
+            '零' to '0',
+            '洞' to '0',
+            '〇' to '0',
+            '一' to '1',
+            '幺' to '1',
+            '二' to '2',
+            '两' to '2',
+            '三' to '3',
+            '四' to '4',
+            '五' to '5',
+            '六' to '6',
+            '七' to '7',
+            '拐' to '7',
+            '八' to '8',
+            '九' to '9'
+        )
+
+        fun extractTailDigits(text: String): String? {
+            val digits = StringBuilder()
+            for (ch in text) {
+                when {
+                    ch in '0'..'9' -> digits.append(ch)
+                    chineseDigits.containsKey(ch) -> digits.append(chineseDigits[ch])
+                }
+            }
+            if (digits.length < 4) return null
+            return digits.takeLast(4).toString()
+        }
+    }
+}

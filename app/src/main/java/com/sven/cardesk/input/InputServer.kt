@@ -1,10 +1,14 @@
 package com.sven.cardesk.input
 
+import android.app.ActivityOptions
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Parcel
+import android.os.Process
 import android.view.InputEvent
 import android.view.MotionEvent
 import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 
@@ -28,8 +32,10 @@ object InputServer {
                 server.accept().use { client ->
                     val input = DataInputStream(client.getInputStream())
                     if (input.readUTF() != token) return
+                    val output = DataOutputStream(client.getOutputStream())
                     val injector = Injector()
                     val resizer = TaskResizer()
+                    val launcher = ActivityLauncher()
                     while (true) {
                         when (input.readInt()) {
                             0 -> {
@@ -48,6 +54,38 @@ object InputServer {
                                 val right = input.readInt()
                                 val bottom = input.readInt()
                                 resizer.resize(displayId, Rect(left, top, right, bottom))
+                            }
+
+                            2 -> {
+                                val displayId = input.readInt()
+                                val size = input.readInt()
+                                if (size <= 0) return
+                                val bytes = ByteArray(size)
+                                input.readFully(bytes)
+                                injector.injectKey(bytes, displayId)
+                            }
+
+                            3 -> {
+                                val displayId = input.readInt()
+                                val forceStop = input.readInt() != 0
+                                val size = input.readInt()
+                                if (size <= 0) return
+                                val bytes = ByteArray(size)
+                                input.readFully(bytes)
+                                val started = runCatching {
+                                    val parcel = Parcel.obtain()
+                                    try {
+                                        parcel.unmarshall(bytes, 0, bytes.size)
+                                        parcel.setDataPosition(0)
+                                        Intent.CREATOR.createFromParcel(parcel)
+                                    } finally {
+                                        parcel.recycle()
+                                    }
+                                }.getOrNull()?.let { intent ->
+                                    launcher.start(intent, displayId, forceStop)
+                                } ?: false
+                                output.writeInt(if (started) 0 else -1)
+                                output.flush()
                             }
 
                             else -> return
@@ -115,15 +153,118 @@ object InputServer {
                 parcel.unmarshall(bytes, 0, bytes.size)
                 parcel.setDataPosition(0)
                 val event = MotionEvent.CREATOR.createFromParcel(parcel)
-                try {
-                    setDisplayId.invoke(event, displayId)
-                    injectInputEvent.invoke(target, event, 0)
-                } finally {
-                    event.recycle()
-                }
+                setDisplayId.invoke(event, displayId)
+                injectInputEvent.invoke(target, event, 0)
             } finally {
                 parcel.recycle()
             }
+        }
+
+        fun injectKey(bytes: ByteArray, displayId: Int) {
+            val target = target ?: return
+            val injectInputEvent = injectInputEvent ?: return
+            val setDisplayId = setDisplayId ?: return
+            val parcel = Parcel.obtain()
+            try {
+                parcel.unmarshall(bytes, 0, bytes.size)
+                parcel.setDataPosition(0)
+                val event = android.view.KeyEvent.CREATOR.createFromParcel(parcel)
+                setDisplayId.invoke(event, displayId)
+                injectInputEvent.invoke(target, event, 0)
+            } finally {
+                parcel.recycle()
+            }
+        }
+    }
+
+    /**
+     * Starts an activity through IActivityManager, matching the CarPhoneExtention/shizuku
+     * approach. Only launchDisplayId is set on ActivityOptions; adding windowing/display flags
+     * there is not supported on several ROMs and would make the binder call fail.
+     */
+    private class ActivityLauncher {
+        private val service: Any? = runCatching {
+            val modern = Class.forName("android.app.ActivityManager")
+            modern.getMethod("getService").invoke(null)
+        }.getOrNull() ?: runCatching {
+            val legacy = Class.forName("android.app.ActivityManagerNative")
+            legacy.getDeclaredMethod("getDefault").invoke(null)
+        }.getOrNull()
+
+        private val startActivityAsUser: java.lang.reflect.Method? = runCatching {
+            val iApplicationThread = Class.forName("android.app.IApplicationThread")
+            val profilerInfo = Class.forName("android.app.ProfilerInfo")
+            service?.javaClass?.getMethod(
+                "startActivityAsUser",
+                iApplicationThread,
+                String::class.java,
+                Intent::class.java,
+                String::class.java,
+                android.os.IBinder::class.java,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                profilerInfo,
+                android.os.Bundle::class.java,
+                Int::class.javaPrimitiveType
+            )
+        }.getOrNull()
+
+        private val forceStopPackage: java.lang.reflect.Method? = runCatching {
+            service?.javaClass?.getMethod(
+                "forceStopPackage",
+                String::class.java,
+                Int::class.javaPrimitiveType
+            )
+        }.getOrNull()
+
+        fun start(intent: Intent, displayId: Int, forceStop: Boolean): Boolean {
+            val service = service ?: return false
+            val method = startActivityAsUser ?: return false
+            val targetPackage = intent.`package`
+            if (forceStop && targetPackage != null) {
+                runCatching {
+                    forceStopPackage?.invoke(service, targetPackage, -2)
+                }
+            }
+            val options = runCatching {
+                ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(displayId)
+                    .toBundle()
+            }.getOrNull() ?: return false
+
+            // `startActivityAsUser` validates that callingPackage belongs to the caller UID.
+            // `am` hardcodes com.android.shell, which is why running it as the app UID fails.
+            // Pick a package that matches this process instead.
+            val myUid = Process.myUid()
+            val candidates: Array<String?> = when (myUid) {
+                0 -> arrayOf(null, "com.android.shell", "com.sven.cardesk")
+                2000 -> arrayOf("com.android.shell")
+                else -> arrayOf("com.sven.cardesk")
+            }
+            for (callingPackage in candidates) {
+                val result = runCatching {
+                    method.invoke(
+                        service,
+                        null,
+                        callingPackage,
+                        intent,
+                        null,
+                        null,
+                        null,
+                        0,
+                        0,
+                        null,
+                        options,
+                        -2
+                    ) as? Int
+                }.getOrNull()
+                System.err.println(
+                    "MyCarDesk activity launch uid=$myUid package=$callingPackage result=$result"
+                )
+                if (result != null && result == 0) return true
+            }
+            return false
         }
     }
 

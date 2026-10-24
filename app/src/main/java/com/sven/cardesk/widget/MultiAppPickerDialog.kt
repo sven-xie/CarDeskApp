@@ -23,6 +23,7 @@ class MultiAppPickerDialog(
     context: Context,
     private val initialApps: List<AppInfo>,
     private val initialSelected: List<String>,
+    private val maxSelection: Int = 3,
     private val onConfirm: (List<String>) -> Unit
 ) : Dialog(context) {
 
@@ -62,9 +63,17 @@ class MultiAppPickerDialog(
             initialApps = initialApps,
             initialSelected = initialSelected,
             onMaxReached = {
-                ToastUtils.show(context, R.string.shortcut_max_reached)
+                ToastUtils.show(
+                    context,
+                    if (maxSelection == 3) {
+                        context.getString(R.string.shortcut_max_reached)
+                    } else {
+                        context.getString(R.string.order_assistant_max_selected, maxSelection)
+                    }
+                )
             },
-            onSelectionChanged = { updateSummary(it) }
+            onSelectionChanged = { updateSummary(it) },
+            maxSelection = maxSelection
         )
         val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 100f)
             .toInt()

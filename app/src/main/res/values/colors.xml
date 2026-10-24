@@ -30,6 +30,10 @@
     <color name="accent_purple">#7B61FF</color>
     <color name="accent_gray">#8E8E93</color>
     <color name="accent_blue">#0A84FF</color>
+    <color name="order_status_green">#4CAF50</color>
+    <color name="order_status_blue">#3688FF</color>
+    <color name="order_status_red">#F44336</color>
+    <color name="order_status_black">#000000</color>
     <color name="accent_black">#1C1C1E</color>
     <color name="progress_track">#3300C7B7</color>
     <color name="selection_bg">#1F00C7B7</color>

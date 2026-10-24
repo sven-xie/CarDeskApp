@@ -64,6 +64,7 @@ import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
@@ -174,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupWindowBoard()
+        registerOrderAssistantWindows()
         setupDockModules()
         setupDock()
         setupAppDrawer()
@@ -199,6 +201,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
         applyWindowBoardConfiguration()
+        registerOrderAssistantWindows()
+        OrderAssistantEngine.start(this)
         applyBottomBarHeight()
         mediaSessionMonitor.start()
         renderMediaState()
@@ -239,6 +243,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        OrderAssistantEngine.stop()
         mediaSessionMonitor.stop()
         weatherJob?.cancel()
         weatherJob = null
@@ -249,12 +254,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        OrderAssistantEngine.stop()
+        windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
         weatherJob?.cancel()
         dockAnimator?.cancel()
         mediaSessionMonitor.stop()
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
         backgroundController.release()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            if (OrderAssistantEngine.handleMediaKeyEvent(event.keyCode, event.action)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -288,6 +304,7 @@ class MainActivity : AppCompatActivity() {
         board.onAppChanged = { index, window ->
             setWindowIcon(window, window.appWindowHost.currentPackageName)
             preferences.setWindowPackage(index, window.appWindowHost.currentPackageName)
+            OrderAssistantEngine.onWindowAppChanged(window.appWindowHost)
         }
         board.onOrderChanged = { packages ->
             packages.forEachIndexed { index, packageName ->
@@ -319,6 +336,12 @@ class MainActivity : AppCompatActivity() {
         board.normalizeEmptyWindows()
         restoringWindows = false
         persistWindowState()
+    }
+
+    private fun registerOrderAssistantWindows() {
+        windowBindings.forEach { binding ->
+            OrderAssistantEngine.registerWindow(binding.appWindowHost)
+        }
     }
 
     private fun storedWindowPackages(): List<String?> =
@@ -815,6 +838,14 @@ class MainActivity : AppCompatActivity() {
         if (!LocationProvider.hasPermission(this)) {
             permissions += Manifest.permission.ACCESS_FINE_LOCATION
             permissions += Manifest.permission.ACCESS_COARSE_LOCATION
+        }
+        if (preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions += Manifest.permission.RECORD_AUDIO
         }
         if (permissions.isNotEmpty()) {
             requestPermissions(

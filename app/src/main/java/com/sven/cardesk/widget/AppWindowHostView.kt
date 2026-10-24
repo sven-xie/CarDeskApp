@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -19,6 +21,7 @@ import android.util.AttributeSet
 import android.util.Log
 import android.view.Display
 import android.view.InputEvent
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.Surface
@@ -31,12 +34,18 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
+import com.sven.cardesk.SettingsActivity
+import com.sven.cardesk.core.display.ScrcpyAppLauncher
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.input.InputClient
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
+import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -51,7 +60,7 @@ class AppWindowHostView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), OrderAssistantWindow {
 
     var onQuickLaunchApp: ((AppInfo) -> Unit)? = null
     var onAllAppsClick: (() -> Unit)? = null
@@ -122,6 +131,13 @@ class AppWindowHostView @JvmOverloads constructor(
     private var latestResizeWidth = 0
     private var latestResizeHeight = 0
     private val inputClient = InputClient(context)
+    private val launchCompatExecutor = Executors.newSingleThreadExecutor()
+    private var pendingLaunchVerify: Runnable? = null
+    private val orderGestureExecutor = Executors.newSingleThreadExecutor()
+    private val tipHandler = Handler(Looper.getMainLooper())
+    private val launchTaskHandler = Handler(Looper.getMainLooper())
+    private var tipHideRunnable: Runnable? = null
+    private val desktopPreferences by lazy { DesktopPreferences(context) }
     private var lastInputServerStartAt = 0L
     private var rootInjectionFallback = false
     private var touchDownX = 0f
@@ -139,6 +155,14 @@ class AppWindowHostView @JvmOverloads constructor(
         content.quickLaunchList.defaultFocusHighlightEnabled = false
         content.appPlaceholder.defaultFocusHighlightEnabled = false
         content.allAppsRow.setOnClickListener { onAllAppsClick?.invoke() }
+        content.orderAssistantStatusBar.setOnClickListener {
+            runCatching {
+                context.startActivity(
+                    Intent(context, SettingsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
         content.quickLaunchList.layoutManager = LinearLayoutManager(
             context,
             RecyclerView.HORIZONTAL,
@@ -190,6 +214,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     fun launchApp(packageName: String, label: String? = null) {
+        cancelLaunchVerification()
         requestedPackage = packageName
         requestedLabel = label ?: resolveLabel(packageName)
         // The TextureView must be visible to obtain a SurfaceTexture; the
@@ -211,6 +236,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     fun clearApp() {
+        cancelLaunchVerification()
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
@@ -475,17 +501,26 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun systemDisplayFlags(includeFocus: Boolean): Int {
+        // Match CarPhoneExtention's flag set/version guards. Passing version-specific flags
+        // (especially OWN_FOCUS / DEVICE_DISPLAY_GROUP / TRUSTED) on older ROMs is rejected by
+        // DisplayManager and would make the virtual display fail.
         var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                 FLAG_SUPPORTS_TOUCH or
-                FLAG_DESTROY_CONTENT_ON_REMOVAL or
-                FLAG_TRUSTED
+                FLAG_DESTROY_CONTENT_ON_REMOVAL
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            flags = flags or FLAG_ALWAYS_UNLOCKED
-        }
-        if (includeFocus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            flags = flags or FLAG_OWN_FOCUS
+            flags = flags or
+                    FLAG_TRUSTED or
+                    FLAG_OWN_DISPLAY_GROUP or
+                    FLAG_ALWAYS_UNLOCKED or
+                    FLAG_TOUCH_FEEDBACK_DISABLED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                flags = flags or FLAG_DEVICE_DISPLAY_GROUP
+                if (includeFocus) {
+                    flags = flags or FLAG_OWN_FOCUS
+                }
+            }
         }
         return flags
     }
@@ -607,8 +642,8 @@ class AppWindowHostView @JvmOverloads constructor(
         val display = virtualDisplay ?: return
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
-            showLaunchError(packageName, R.string.window_start_failed)
-            onAppChanged?.invoke(null)
+            Log.w(TAG, "No launch intent for $packageName; trying scrcpy-style fallback")
+            launchWithCompatibility(packageName, label, display.display.displayId)
             return
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -626,19 +661,125 @@ class AppWindowHostView @JvmOverloads constructor(
             .setLaunchBounds(Rect(0, 0, displayWidth, displayHeight))
         try {
             context.startActivity(launchIntent, options.toBundle())
-            currentPackage = packageName
-            startTaskPinning(packageName, display.display.displayId)
-            appLaunchFailed = false
-            content.appTexture.visibility = VISIBLE
-            content.appPlaceholder.visibility = GONE
-            content.placeholderStatus.visibility = View.GONE
-            content.placeholderAppIcon.visibility = View.GONE
-            onAppChanged?.invoke(label)
+            markLaunchSuccess(packageName, label, display.display.displayId)
+            scheduleLaunchVerification(packageName, label, display.display.displayId)
         } catch (error: Exception) {
-            stopTaskPinning()
-            Log.w(TAG, "Unable to launch $packageName in window", error)
-            showLaunchError(packageName, R.string.window_start_failed)
-            onAppChanged?.invoke(null)
+            Log.w(TAG, "Unable to launch $packageName in window; trying scrcpy-style fallback", error)
+            launchWithCompatibility(packageName, label, display.display.displayId)
+        }
+    }
+
+    private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
+        currentPackage = packageName
+        startTaskPinning(packageName, displayId)
+        appLaunchFailed = false
+        content.appTexture.visibility = VISIBLE
+        content.appPlaceholder.visibility = GONE
+        content.placeholderStatus.visibility = View.GONE
+        content.placeholderAppIcon.visibility = View.GONE
+        onAppChanged?.invoke(label)
+    }
+
+    /**
+     * Some apps ignore launchDisplayId silently. If no task appeared (and the task-pinning
+     * watchdog could not move an existing one), use scrcpy's `am start --display` mechanism.
+     */
+    private fun scheduleLaunchVerification(packageName: String, label: String, displayId: Int) {
+        cancelLaunchVerification()
+        val runnable = Runnable {
+            if (requestedPackage != packageName ||
+                virtualDisplay?.display?.displayId != displayId
+            ) {
+                return@Runnable
+            }
+            // A visible frame means the normal launch worked, even if the task cannot be
+            // enumerated on this ROM.
+            if (!isWindowContentBlank()) return@Runnable
+            launchCompatExecutor.execute {
+                if (requestedPackage != packageName) return@execute
+                if (SecondaryDisplayManager.hasTaskOnDisplay(packageName, displayId)) {
+                    return@execute
+                }
+                if (SecondaryDisplayManager.hasTaskForPackage(packageName)) {
+                    SecondaryDisplayManager.pinTasksToDisplay(packageName, displayId)
+                    return@execute
+                }
+                val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
+                launchTaskHandler.post {
+                    if (requestedPackage != packageName ||
+                        virtualDisplay?.display?.displayId != displayId
+                    ) {
+                        return@post
+                    }
+                    if (outcome.success) {
+                        markLaunchSuccess(packageName, label, displayId)
+                    } else {
+                        stopTaskPinning()
+                        showLaunchError(packageName, R.string.window_start_failed)
+                        onAppChanged?.invoke(null)
+                    }
+                }
+            }
+        }
+        pendingLaunchVerify = runnable
+        launchTaskHandler.postDelayed(runnable, LAUNCH_VERIFY_DELAY_MS)
+    }
+
+    private fun launchWithCompatibility(packageName: String, label: String, displayId: Int) {
+        cancelLaunchVerification()
+        content.placeholderStatus.text =
+            context.getString(R.string.window_launch_compat, label)
+        content.placeholderStatus.visibility = View.VISIBLE
+        launchCompatExecutor.execute {
+            if (requestedPackage != packageName) return@execute
+            val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
+            launchTaskHandler.post {
+                if (requestedPackage != packageName ||
+                    virtualDisplay?.display?.displayId != displayId
+                ) {
+                    return@post
+                }
+                if (outcome.success) {
+                    markLaunchSuccess(packageName, label, displayId)
+                } else {
+                    Log.w(TAG, "Compatibility launch failed for $packageName: ${outcome.message}")
+                    stopTaskPinning()
+                    showLaunchError(packageName, R.string.window_start_failed)
+                    onAppChanged?.invoke(null)
+                }
+            }
+        }
+    }
+
+    private fun cancelLaunchVerification() {
+        pendingLaunchVerify?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLaunchVerify = null
+    }
+
+    private fun isWindowContentBlank(): Boolean {
+        val bitmap = orderCaptureBitmap() ?: return true
+        return try {
+            val stepX = maxOf(1, bitmap.width / BLANK_CHECK_SAMPLE)
+            val stepY = maxOf(1, bitmap.height / BLANK_CHECK_SAMPLE)
+            var bright = 0
+            var total = 0
+            var y = stepY / 2
+            while (y < bitmap.height) {
+                var x = stepX / 2
+                while (x < bitmap.width) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val r = pixel shr 16 and 0xFF
+                    val g = pixel shr 8 and 0xFF
+                    val b = pixel and 0xFF
+                    if (r + g + b > 36) bright++
+                    total++
+                    x += stepX
+                }
+                y += stepY
+            }
+            total == 0 || bright.toFloat() / total < 0.01f
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 
@@ -655,6 +796,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun releaseVirtualDisplay() {
+        cancelLaunchVerification()
         stopTaskPinning()
         virtualDisplay?.display?.displayId?.let {
             SecondaryDisplayManager.finishTasksOnDisplay(it)
@@ -792,6 +934,304 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderStatus.visibility = View.VISIBLE
     }
 
+    // ------------------------------------------------------------------ order assistant
+
+    override val orderPackageName: String?
+        get() = currentPackageName
+
+    override val orderDisplayId: Int
+        get() = virtualDisplay?.display?.displayId ?: -1
+
+    override val orderWidth: Int
+        get() = displayWidth
+
+    override val orderHeight: Int
+        get() = displayHeight
+
+    override fun orderCaptureBitmap(): Bitmap? {
+        if (!isAttachedToWindow) return null
+        val display = virtualDisplay ?: return null
+        if (currentPackage == null) return null
+        val texture = content.appTexture
+        if (!texture.isAvailable || texture.visibility != View.VISIBLE) return null
+        val width = displayWidth.takeIf { it > 0 } ?: texture.width
+        val height = displayHeight.takeIf { it > 0 } ?: texture.height
+        if (width <= 0 || height <= 0) return null
+        return runCatching { texture.getBitmap(width, height) }.getOrNull()
+    }
+
+    override fun orderTap(x: Float, y: Float): Boolean {
+        val displayId = orderDisplayId
+        if (displayId < 0 || displayWidth <= 0 || displayHeight <= 0) return false
+        orderGestureExecutor.execute {
+            if (!waitInputReady()) {
+                return@execute
+            }
+            if (!directInjectionAvailable && !inputClient.isConnected()) {
+                runRootInputSync("-d $displayId tap ${x.toInt()} ${y.toInt()}")
+                return@execute
+            }
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = MotionEvent.obtain(now, now + TAP_DURATION_MS, MotionEvent.ACTION_UP, x, y, 0)
+            try {
+                injectSyntheticMotion(down, displayId)
+                Thread.sleep(TAP_DURATION_MS)
+                injectSyntheticMotion(up, displayId)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+        }
+        return true
+    }
+
+    override fun orderSwipe(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Long
+    ): Boolean {
+        val displayId = orderDisplayId
+        if (displayId < 0 || displayWidth <= 0 || displayHeight <= 0) return false
+        val duration = durationMs.coerceIn(120L, 1_500L)
+        val canInjectDirectly = directInjectionAvailable && !rootInjectionFallback
+        orderGestureExecutor.execute {
+            if (!waitInputReady()) {
+                return@execute
+            }
+            if (!canInjectDirectly && !inputClient.isConnected()) {
+                runRootInputSync(
+                    "-d $displayId swipe ${startX.toInt()} ${startY.toInt()} " +
+                            "${endX.toInt()} ${endY.toInt()} $duration"
+                )
+                return@execute
+            }
+            val steps = 10
+            val gap = (duration / steps).coerceAtLeast(16L)
+            val downTime = SystemClock.uptimeMillis()
+            try {
+                for (index in 0 until steps) {
+                    val fraction = index / (steps - 1f)
+                    val x = startX + (endX - startX) * fraction
+                    val y = startY + (endY - startY) * fraction
+                    val action = when (index) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        steps - 1 -> MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                    val event = MotionEvent.obtain(
+                        downTime,
+                        SystemClock.uptimeMillis(),
+                        action,
+                        x,
+                        y,
+                        0
+                    )
+                    try {
+                        injectSyntheticMotion(event, displayId)
+                    } finally {
+                        event.recycle()
+                    }
+                    if (index < steps - 1) Thread.sleep(gap)
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        return true
+    }
+
+    override fun orderKeyTap(keyCode: Int): Boolean {
+        val displayId = orderDisplayId
+        if (displayId < 0) return false
+        orderGestureExecutor.execute {
+            if (!waitInputReady()) {
+                return@execute
+            }
+            if (!directInjectionAvailable && !inputClient.isConnected()) {
+                runRootInputSync("-d $displayId keyevent $keyCode")
+                return@execute
+            }
+            val now = SystemClock.uptimeMillis()
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+            val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0)
+            try {
+                injectSyntheticKey(down, displayId)
+                Thread.sleep(20)
+                injectSyntheticKey(up, displayId)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                // KeyEvent does not expose recycle(); the platform reclaims it.
+            }
+        }
+        return true
+    }
+
+    override fun showOrderAssistantStatus(type: Int, disabled: Boolean, enabled: Boolean) {
+        tipHandler.post {
+            val style = desktopPreferences.orderAssistantTopTipStyle
+            val bar = content.orderAssistantStatusBar
+            val icon = content.orderAssistantStatusIcon
+            val textView = content.orderAssistantStatusText
+            val label: String
+            val background: Int
+            when {
+                !enabled -> {
+                    bar.visibility = View.GONE
+                    return@post
+                }
+
+                disabled -> {
+                    label = "接单助手-已暂停，手动管理中"
+                    background = R.drawable.bg_order_status_black
+                }
+
+                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_START_NEW_ORDER -> {
+                    label = "接单助手--开始新的行程"
+                    background = R.drawable.bg_order_status_green
+                }
+
+                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_PHONE_NUMBER ||
+                        type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_ARRIVE_END -> {
+                    label = "接单助手--行程进行中"
+                    background = R.drawable.bg_order_status_green
+                }
+
+                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_LISTENING -> {
+                    label = "接单助手--正在听单中"
+                    background = R.drawable.bg_order_status_blue
+                }
+
+                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_NEED_START_LISTEN -> {
+                    label = "接单助手--未开启听单"
+                    background = R.drawable.bg_order_status_red
+                }
+
+                else -> {
+                    bar.visibility = View.GONE
+                    return@post
+                }
+            }
+            if (style == 2) {
+                bar.visibility = View.GONE
+                return@post
+            }
+            val detailed = style == 0
+            val params = bar.layoutParams
+            params.height = DisplayUtils.dip2px(if (detailed) 22f else 8f)
+            bar.layoutParams = params
+            bar.setBackgroundResource(background)
+            icon.visibility = if (detailed) View.VISIBLE else View.GONE
+            textView.visibility = if (detailed) View.VISIBLE else View.GONE
+            textView.text = label
+            bar.visibility = View.VISIBLE
+        }
+    }
+
+    override fun showOrderAssistantTip(text: String?, highlight: Boolean) {
+        tipHandler.post {
+            val view = content.orderAssistantTip
+            tipHideRunnable?.let { tipHandler.removeCallbacks(it) }
+            tipHideRunnable = null
+            if (text.isNullOrBlank()) {
+                view.visibility = View.GONE
+                view.alpha = 1f
+                return@post
+            }
+            view.animate().cancel()
+            view.alpha = 1f
+            view.text = text
+            view.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(
+                    context,
+                    if (highlight) R.color.accent_red else R.color.accent_black
+                )
+            )
+            view.visibility = View.VISIBLE
+            val hide = Runnable {
+                view.animate().alpha(0f).setDuration(220L).withEndAction {
+                    view.visibility = View.GONE
+                    view.alpha = 1f
+                }.start()
+            }
+            tipHideRunnable = hide
+            tipHandler.postDelayed(hide, if (highlight) 6_500L else 4_500L)
+        }
+    }
+
+    private fun waitInputReady(): Boolean {
+        if (directInjectionAvailable && !rootInjectionFallback) return true
+        if (inputClient.isConnected()) return true
+        ensureInputServer()
+        val deadline = SystemClock.elapsedRealtime() + 800L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (inputClient.isConnected()) return true
+            try {
+                Thread.sleep(30L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun injectSyntheticMotion(event: MotionEvent, displayId: Int): Boolean {
+        val setDisplayId = setDisplayIdMethod
+        val injectInput = injectInputMethod
+        if (!rootInjectionFallback && directInjectionAvailable &&
+            setDisplayId != null && injectInput != null
+        ) {
+            val injected = runCatching {
+                setDisplayId.invoke(event, displayId)
+                injectInput.invoke(inputManager, event, 0)
+            }.isSuccess
+            if (injected) return true
+            rootInjectionFallback = true
+        }
+        if (inputClient.isConnected()) {
+            return inputClient.send(event, displayId)
+        }
+        runRootInputSync(
+            "-d $displayId tap ${event.x.toInt()} ${event.y.toInt()}"
+        )
+        return true
+    }
+
+    private fun injectSyntheticKey(event: KeyEvent, displayId: Int): Boolean {
+        val setDisplayId = setDisplayIdMethod
+        val injectInput = injectInputMethod
+        if (!rootInjectionFallback && directInjectionAvailable &&
+            setDisplayId != null && injectInput != null
+        ) {
+            val injected = runCatching {
+                setDisplayId.invoke(event, displayId)
+                injectInput.invoke(inputManager, event, 0)
+            }.isSuccess
+            if (injected) return true
+            rootInjectionFallback = true
+        }
+        if (inputClient.isConnected()) {
+            return inputClient.sendKey(event, displayId)
+        }
+        runRootInputSync("-d $displayId keyevent ${event.keyCode}")
+        return true
+    }
+
+    private fun runRootInputSync(arguments: String) {
+        runCatching {
+            ProcessBuilder("su", "-c", "/system/bin/input $arguments")
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+        }
+    }
+
     private fun forwardTouch(event: MotionEvent) {
         val display = virtualDisplay ?: return
         if (displayWidth <= 0 || displayHeight <= 0 || width <= 0 || height <= 0) return
@@ -891,7 +1331,10 @@ class AppWindowHostView @JvmOverloads constructor(
         const val TASK_PIN_INTERVAL_MS = 700L
         const val LONG_PRESS_MS = 500L
         const val INPUT_SERVER_RETRY_MS = 2000L
+        const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L
+        const val LAUNCH_VERIFY_DELAY_MS = 4_000L
+        const val BLANK_CHECK_SAMPLE = 20
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160
@@ -899,7 +1342,10 @@ class AppWindowHostView @JvmOverloads constructor(
         const val FLAG_SUPPORTS_TOUCH = 1 shl 6
         const val FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
         const val FLAG_TRUSTED = 1 shl 10
+        const val FLAG_OWN_DISPLAY_GROUP = 1 shl 11
         const val FLAG_ALWAYS_UNLOCKED = 1 shl 12
+        const val FLAG_TOUCH_FEEDBACK_DISABLED = 1 shl 13
         const val FLAG_OWN_FOCUS = 1 shl 14
+        const val FLAG_DEVICE_DISPLAY_GROUP = 1 shl 15
     }
 }

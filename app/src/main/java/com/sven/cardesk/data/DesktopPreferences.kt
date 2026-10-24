@@ -84,6 +84,82 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
         }
 
+    var orderAssistantEnabled: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_ENABLED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_ENABLED, value).apply()
+        }
+
+    var orderAssistantAutoManage: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_AUTO_MANAGE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_MANAGE, value).apply()
+        }
+
+    var orderAssistantVoiceInput: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, value).apply()
+        }
+
+    var orderAssistantNewOrderTts: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_NEW_ORDER_TTS, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_NEW_ORDER_TTS, value).apply()
+        }
+
+    var orderAssistantMediaKeyCompat: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT, value).apply()
+        }
+
+    var orderAssistantTopTipStyle: Int
+        get() = preferences.getInt(KEY_ORDER_ASSISTANT_TOP_TIP_STYLE, 0).coerceIn(0, 2)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_ORDER_ASSISTANT_TOP_TIP_STYLE, value.coerceIn(0, 2))
+                .apply()
+        }
+
+    var orderAssistantAutoConfirmPhone: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, value).apply()
+        }
+
+    var orderAssistantWelcomeText: String
+        get() = preferences.getString(
+            KEY_ORDER_ASSISTANT_WELCOME_TEXT,
+            DEFAULT_ORDER_ASSISTANT_WELCOME_TEXT
+        ) ?: DEFAULT_ORDER_ASSISTANT_WELCOME_TEXT
+        set(value) {
+            preferences.edit().putString(KEY_ORDER_ASSISTANT_WELCOME_TEXT, value).apply()
+        }
+
+    var orderAssistantTeachShown: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_TEACH_SHOWN, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_TEACH_SHOWN, value).apply()
+        }
+
+    fun orderAssistantDisabledPackages(): Set<String> {
+        val raw = preferences.getString(
+            KEY_ORDER_ASSISTANT_DISABLED_PACKAGES,
+            null
+        ) ?: return emptySet()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun setOrderAssistantDisabledPackages(packages: Set<String>) {
+        preferences.edit()
+            .putString(
+                KEY_ORDER_ASSISTANT_DISABLED_PACKAGES,
+                packages.filter { it.isNotBlank() }.joinToString(",")
+            )
+            .apply()
+    }
+
     fun windowPackage(index: Int): String? =
         preferences.getString(KEY_WINDOW_PACKAGE_PREFIX + index, null)
 
@@ -153,6 +229,21 @@ class DesktopPreferences(context: Context) {
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
+        private const val KEY_ORDER_ASSISTANT_ENABLED = "order_assistant_enabled"
+        private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"
+        private const val KEY_ORDER_ASSISTANT_VOICE_INPUT = "order_assistant_voice_input"
+        private const val KEY_ORDER_ASSISTANT_NEW_ORDER_TTS = "order_assistant_new_order_tts"
+        private const val KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT = "order_assistant_media_key_compat"
+        private const val KEY_ORDER_ASSISTANT_TOP_TIP_STYLE = "order_assistant_top_tip_style"
+        private const val KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE =
+            "order_assistant_auto_confirm_phone"
+        private const val KEY_ORDER_ASSISTANT_WELCOME_TEXT = "order_assistant_welcome_text"
+        private const val KEY_ORDER_ASSISTANT_TEACH_SHOWN = "order_assistant_teach_shown"
+        private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =
+            "order_assistant_disabled_packages"
+
+        const val DEFAULT_ORDER_ASSISTANT_WELCOME_TEXT =
+            "欢迎您乘坐，为了您的安全，请系好安全带"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"

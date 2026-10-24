@@ -106,6 +106,66 @@
 
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/orderAssistantStatusBar"
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_order_status_green"
+        android:clickable="true"
+        android:contentDescription="@string/order_assistant_name"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/orderAssistantStatusIcon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_order_assistant_robot" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/orderAssistantStatusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:autoSizeMaxTextSize="10sp"
+            android:autoSizeMinTextSize="6sp"
+            android:autoSizeTextType="uniform"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/white"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/orderAssistantTip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="34dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_order_assistant_tip"
+        android:clickable="false"
+        android:elevation="6dp"
+        android:ellipsize="end"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:maxLines="2"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:textColor="@color/white"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/placeholderStatus"
         android:layout_width="wrap_content"

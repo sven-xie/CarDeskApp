@@ -1,6 +1,8 @@
 package com.sven.cardesk
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.ImageDecoder
@@ -8,9 +10,12 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.InputType
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -30,6 +35,9 @@ import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.theme.ThemeController
+import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import com.sven.cardesk.orderassistant.OrderTypes
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
@@ -65,6 +73,18 @@ class SettingsActivity : AppCompatActivity() {
             uri?.let { applyBackground(it) }
         }
 
+    private val requestMicrophone =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                preferences.orderAssistantVoiceInput = binding.orderAssistantVoiceSwitch.isChecked
+            } else {
+                preferences.orderAssistantVoiceInput = false
+                binding.orderAssistantVoiceSwitch.isChecked = false
+                toast(getString(R.string.order_assistant_mic_denied))
+            }
+            updateOrderAssistantUi()
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -91,6 +111,7 @@ class SettingsActivity : AppCompatActivity() {
         updateSecondaryStatus()
         setupBottomBar()
         setupShortcutApps()
+        setupOrderAssistant()
         setupAbout()
         updateBackgroundUi()
     }
@@ -101,6 +122,7 @@ class SettingsActivity : AppCompatActivity() {
         updateAccount()
         updateSecondaryStatus()
         updateBackgroundUi()
+        updateOrderAssistantUi()
     }
 
     override fun onPause() {
@@ -335,6 +357,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.navAppearance,
             binding.navShortcut,
             binding.navDesktop,
+            binding.navOrderAssistant,
             binding.navDock,
             binding.navAbout
         )
@@ -343,6 +366,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.sectionAppearance,
             binding.sectionShortcut,
             binding.sectionDesktop,
+            binding.sectionOrderAssistant,
             binding.sectionDock,
             binding.sectionAbout
         )
@@ -476,11 +500,13 @@ class SettingsActivity : AppCompatActivity() {
             if (cached.isNotEmpty()) {
                 allApps = cached
                 updateShortcutApps()
+                updateOrderAssistantUi()
             }
             val refreshed = appRepository.refreshIfStale()
             if (refreshed.isNotEmpty()) {
                 allApps = refreshed
                 updateShortcutApps()
+                updateOrderAssistantUi()
             }
         }
     }
@@ -537,6 +563,205 @@ class SettingsActivity : AppCompatActivity() {
         repeat(3) { index ->
             preferences.setCommonApp(index, ordered.getOrNull(index))
         }
+    }
+
+    private fun setupOrderAssistant() {
+        binding.orderAssistantSwitch.isChecked = preferences.orderAssistantEnabled
+        binding.orderAssistantAutoManageSwitch.isChecked =
+            preferences.orderAssistantAutoManage
+        binding.orderAssistantVoiceSwitch.isChecked = preferences.orderAssistantVoiceInput
+        binding.orderAssistantAutoConfirmPhoneSwitch.isChecked =
+            preferences.orderAssistantAutoConfirmPhone
+        binding.orderAssistantTtsSwitch.isChecked = preferences.orderAssistantNewOrderTts
+        binding.orderAssistantMediaKeySwitch.isChecked =
+            preferences.orderAssistantMediaKeyCompat
+
+        binding.orderAssistantSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantEnabled = checked
+            if (checked) {
+                if (preferences.orderAssistantVoiceInput && !hasMicrophonePermission()) {
+                    requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                OrderAccessibilityHelper.ensureEnabled(this)
+                toast(getString(R.string.order_assistant_enabled_toast))
+            } else {
+                OrderAssistantEngine.onAssistantDisabled()
+                toast(getString(R.string.order_assistant_disabled_toast))
+            }
+            OrderAssistantEngine.refreshConfig()
+            updateOrderAssistantUi()
+            binding.root.postDelayed({ updateOrderAssistantUi() }, 500L)
+        }
+
+        binding.orderAssistantAutoManageSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantAutoManage = checked
+        }
+
+        binding.orderAssistantVoiceSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                if (!hasMicrophonePermission()) {
+                    requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    preferences.orderAssistantVoiceInput = true
+                    updateOrderAssistantUi()
+                }
+            } else {
+                preferences.orderAssistantVoiceInput = false
+                updateOrderAssistantUi()
+            }
+        }
+
+        binding.orderAssistantAutoConfirmPhoneSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantAutoConfirmPhone = checked
+        }
+
+        binding.orderAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantNewOrderTts = checked
+        }
+
+        binding.orderAssistantMediaKeySwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantMediaKeyCompat = checked
+        }
+
+        binding.orderAssistantTopTipStyleButton.setOnClickListener {
+            showOrderAssistantTopTipStyleDialog()
+        }
+
+        binding.orderAssistantEditWelcome.setOnClickListener { editOrderAssistantWelcome() }
+        binding.orderAssistantChooseDisabled.setOnClickListener {
+            showOrderAssistantDisabledPicker()
+        }
+        binding.orderAssistantAccessibilityButton.setOnClickListener {
+            OrderAccessibilityHelper.ensureEnabled(this)
+            if (!OrderAccessibilityHelper.isEnabled(this)) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+            binding.root.postDelayed({ updateOrderAssistantUi() }, 400L)
+        }
+        binding.orderAssistantHelp.setOnClickListener { showOrderAssistantHelp() }
+        updateOrderAssistantUi()
+    }
+
+    private fun updateOrderAssistantUi() {
+        val enabled = preferences.orderAssistantEnabled
+        val accessibilityEnabled = OrderAccessibilityHelper.isEnabled(this)
+        binding.orderAssistantAutoManageSwitch.isEnabled = enabled
+        binding.orderAssistantVoiceSwitch.isEnabled = enabled
+        binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
+            enabled && preferences.orderAssistantVoiceInput
+        binding.orderAssistantTtsSwitch.isEnabled = enabled
+        binding.orderAssistantMediaKeySwitch.isEnabled = enabled
+        binding.orderAssistantTopTipStyleButton.isEnabled = enabled
+        binding.orderAssistantTopTipStyleButton.text =
+            orderAssistantTopTipStyleLabels()[preferences.orderAssistantTopTipStyle]
+        binding.orderAssistantEditWelcome.isEnabled = enabled
+        binding.orderAssistantChooseDisabled.isEnabled = enabled
+        binding.orderAssistantWelcomeValue.text =
+            preferences.orderAssistantWelcomeText.ifBlank {
+                getString(R.string.order_assistant_welcome_disabled)
+            }
+        binding.orderAssistantAccessibilityStatus.text = getString(
+            if (accessibilityEnabled) {
+                R.string.order_assistant_accessibility_enabled
+            } else {
+                R.string.order_assistant_accessibility_disabled
+            }
+        )
+        binding.orderAssistantAccessibilityButton.isEnabled = !accessibilityEnabled
+
+        val disabled = preferences.orderAssistantDisabledPackages().toList()
+        binding.orderAssistantDisabledValue.text = if (disabled.isEmpty()) {
+            getString(R.string.order_assistant_disabled_apps_none)
+        } else {
+            val labels = disabled.map { packageName ->
+                allApps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+            }
+            getString(R.string.order_assistant_disabled_apps_count, disabled.size) +
+                    "：" + labels.joinToString("、")
+        }
+    }
+
+    private fun orderAssistantTopTipStyleLabels(): Array<String> = arrayOf(
+        getString(R.string.order_assistant_top_tip_style_detailed),
+        getString(R.string.order_assistant_top_tip_style_simple),
+        getString(R.string.order_assistant_top_tip_style_off)
+    )
+
+    private fun showOrderAssistantTopTipStyleDialog() {
+        val labels = orderAssistantTopTipStyleLabels()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.order_assistant_top_tip_style)
+            .setSingleChoiceItems(
+                labels,
+                preferences.orderAssistantTopTipStyle
+            ) { dialog, which ->
+                preferences.orderAssistantTopTipStyle = which
+                OrderAssistantEngine.refreshTopTipStyle()
+                updateOrderAssistantUi()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun hasMicrophonePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun editOrderAssistantWelcome() {
+        val input = EditText(this).apply {
+            setText(preferences.orderAssistantWelcomeText)
+            setSelection(text.length)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 4
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.order_assistant_welcome_dialog_title)
+            .setView(input, dp(24), dp(8), dp(24), 0)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                preferences.orderAssistantWelcomeText =
+                    input.text?.toString()?.trim().orEmpty()
+                updateOrderAssistantUi()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showOrderAssistantDisabledPicker() {
+        val driverApps = allApps.filter { OrderTypes.isDriverApp(it.packageName) }
+        if (driverApps.isEmpty()) {
+            toast(getString(R.string.apps_loading))
+            lifecycleScope.launch {
+                val refreshed = appRepository.refreshApps()
+                if (refreshed.isNotEmpty()) {
+                    allApps = refreshed
+                    updateOrderAssistantUi()
+                    showOrderAssistantDisabledPicker()
+                }
+            }
+            return
+        }
+        MultiAppPickerDialog(
+            this,
+            driverApps,
+            preferences.orderAssistantDisabledPackages().toList(),
+            Int.MAX_VALUE
+        ) { selected ->
+            preferences.setOrderAssistantDisabledPackages(selected.toSet())
+            OrderAssistantEngine.refreshStatusBars()
+            updateOrderAssistantUi()
+        }.show()
+    }
+
+    private fun showOrderAssistantHelp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.order_assistant_teach_title)
+            .setMessage(R.string.order_assistant_teach_message)
+            .setPositiveButton(R.string.about_ok, null)
+            .show()
     }
 
     private fun setupAbout() {

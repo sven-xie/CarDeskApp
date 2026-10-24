@@ -1,9 +1,11 @@
 package com.sven.cardesk.input
 
 import android.content.Context
+import android.content.Intent
 import android.os.Parcel
 import android.util.Log
 import android.view.MotionEvent
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -19,6 +21,7 @@ class InputClient(private val context: Context) {
 
     private val lock = Any()
     private var socket: Socket? = null
+    private var input: DataInputStream? = null
     private var output: DataOutputStream? = null
     private var process: Process? = null
 
@@ -85,10 +88,12 @@ class InputClient(private val context: Context) {
                 return false
             }
             return runCatching {
+                client.soTimeout = SERVER_RESPONSE_TIMEOUT_MS
                 val stream = DataOutputStream(client.getOutputStream())
                 stream.writeUTF(token)
                 stream.flush()
                 socket = client
+                input = DataInputStream(client.getInputStream())
                 output = stream
                 connected = true
                 Log.d(TAG, "Input server connected on port $port")
@@ -120,6 +125,68 @@ class InputClient(private val context: Context) {
                 Log.d(
                     TAG,
                     "Input server send failed: ${error.javaClass.simpleName}: ${error.message}"
+                )
+                stopLocked()
+                false
+            } finally {
+                parcel.recycle()
+            }
+        }
+    }
+
+    /**
+     * Starts an activity on the target display through the privileged app_process server.
+     * This mirrors CarPhoneExtention: IActivityManager.startActivityAsUser + ActivityOptions
+     * with only launchDisplayId set (no extra display/windowing flags).
+     */
+    fun sendStartActivity(intent: Intent, displayId: Int, forceStop: Boolean): Boolean {
+        synchronized(lock) {
+            if (!connected) return false
+            val stream = output ?: return false
+            val response = input ?: return false
+            val parcel = Parcel.obtain()
+            return try {
+                intent.writeToParcel(parcel, 0)
+                val bytes = parcel.marshall()
+                stream.writeInt(TYPE_START_APP)
+                stream.writeInt(displayId)
+                stream.writeInt(if (forceStop) 1 else 0)
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
+                stream.flush()
+                val result = response.readInt()
+                result == 0
+            } catch (error: Throwable) {
+                Log.d(
+                    TAG,
+                    "Input server start activity failed: ${error.javaClass.simpleName}: ${error.message}"
+                )
+                stopLocked()
+                false
+            } finally {
+                parcel.recycle()
+            }
+        }
+    }
+
+    fun sendKey(event: android.view.KeyEvent, displayId: Int): Boolean {
+        synchronized(lock) {
+            if (!connected) return false
+            val stream = output ?: return false
+            val parcel = Parcel.obtain()
+            return try {
+                event.writeToParcel(parcel, 0)
+                val bytes = parcel.marshall()
+                stream.writeInt(TYPE_KEY)
+                stream.writeInt(displayId)
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
+                stream.flush()
+                true
+            } catch (error: Throwable) {
+                Log.d(
+                    TAG,
+                    "Input server key send failed: ${error.javaClass.simpleName}: ${error.message}"
                 )
                 stopLocked()
                 false
@@ -162,7 +229,9 @@ class InputClient(private val context: Context) {
     private fun stopLocked() {
         connected = false
         runCatching { output?.close() }
+        runCatching { input?.close() }
         runCatching { socket?.close() }
+        input = null
         output = null
         socket = null
         runCatching { process?.destroy() }
@@ -177,5 +246,8 @@ class InputClient(private val context: Context) {
         const val SERVER_START_TIMEOUT_MS = 3000L
         const val TYPE_MOTION = 0
         const val TYPE_RESIZE = 1
+        const val TYPE_KEY = 2
+        const val TYPE_START_APP = 3
+        const val SERVER_RESPONSE_TIMEOUT_MS = 8_000
     }
 }

@@ -126,6 +126,63 @@ object SecondaryDisplayManager {
             }
     }
 
+    /** True when the app currently owns a task on the requested display. */
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    fun hasTaskOnDisplay(packageName: String, displayId: Int): Boolean {
+        val service = activityTaskService() ?: return false
+        val displayTasks = tasksOnDisplay(service, displayId)
+        if (displayTasks.isNotEmpty()) {
+            return displayTasks.any { taskPackage(it) == packageName }
+        }
+        return runningTasks(service).any { task ->
+            taskDisplayId(task) == displayId && taskPackage(task) == packageName
+        }
+    }
+
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    private fun tasksOnDisplay(
+        service: Any,
+        displayId: Int
+    ): List<ActivityManager.RunningTaskInfo> {
+        val exactMethod = service.javaClass.methods.firstOrNull { method ->
+            method.name == "getTasks" &&
+                    method.parameterTypes.size == 4 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+                    method.parameterTypes[2] == Boolean::class.javaPrimitiveType &&
+                    method.parameterTypes[3] == Int::class.javaPrimitiveType
+        }
+        val getTasks = exactMethod ?: service.javaClass.methods.firstOrNull { method ->
+            method.name == "getTasks" &&
+                    method.parameterTypes.size >= 4 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    method.parameterTypes.last() == Int::class.javaPrimitiveType
+        } ?: return emptyList()
+        val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
+        args[0] = 100
+        for (index in 1 until args.size) {
+            args[index] = when (getTasks.parameterTypes[index]) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType ->
+                    if (index == getTasks.parameterTypes.lastIndex) displayId else 0
+
+                else -> null
+            }
+        }
+        return runCatching {
+            (getTasks.invoke(service, *args) as? List<*>)
+                ?.filterIsInstance<ActivityManager.RunningTaskInfo>()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    /** True when the app owns a task on any display (used to avoid launching twice). */
+    @Suppress("PrivateApi", "DiscouragedPrivateApi")
+    fun hasTaskForPackage(packageName: String): Boolean {
+        val service = activityTaskService() ?: return false
+        return runningTasks(service).any { task -> taskPackage(task) == packageName }
+    }
+
     /**
      * Keep all tasks of the hosted app on its virtual display. Some apps start helper
      * activities with NEW_TASK through a service/application context, which can otherwise
