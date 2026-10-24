@@ -749,7 +749,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val gap = DisplayUtils.dip2px(if (compact) 6f else 10f)
         val itemPadding = DisplayUtils.dip2px(if (compact) 4f else 6f)
         val maxItemWidth = ((availableWidth - gap * (count - 1)) / count)
-            .coerceAtLeast(DisplayUtils.dip2px(40f))
+            .coerceAtLeast(DisplayUtils.dip2px(20f))
         val heightCap = (height * 0.28f).toInt()
             .coerceIn(DisplayUtils.dip2px(26f), DisplayUtils.dip2px(50f))
         val iconSize = (maxItemWidth - itemPadding * 2)
