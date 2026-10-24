@@ -36,7 +36,6 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.utils.DisplayUtils
-import com.sven.cardesk.utils.IconUtils
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -779,9 +778,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val label = requestedLabel ?: packageName?.let { resolveLabel(it) }
         ?: context.getString(R.string.window_empty_title)
         val icon = packageName?.let { pkg ->
-            runCatching {
-                IconUtils.rounded(context, packageManager.getApplicationIcon(pkg))
-            }.getOrNull()
+            runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
         }
         content.placeholderAppIcon.setImageDrawable(icon)
         content.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE

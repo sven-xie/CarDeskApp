@@ -216,7 +216,7 @@ class AppRepository private constructor(context: Context) {
             loadIcon(file)?.let { return it }
         }
         val raw = runCatching { iconProvider() }.getOrDefault(ColorDrawable(0))
-        val bitmap = runCatching { IconUtils.roundedBitmap(raw) }.getOrNull()
+        val bitmap = runCatching { IconUtils.originalBitmap(raw) }.getOrNull()
             ?: return raw
         runCatching { saveIcon(bitmap, file) }
         return BitmapDrawable(appContext.resources, bitmap)
@@ -321,7 +321,7 @@ class AppRepository private constructor(context: Context) {
         private const val CACHE_DIR = "app_cache"
         private const val ICON_DIR = "icons"
         private const val CACHE_FILE = "apps.json"
-        private const val CACHE_VERSION = 2
+        private const val CACHE_VERSION = 3
         private const val MIN_REFRESH_INTERVAL_MS = 30_000L
 
         @Volatile

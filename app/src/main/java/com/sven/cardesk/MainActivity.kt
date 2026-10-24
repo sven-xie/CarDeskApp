@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runCatching {
-            val icon = IconUtils.rounded(this, packageManager.getApplicationIcon(packageName))
+            val icon = packageManager.getApplicationIcon(packageName)
             window.resizeAppIcon.setImageDrawable(icon)
             window.resizeAppIcon.imageTintList = null
         }.onFailure {
@@ -408,7 +408,7 @@ class MainActivity : AppCompatActivity() {
         val packageName = window.appWindowHost.currentPackageName
         if (packageName.isNullOrBlank()) return
         val icon = runCatching {
-            IconUtils.rounded(this, packageManager.getApplicationIcon(packageName))
+            packageManager.getApplicationIcon(packageName)
         }.getOrNull()
         val label = window.appWindowHost.currentLabel ?: runCatching {
             packageManager.getApplicationLabel(
