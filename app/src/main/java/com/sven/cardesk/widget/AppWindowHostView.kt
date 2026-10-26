@@ -43,6 +43,8 @@ import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
+import com.sven.cardesk.orderassistant.OcrFrame
+import com.sven.cardesk.orderassistant.OrderOcrHelper
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import androidx.core.content.ContextCompat
@@ -76,6 +78,23 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private var virtualDisplay: VirtualDisplay? = null
     private var outputSurface: Surface? = null
+    private var glRenderer: WindowGlRenderer? = null
+    private var virtualDisplaySurface: Surface? = null
+
+    @Volatile
+    private var orderHashListener: ((OrderOcrHelper.RoiHashResult) -> Unit)? = null
+
+    @Volatile
+    private var hashRoiLeft = 0f
+
+    @Volatile
+    private var hashRoiTop = 0.8f
+
+    @Volatile
+    private var hashRoiRight = 1f
+
+    @Volatile
+    private var hashRoiBottom = 1f
     private var requestedPackage: String? = null
     private var requestedLabel: String? = null
     private var currentPackage: String? = null
@@ -180,6 +199,9 @@ class AppWindowHostView @JvmOverloads constructor(
                 hostWidth = width
                 hostHeight = height
                 updateSurfaceBufferSize()
+                glRenderer?.stop()
+                glRenderer = null
+                virtualDisplaySurface = null
                 outputSurface?.release()
                 outputSurface = Surface(surfaceTexture)
                 if (requestedPackage != null && !resizeDeferred) {
@@ -330,6 +352,9 @@ class AppWindowHostView @JvmOverloads constructor(
             hostWidth = width
             hostHeight = height
             updateSurfaceBufferSize()
+            glRenderer?.stop()
+            glRenderer = null
+            virtualDisplaySurface = null
             outputSurface = Surface(surfaceTexture)
             if (requestedPackage != null && !resizeDeferred) {
                 createVirtualDisplay()
@@ -364,7 +389,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun createVirtualDisplay() {
-        val surface = outputSurface ?: return
+        val displaySurface = outputSurface ?: return
         val targetWidth = if (hostWidth > 0) hostWidth else width
         val targetHeight = if (hostHeight > 0) hostHeight else height
         if (targetWidth <= 0 || targetHeight <= 0) return
@@ -375,6 +400,34 @@ class AppWindowHostView @JvmOverloads constructor(
         val width = targetWidth
         val height = targetHeight
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
+
+        // One GL renderer per window: the virtual display writes into the renderer's
+        // SurfaceTexture, the GL thread renders it to the TextureView and computes roiHash.
+        val renderer = glRenderer ?: WindowGlRenderer().also { glRenderer = it }
+        renderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
+        val currentListener = orderHashListener
+        val glInputSurface = renderer.start(
+            displaySurface,
+            width,
+            height,
+            currentListener?.let { callback ->
+                WindowGlRenderer.Listener { hash, left, right, center, isBlack ->
+                    callback(
+                        OrderOcrHelper.RoiHashResult(hash, left, right, center, isBlack)
+                    )
+                }
+            }
+        )
+        val surface: Surface
+        if (glInputSurface != null) {
+            virtualDisplaySurface = glInputSurface
+            surface = glInputSurface
+        } else {
+            // GL is unavailable on this ROM; keep the old direct TextureView path.
+            glRenderer = null
+            virtualDisplaySurface = null
+            surface = displaySurface
+        }
 
         val secureTrustedFlags = systemDisplayFlags(includeFocus = true)
         val secureFlags = systemDisplayFlags(includeFocus = false)
@@ -407,6 +460,9 @@ class AppWindowHostView @JvmOverloads constructor(
         }
 
         if (virtualDisplay == null) {
+            glRenderer?.stop()
+            glRenderer = null
+            virtualDisplaySurface = null
             showLaunchError(requestedPackage, R.string.window_display_failed)
         } else {
             ensureInputServer()
@@ -480,13 +536,22 @@ class AppWindowHostView @JvmOverloads constructor(
                         method.parameterTypes[2] == configClass &&
                         method.parameterTypes[3] == callbackClass
             } ?: return null
+            val lastType = create.parameterTypes.lastOrNull()
+            val mainHandler = Handler(Looper.getMainLooper())
+            val callbackTarget: Any = when {
+                lastType == java.util.concurrent.Executor::class.java ->
+                    java.util.concurrent.Executor { command -> mainHandler.post(command) }
+
+                lastType == Handler::class.java -> mainHandler
+                else -> return null
+            }
             create.invoke(
                 global,
                 context,
                 null,
                 config,
                 null,
-                Handler(Looper.getMainLooper())
+                callbackTarget
             ) as? VirtualDisplay
         }.onFailure {
             Log.d(TAG, "DisplayManagerGlobal path unavailable", it)
@@ -531,6 +596,7 @@ class AppWindowHostView @JvmOverloads constructor(
         displayWidth = width
         displayHeight = height
         updateSurfaceBufferSize()
+        glRenderer?.resize(width, height)
         if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width)
         runCatching { display.resize(width, height, virtualDisplayDensity) }
             .onFailure { Log.d(TAG, "Unable to resize virtual display", it) }
@@ -664,7 +730,11 @@ class AppWindowHostView @JvmOverloads constructor(
             markLaunchSuccess(packageName, label, display.display.displayId)
             scheduleLaunchVerification(packageName, label, display.display.displayId)
         } catch (error: Exception) {
-            Log.w(TAG, "Unable to launch $packageName in window; trying scrcpy-style fallback", error)
+            Log.w(
+                TAG,
+                "Unable to launch $packageName in window; trying scrcpy-style fallback",
+                error
+            )
             launchWithCompatibility(packageName, label, display.display.displayId)
         }
     }
@@ -698,6 +768,9 @@ class AppWindowHostView @JvmOverloads constructor(
             launchCompatExecutor.execute {
                 if (requestedPackage != packageName) return@execute
                 if (SecondaryDisplayManager.hasTaskOnDisplay(packageName, displayId)) {
+                    if (glRenderer != null) {
+                        launchTaskHandler.post { fallbackToDirectDisplay() }
+                    }
                     return@execute
                 }
                 if (SecondaryDisplayManager.hasTaskForPackage(packageName)) {
@@ -748,6 +821,26 @@ class AppWindowHostView @JvmOverloads constructor(
                     onAppChanged?.invoke(null)
                 }
             }
+        }
+    }
+
+    /**
+     * If the GL output stays black (e.g. protected content that cannot be sampled by this
+     * EGL context), switch the virtual display back to the direct TextureView surface.
+     */
+    private fun fallbackToDirectDisplay() {
+        val display = virtualDisplay ?: return
+        val direct = outputSurface ?: return
+        if (virtualDisplaySurface == null) return
+        runCatching {
+            glRenderer?.stop()
+            glRenderer = null
+            virtualDisplaySurface = null
+            display.surface = direct
+            updateSurfaceBufferSize()
+            Log.i(TAG, "Fell back to direct TextureView display output")
+        }.onFailure {
+            Log.w(TAG, "Unable to fall back to direct display output", it)
         }
     }
 
@@ -805,6 +898,9 @@ class AppWindowHostView @JvmOverloads constructor(
         pendingTaskResize = null
         virtualDisplay?.release()
         virtualDisplay = null
+        glRenderer?.stop()
+        glRenderer = null
+        virtualDisplaySurface = null
         virtualDisplayDensity = 0
         displayWidth = 0
         displayHeight = 0
@@ -948,14 +1044,56 @@ class AppWindowHostView @JvmOverloads constructor(
     override val orderHeight: Int
         get() = displayHeight
 
-    override fun orderCaptureBitmap(): Bitmap? {
+    override fun orderSetRoiHashListener(
+        listener: ((OrderOcrHelper.RoiHashResult) -> Unit)?
+    ) {
+        orderHashListener = listener
+        glRenderer?.setListener(
+            listener?.let { callback ->
+                WindowGlRenderer.Listener { hash, left, right, center, isBlack ->
+                    callback(
+                        OrderOcrHelper.RoiHashResult(hash, left, right, center, isBlack)
+                    )
+                }
+            }
+        )
+    }
+
+    override fun orderSetRoiHashRegion(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float
+    ) {
+        hashRoiLeft = left
+        hashRoiTop = top
+        hashRoiRight = right
+        hashRoiBottom = bottom
+        glRenderer?.setRoi(left, top, right, bottom)
+    }
+
+    override fun orderHasGlHash(): Boolean = glRenderer?.isRunning() == true
+
+    override fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame? {
+        val renderer = glRenderer
+        if (renderer != null && renderer.isRunning()) {
+            return renderer.captureOcrFrame()
+        }
+        return null
+    }
+
+    override fun orderCaptureBitmap(targetWidth: Int, targetHeight: Int): Bitmap? {
         if (!isAttachedToWindow) return null
-        val display = virtualDisplay ?: return null
+        if (virtualDisplay == null) return null
         if (currentPackage == null) return null
         val texture = content.appTexture
         if (!texture.isAvailable || texture.visibility != View.VISIBLE) return null
-        val width = displayWidth.takeIf { it > 0 } ?: texture.width
-        val height = displayHeight.takeIf { it > 0 } ?: texture.height
+        val width = if (targetWidth > 0) targetWidth else {
+            displayWidth.takeIf { it > 0 } ?: texture.width
+        }
+        val height = if (targetHeight > 0) targetHeight else {
+            displayHeight.takeIf { it > 0 } ?: texture.height
+        }
         if (width <= 0 || height <= 0) return null
         return runCatching { texture.getBitmap(width, height) }.getOrNull()
     }

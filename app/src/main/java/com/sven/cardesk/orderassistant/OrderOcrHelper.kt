@@ -13,8 +13,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * ML Kit Chinese OCR wrapper. All recognition runs through one recognizer so the model only
- * initialises once. Callers are throttled and gated by [quickSignature], which keeps the CPU cost low.
+ * ML Kit Chinese OCR wrapper.
+ *
+ * The bottom status area is also reduced to a stable float ROI hash (ported from
+ * CarPhoneExtention's NewPixelHashDetector). The hash lets the engine reuse a previously
+ * recognised trip state without running OCR again on every frame.
  */
 object OrderOcrHelper {
 
@@ -93,39 +96,120 @@ object OrderOcrHelper {
         }
     }
 
+    data class RoiHashResult(
+        val hash: Float,
+        val left: Float,
+        val right: Float,
+        val center: Float,
+        val isBlack: Boolean = false
+    )
+
     /**
-     * Coarse 32x32 grayscale signature. Comparing cell deltas ignores small animated areas
-     * (radar / blinking cursor) while still detecting a changed button or status text.
+     * CarPhoneExtention-compatible ROI hash.
+     *
+     * Samples a 19x11 grid over the bottom status area and combines average luminance, RGB
+     * averages and high-frequency detail. Static pages produce the same float, so it can be
+     * used as a cache key for the detected trip state.
      */
-    fun quickSignature(bitmap: Bitmap, size: Int = SIGNATURE_SIZE): IntArray {
+    fun roiHash(
+        bitmap: Bitmap,
+        topFraction: Float = 0.78f,
+        bottomFraction: Float = 1f,
+        leftFraction: Float = 0f,
+        rightFraction: Float = 1f
+    ): RoiHashResult {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return IntArray(size * size)
+            return RoiHashResult(0f, 0f, 0f, 0f)
         }
-        val result = IntArray(size * size)
-        val cellWidth = max(1, bitmap.width / size)
-        val cellHeight = max(1, bitmap.height / size)
-        var index = 0
-        for (row in 0 until size) {
-            val y = min(bitmap.height - 1, row * cellHeight + cellHeight / 2)
-            for (column in 0 until size) {
-                val x = min(bitmap.width - 1, column * cellWidth + cellWidth / 2)
+        val top = topFraction.coerceIn(0f, 0.99f)
+        val bottom = bottomFraction.coerceIn(top + 0.01f, 1f)
+        val left = leftFraction.coerceIn(0f, 0.99f)
+        val right = rightFraction.coerceIn(left + 0.01f, 1f)
+        val width = bitmap.width
+        val height = bitmap.height
+
+        var sumLum = 0.0
+        var sumR = 0.0
+        var sumG = 0.0
+        var sumB = 0.0
+        var sumHighFreq = 0.0
+        var leftHash = 0.0
+        var rightHash = 0.0
+        var centerHash = 0.0
+        var total = 0
+        val centerX = ROI_SAMPLE_X / 2
+        val centerY = ROI_SAMPLE_Y / 2
+
+        for (gy in 0 until ROI_SAMPLE_Y) {
+            val y = sampleCoordinate(top, bottom, gy, ROI_SAMPLE_Y, height)
+            for (gx in 0 until ROI_SAMPLE_X) {
+                val x = sampleCoordinate(left, right, gx, ROI_SAMPLE_X, width)
                 val pixel = bitmap.getPixel(x, y)
-                val r = pixel shr 16 and 0xFF
-                val g = pixel shr 8 and 0xFF
-                val b = pixel and 0xFF
-                result[index++] = (r * 77 + g * 150 + b * 29) shr 8
+                val r = (pixel shr 16 and 0xFF) / 255f
+                val g = (pixel shr 8 and 0xFF) / 255f
+                val b = (pixel and 0xFF) / 255f
+                val lum = (r * 0.299f + g * 0.587f + b * 0.114f).toDouble()
+                sumLum += lum
+                sumR += r
+                sumG += g
+                sumB += b
+
+                val rightPixel = bitmap.getPixel(min(width - 1, x + 1), y)
+                val downPixel = bitmap.getPixel(x, min(height - 1, y + 1))
+                val lumRight = (
+                        ((rightPixel shr 16 and 0xFF) / 255f) * 0.299f +
+                                ((rightPixel shr 8 and 0xFF) / 255f) * 0.587f +
+                                ((rightPixel and 0xFF) / 255f) * 0.114f
+                        ).toDouble()
+                val lumDown = (
+                        ((downPixel shr 16 and 0xFF) / 255f) * 0.299f +
+                                ((downPixel shr 8 and 0xFF) / 255f) * 0.587f +
+                                ((downPixel and 0xFF) / 255f) * 0.114f
+                        ).toDouble()
+                sumHighFreq += abs(lum - lumRight) + abs(lum - lumDown)
+
+                if (gx == 0) leftHash += lum
+                if (gx == ROI_SAMPLE_X - 1) rightHash += lum
+                if (gx == centerX && gy == centerY) centerHash = lum
+                total++
             }
         }
-        return result
+        if (total <= 0) return RoiHashResult(0f, 0f, 0f, 0f)
+        val avgLum = sumLum / total
+        val avgR = sumR / total
+        val avgG = sumG / total
+        val avgB = sumB / total
+        val avgHighFreq = sumHighFreq / total
+        val hash = (
+                avgLum * 0.40 +
+                        avgR * 0.15 +
+                        avgG * 0.15 +
+                        avgB * 0.15 +
+                        avgHighFreq * 0.15
+                ).toFloat()
+        // The reference reads an RGBA8 FBO, so all four values are quantized to 1/255.
+        return RoiHashResult(
+            quantize(hash),
+            quantize((leftHash / ROI_SAMPLE_Y).toFloat()),
+            quantize((rightHash / ROI_SAMPLE_Y).toFloat()),
+            quantize(centerHash.toFloat())
+        )
     }
 
-    fun signatureChanged(previous: IntArray?, current: IntArray): Boolean {
-        if (previous == null || previous.size != current.size) return true
-        var changed = 0
-        for (index in current.indices) {
-            if (abs(current[index] - previous[index]) >= SIGNATURE_DELTA) changed++
-        }
-        return changed.toFloat() / current.size >= SIGNATURE_CHANGE_RATIO
+    private fun quantize(value: Float): Float {
+        return (value.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255) / 255f
+    }
+
+    private fun sampleCoordinate(
+        start: Float,
+        end: Float,
+        index: Int,
+        count: Int,
+        size: Int
+    ): Int {
+        if (count <= 1) return ((start + end) * 0.5f * (size - 1)).toInt()
+        val fraction = start + (index.toFloat() / (count - 1)) * (end - start)
+        return (fraction * (size - 1)).toInt().coerceIn(0, size - 1)
     }
 
     fun isMostlyBlack(bitmap: Bitmap): Boolean {
@@ -172,8 +256,7 @@ object OrderOcrHelper {
     }
 
     private const val LINE_MERGE_THRESHOLD_PX = 20
-    private const val SIGNATURE_SIZE = 32
-    private const val SIGNATURE_DELTA = 20
-    private const val SIGNATURE_CHANGE_RATIO = 0.01f
+    private const val ROI_SAMPLE_X = 19
+    private const val ROI_SAMPLE_Y = 11
     private const val BLACK_SAMPLE_SIZE = 24
 }

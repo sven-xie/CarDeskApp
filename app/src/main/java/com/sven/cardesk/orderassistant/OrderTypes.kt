@@ -24,6 +24,7 @@ object OrderTypes {
     const val FROM_WHOLE_PAGE = 1
     const val FROM_PHONE_NUMBER = 3
     const val FROM_CHECK_AGAIN = 4
+    const val FROM_BOTTOM_FOR_RIO_HASH = 5
 
     const val PACKAGE_UCAR = "com.szzc.ucar.ptdriver"
     const val PACKAGE_DIDI = "com.sdu.didi.gsui"
@@ -112,6 +113,11 @@ object OrderTypes {
         return packageName.contains("driver", ignoreCase = true)
     }
 
+    fun isCaptureBottom(fromType: Int): Boolean = fromType % 10 == FROM_BOTTOM
+
+    fun isCaptureBottomRioHash(fromType: Int): Boolean =
+        fromType % 10 == FROM_BOTTOM_FOR_RIO_HASH
+
     fun typeTitle(type: Int): String = when (type) {
         TYPE_PHONE_NUMBER -> "请输入手机尾号"
         TYPE_ARRIVE_END -> "到达终点"
@@ -147,7 +153,7 @@ interface OrderAssistantWindow {
     val orderWidth: Int
     val orderHeight: Int
 
-    fun orderCaptureBitmap(): Bitmap?
+    fun orderCaptureBitmap(targetWidth: Int = 0, targetHeight: Int = 0): Bitmap?
     fun orderTap(x: Float, y: Float): Boolean
     fun orderSwipe(
         startX: Float,
@@ -160,7 +166,34 @@ interface OrderAssistantWindow {
     fun orderKeyTap(keyCode: Int): Boolean
     fun showOrderAssistantTip(text: String?, highlight: Boolean = false)
     fun showOrderAssistantStatus(type: Int, disabled: Boolean, enabled: Boolean)
+    fun orderSetRoiHashListener(listener: ((OrderOcrHelper.RoiHashResult) -> Unit)?)
+    fun orderSetRoiHashRegion(left: Float, top: Float, right: Float, bottom: Float)
+    fun orderHasGlHash(): Boolean
+    fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame?
 }
+
+data class OcrFrame(
+    val bitmap: Bitmap,
+    val hash: OrderOcrHelper.RoiHashResult,
+    val roiLeft: Float,
+    val roiTop: Float,
+    val roiRight: Float,
+    val roiBottom: Float
+)
+
+data class RioHashEntry(
+    val type: Int,
+    var hash: Float,
+    var text: String,
+    var rect: Rect,
+    var fromType: Int,
+    val width: Int,
+    val height: Int,
+    val hashLeft: Float,
+    val hashTop: Float,
+    val hashRight: Float,
+    val hashBottom: Float
+)
 
 data class OrderWindowState(
     val packageName: String,
@@ -169,9 +202,25 @@ data class OrderWindowState(
     var mainText: String = "",
     var mainRect: Rect = Rect(),
     var captureAt: Long = 0L,
+    var lastScanAt: Long = 0L,
     var lastOcrAt: Long = 0L,
+    var lastExpectationOcrAt: Long = 0L,
+    var lastRoiHash: Float = -1f,
+    var hashLeft: Float = 0f,
+    var hashTop: Float = 0.80f,
+    var hashRight: Float = 1f,
+    var hashBottom: Float = 1f,
+    var curCalType: Int = OrderTypes.TYPE_NONE,
+    var curCalCount: Int = 0,
+    var tempCacheEntry: RioHashEntry? = null,
+    var listeningRioHashSet: MutableSet<Float> = HashSet(),
+    var bottomCaptureCenterY: Int = 0,
+    var bottomCalibrationCount: Int = 0,
+    var ocrPending: Boolean = false,
+    var roiRefreshCount: Int = 0,
+    var roiRefreshRunnable: Runnable? = null,
     var lastTypeChangeAt: Long = 0L,
-    var lastSignature: IntArray? = null,
+    var rioHashCache: MutableMap<Int, MutableList<RioHashEntry>> = HashMap(),
     var lastAutoClickAt: Long = 0L,
     var lastAutoClickKey: String = "",
     var expectType: Int = OrderTypes.TYPE_NONE,
