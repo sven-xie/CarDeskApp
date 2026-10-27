@@ -93,7 +93,7 @@ class RobotOrderGlRenderer(
         TouchHelper.setTouchInjector(windowUUID, null)
     }
 
-    override fun captureOcrFrame(): OcrFrame? = null
+    override fun captureOcrFrame(fullPage: Boolean): OcrFrame? = null
 
     private companion object {
         const val TAG = "RobotOrderGlRenderer"

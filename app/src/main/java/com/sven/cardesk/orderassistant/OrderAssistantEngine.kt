@@ -42,7 +42,8 @@ object OrderAssistantEngine {
     // Detection/capture/OCR/decisions are driven by the copied CarPhoneExtention pipeline
     // (OpenGLRunner + RemoteRobotOrderHelper); the engine only keeps the window UI, media-key
     // confirm and voice input.
-    private const val USE_COPIED_PIPELINE = true
+    private const val USE_COPIED_PIPELINE = false
+
     // AutoClickHelper.mainTextClickTimeMap dedupes by (pkg + mainTextStr) for 1000ms.
     private const val AUTO_CLICK_COOLDOWN_MS = 1_000L
     private const val MANAGE_COOLDOWN_MS = 10_000L
@@ -51,6 +52,7 @@ object OrderAssistantEngine {
     private const val MIN_CHANGE_OCR_INTERVAL_MS = 350L
     private const val VOICE_COOLDOWN_MS = 12_000L
     private const val NEW_ORDER_TTS_COOLDOWN_MS = 10_000L
+
     // Mirrors MyRobotOrderBean.isCaptureTimeOk(): result older than 3s is not actionable.
     private const val STALE_CLICK_INTERVAL_MS = 3_000L
     private const val END_CONFIRM_DELAY_MS = 700L

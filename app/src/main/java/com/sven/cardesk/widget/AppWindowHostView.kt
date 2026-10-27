@@ -28,7 +28,6 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -41,7 +40,6 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.input.InputClient
-import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
@@ -399,17 +397,7 @@ class AppWindowHostView @JvmOverloads constructor(
             enabled = true,
             disabledPackages = desktopPreferences.orderAssistantDisabledPackages()
         )
-        return RobotOrderGlRenderer(
-            windowUUID = hashCode(),
-            packageNameProvider = { currentPackageName },
-            displayIdProvider = { orderDisplayId },
-            touchInjector = { event ->
-                val displayId = orderDisplayId
-                if (displayId >= 0) {
-                    runCatching { injectSyntheticMotion(event, displayId) }
-                }
-            }
-        )
+        return WindowGlRenderer()
     }
 
     private fun createVirtualDisplay() {
@@ -1105,7 +1093,7 @@ class AppWindowHostView @JvmOverloads constructor(
     override fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame? {
         val renderer = glRenderer
         if (renderer != null && renderer.isRunning()) {
-            return renderer.captureOcrFrame()
+            return renderer.captureOcrFrame(fullPage)
         }
         return null
     }

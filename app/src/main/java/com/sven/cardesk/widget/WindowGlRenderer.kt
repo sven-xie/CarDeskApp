@@ -1,6 +1,5 @@
 package com.sven.cardesk.widget
 
-import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -22,6 +21,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * Per-window OpenGL renderer/hash thread, ported from CarPhoneExtention's OpenGLRunner.
@@ -211,10 +211,6 @@ class WindowGlRenderer : OrderWindowRenderer {
         }
         createInputTexture(width, height)
         if (!createHashFbo()) {
-            releaseGl()
-            return null
-        }
-        if (!createBlackFbo()) {
             releaseGl()
             return null
         }
@@ -568,52 +564,6 @@ class WindowGlRenderer : OrderWindowRenderer {
         return true
     }
 
-    private fun createBlackFbo(): Boolean {
-        val fbo = IntArray(1)
-        val texture = IntArray(1)
-        GLES20.glGenFramebuffers(1, fbo, 0)
-        GLES20.glGenTextures(1, texture, 0)
-        blackFbo = fbo[0]
-        blackTexture = texture[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blackTexture)
-        GLES20.glTexImage2D(
-            GLES20.GL_TEXTURE_2D,
-            0,
-            GLES20.GL_RGBA,
-            1,
-            1,
-            0,
-            GLES20.GL_RGBA,
-            GLES20.GL_UNSIGNED_BYTE,
-            null
-        )
-        GLES20.glTexParameteri(
-            GLES20.GL_TEXTURE_2D,
-            GLES20.GL_TEXTURE_MIN_FILTER,
-            GLES20.GL_LINEAR
-        )
-        GLES20.glTexParameteri(
-            GLES20.GL_TEXTURE_2D,
-            GLES20.GL_TEXTURE_MAG_FILTER,
-            GLES20.GL_LINEAR
-        )
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blackFbo)
-        GLES20.glFramebufferTexture2D(
-            GLES20.GL_FRAMEBUFFER,
-            GLES20.GL_COLOR_ATTACHMENT0,
-            GLES20.GL_TEXTURE_2D,
-            blackTexture,
-            0
-        )
-        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
-            Log.w(TAG, "Black framebuffer incomplete: 0x${status.toString(16)}")
-            return false
-        }
-        return true
-    }
-
     private fun renderFrame() {
         if (!running) return
         val surfaceTexture = inputSurfaceTexture ?: return
@@ -758,45 +708,8 @@ class WindowGlRenderer : OrderWindowRenderer {
         val left = (hashPixel.get(1).toInt() and 0xFF) / 255f
         val right = (hashPixel.get(2).toInt() and 0xFF) / 255f
         val center = (hashPixel.get(3).toInt() and 0xFF) / 255f
-        runBlackDetector()
+        updateBlackState(hash == 0F)
         return OrderOcrHelper.RoiHashResult(hash, left, right, center, blackPage)
-    }
-
-    /** GPU black-frame detection, ported from CarPhoneExtention's BlackDetectFilter. */
-    private fun runBlackDetector() {
-        if (blackProgram == 0 || blackFbo == 0) return
-        val vertices = quadVertices ?: return
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blackFbo)
-        GLES20.glViewport(0, 0, 1, 1)
-        GLES20.glUseProgram(blackProgram)
-        GLES20.glEnableVertexAttribArray(blackPosLoc)
-        GLES20.glVertexAttribPointer(
-            blackPosLoc,
-            2,
-            GLES20.GL_FLOAT,
-            false,
-            0,
-            vertices
-        )
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, inputTextureId)
-        GLES20.glUniform1i(blackSamplerLoc, 0)
-        GLES20.glUniform1f(blackThresholdLoc, BLACK_THRESHOLD)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(blackPosLoc)
-        blackPixel.clear()
-        GLES20.glReadPixels(
-            0,
-            0,
-            1,
-            1,
-            GLES20.GL_RGBA,
-            GLES20.GL_UNSIGNED_BYTE,
-            blackPixel
-        )
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        val alpha = blackPixel.get(3).toInt() and 0xFF
-        updateBlackState(alpha == 0)
     }
 
     private fun updateBlackState(blackFrame: Boolean) {
@@ -822,20 +735,20 @@ class WindowGlRenderer : OrderWindowRenderer {
      * Captures the current frame on the GL thread and returns it as an upright Bitmap.
      * This replaces TextureView.getBitmap for the OCR path on GL-capable windows.
      */
-    override fun captureOcrFrame(): OcrFrame? {
+    override fun captureOcrFrame(fullPage: Boolean): OcrFrame? {
         if (!running || !hasFrame) return null
         val glHandler = handler ?: return null
         // Called from the GL/hash callback: capture synchronously on this thread so the
         // bitmap and roiHash come from exactly the same frame.
         if (Looper.myLooper() == glHandler.looper) {
-            return runCatching { captureOcrFrameGl() }
+            return runCatching { captureOcrFrameGl(fullPage) }
                 .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
                 .getOrNull()
         }
         val latch = CountDownLatch(1)
         var result: OcrFrame? = null
         glHandler.post {
-            result = runCatching { captureOcrFrameGl() }
+            result = runCatching { captureOcrFrameGl(fullPage) }
                 .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
                 .getOrNull()
             latch.countDown()
@@ -844,7 +757,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         return result
     }
 
-    private fun captureOcrFrameGl(): OcrFrame? {
+    private fun captureOcrFrameGl(fullPage: Boolean): OcrFrame? {
         if (!running || !hasFrame) return null
         val roiL = roiLeft
         val roiT = roiTop
@@ -889,52 +802,72 @@ class WindowGlRenderer : OrderWindowRenderer {
         GLES20.glDisableVertexAttribArray(displayPosLoc)
         GLES20.glDisableVertexAttribArray(displayTexLoc)
 
-        val size = width * height * 4
+        // fullPage captures the whole display; otherwise only the roiLeft..roiBottom region.
+        // The ROI is expressed in top-left screen space while glReadPixels uses a bottom-left
+        // origin, so the vertical extent is mirrored when computing the read rectangle.
+        val left: Int
+        val right: Int
+        val topRow: Int
+        val bottomRow: Int
+        if (fullPage) {
+            left = 0
+            right = width
+            topRow = 0
+            bottomRow = height
+        } else {
+            left = (roiL * width).roundToInt().coerceIn(0, width - 1)
+            right = (roiR * width).roundToInt().coerceIn(left + 1, width)
+            topRow = (roiT * height).roundToInt().coerceIn(0, height - 1)
+            bottomRow = (roiB * height).roundToInt().coerceIn(topRow + 1, height)
+        }
+        val regionWidth = right - left
+        val regionHeight = bottomRow - topRow
+        val rowSize = regionWidth * 4
+        val size = rowSize * regionHeight
+
         val buffer = ocrBuffer?.takeIf { it.capacity() >= size }
             ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
                 ocrBuffer = it
             }
         buffer.clear()
+        buffer.limit(size)
         GLES20.glReadPixels(
-            0,
-            0,
-            width,
-            height,
+            left,
+            height - bottomRow,
+            regionWidth,
+            regionHeight,
             GLES20.GL_RGBA,
             GLES20.GL_UNSIGNED_BYTE,
             buffer
         )
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
 
-        val raw = ByteArray(size)
-        buffer.position(0)
-        buffer.get(raw)
-        val rowSize = width * 4
-        val flipped = ByteArray(size)
-        for (row in 0 until height) {
-            System.arraycopy(
-                raw,
-                (height - 1 - row) * rowSize,
-                flipped,
-                row * rowSize,
-                rowSize
-            )
-        }
+        // Flip rows vertically (top-down Bitmap) directly between the two reusable direct
+        // buffers, avoiding any per-capture ByteArray allocations.
         val flipBuffer = ocrFlipBuffer?.takeIf { it.capacity() >= size }
             ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
                 ocrFlipBuffer = it
             }
         flipBuffer.clear()
-        flipBuffer.put(flipped)
-        flipBuffer.position(0)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.copyPixelsFromBuffer(flipBuffer)
-        val hash = measureRoiHash(roiL, roiT, roiR, roiB)
-        if (hash == null) {
-            bitmap.recycle()
-            return null
+        flipBuffer.limit(size)
+        buffer.position(0)
+        buffer.limit(size)
+        val src = buffer.duplicate()
+        val dst = flipBuffer.duplicate()
+        for (row in 0 until regionHeight) {
+            src.position((regionHeight - 1 - row) * rowSize)
+            src.limit((regionHeight - row) * rowSize)
+            dst.position(row * rowSize)
+            dst.limit((row + 1) * rowSize)
+            dst.put(src)
         }
-        return OcrFrame(bitmap, hash, roiL, roiT, roiR, roiB)
+        flipBuffer.position(0)
+        flipBuffer.limit(size)
+
+        val hash = measureRoiHash(roiL, roiT, roiR, roiB)
+        if (hash == null) return null
+        // The bitmap is created lazily from flipBuffer only when OCR actually needs it.
+        return OcrFrame(flipBuffer, regionWidth, regionHeight, hash, roiL, roiT, roiR, roiB)
     }
 
     private fun ensureOcrFbo(): Boolean {

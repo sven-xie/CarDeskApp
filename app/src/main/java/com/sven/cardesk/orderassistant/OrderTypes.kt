@@ -3,6 +3,7 @@ package com.sven.cardesk.orderassistant
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.sven.cardesk.BuildConfig
+import java.nio.ByteBuffer
 
 /**
  * Shared model for the ride-hailing order assistant.
@@ -172,14 +173,31 @@ interface OrderAssistantWindow {
     fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame?
 }
 
-data class OcrFrame(
-    val bitmap: Bitmap,
+/**
+ * A captured OCR frame backed by the renderer's reusable RGBA [ByteBuffer].
+ *
+ * [bitmap] is materialised lazily on first access so frames that are discarded early
+ * (black page, no OCR needed) never allocate a Bitmap. The buffer is owned and reused by the
+ * GL renderer and stays valid only while the next capture is blocked; callers must consume it
+ * before requesting another frame.
+ */
+class OcrFrame(
+    val pixels: ByteBuffer,
+    val width: Int,
+    val height: Int,
     val hash: OrderOcrHelper.RoiHashResult,
     val roiLeft: Float,
     val roiTop: Float,
     val roiRight: Float,
     val roiBottom: Float
-)
+) {
+    val bitmap: Bitmap by lazy {
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        pixels.position(0)
+        result.copyPixelsFromBuffer(pixels)
+        result
+    }
+}
 
 data class RioHashEntry(
     val type: Int,

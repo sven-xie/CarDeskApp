@@ -33,5 +33,5 @@ interface OrderWindowRenderer {
 
     fun stop()
 
-    fun captureOcrFrame(): OcrFrame?
+    fun captureOcrFrame(fullPage: Boolean): OcrFrame?
 }
