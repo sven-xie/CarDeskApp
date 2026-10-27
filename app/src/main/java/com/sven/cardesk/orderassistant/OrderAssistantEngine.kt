@@ -21,6 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Desktop-side order assistant.
@@ -56,7 +57,6 @@ object OrderAssistantEngine {
     // Mirrors MyRobotOrderBean.isCaptureTimeOk(): result older than 3s is not actionable.
     private const val STALE_CLICK_INTERVAL_MS = 3_000L
     private const val END_CONFIRM_DELAY_MS = 700L
-    private const val ROI_TOP_FRACTION = 0.32f
     private const val ROI_HASH_TOLERANCE = 0f
     private const val LISTENING_HASH_TOLERANCE = 0.0025f
     private const val ROI_HASH_CHANGE_TOLERANCE = 0.01f
@@ -557,7 +557,7 @@ object OrderAssistantEngine {
             state.ocrPending = true
         }
 
-        // Capture on this GL thread so the Bitmap and the fresh roiHash are from one frame.
+        // Capture on this GL thread so the pixels and the fresh roiHash are from one frame.
         val frame = window.orderCaptureOcrFrame(fullPage)
         if (frame == null) {
             synchronized(state) {
@@ -568,7 +568,7 @@ object OrderAssistantEngine {
             return
         }
         if (frame.hash.isBlack) {
-            frame.bitmap.recycle()
+            // No OCR is run, so the lazy bitmap is never materialised.
             synchronized(state) {
                 state.ocrPending = false
                 state.lastOcrAt = now
@@ -607,7 +607,6 @@ object OrderAssistantEngine {
                 }
             }
         } catch (_: Throwable) {
-            if (!frame.bitmap.isRecycled) frame.bitmap.recycle()
             synchronized(state) { state.ocrPending = false }
         }
     }
@@ -623,22 +622,13 @@ object OrderAssistantEngine {
         height: Int,
         expectedType: Int
     ) {
-        var roi: Bitmap? = null
+        var roi: Bitmap? = source
         try {
             if (!running || !isAssistantEnabled()) return
             if (hashResult.isBlack) return
             if (synchronized(stateLock) { states[window] !== state }) return
             val now = System.currentTimeMillis()
-            val topOffset = if (fullPage) {
-                0
-            } else {
-                (source.height * ROI_TOP_FRACTION).toInt()
-            }
-            roi = if (fullPage) {
-                source
-            } else {
-                OrderOcrHelper.cropBottom(source, ROI_TOP_FRACTION)
-            }
+
             if (roi == null || roi.isRecycled) return
             if (!window.orderHasGlHash() && OrderOcrHelper.isMostlyBlack(roi)) {
                 synchronized(state) { state.lastOcrAt = now }
@@ -647,7 +637,24 @@ object OrderAssistantEngine {
 
             synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
             val groups = OrderOcrHelper.recognize(roi) ?: return
-            val mapped = if (topOffset > 0) offsetGroups(groups, topOffset) else groups
+            // source/roi is already the captured region (whole frame when fullPage, otherwise
+            // roiLeft..roiBottom). Remap OCR coordinates from that cropped bitmap into full-frame
+            // pixel space so classification/click mapping stays valid.
+            val regionLeft = (hashRoi[0] * width).roundToInt()
+            val regionTop = (hashRoi[1] * height).roundToInt()
+            val regionRight = (hashRoi[2] * width).roundToInt()
+            val regionBottom = (hashRoi[3] * height).roundToInt()
+            val scaleX = if (source.width > 0) {
+                (regionRight - regionLeft).toFloat() / source.width
+            } else {
+                1f
+            }
+            val scaleY = if (source.height > 0) {
+                (regionBottom - regionTop).toFloat() / source.height
+            } else {
+                1f
+            }
+            val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
 
@@ -658,8 +665,8 @@ object OrderAssistantEngine {
             if (confirmExpectation) {
                 val confirm = OrderTextRules.classifyPhoneConfirm(
                     mapped,
-                    source.width,
-                    source.height,
+                    width,
+                    height,
                     width,
                     height
                 )
@@ -684,8 +691,8 @@ object OrderAssistantEngine {
             val result = OrderTextRules.classify(
                 window.orderPackageName ?: return,
                 mapped,
-                source.width,
-                source.height,
+                width,
+                height,
                 width,
                 height,
                 expect,
@@ -1330,13 +1337,29 @@ object OrderAssistantEngine {
             ROI_HASH_TOLERANCE
         }
 
-    private fun offsetGroups(groups: List<OrderTextGroup>, topOffset: Int): List<OrderTextGroup> {
+    /**
+     * Maps OCR rects from a cropped capture bitmap into full-frame pixel space.
+     *
+     * Mirrors CarPhoneExtention's mapping: `(coord / croppedSize * regionSize + regionOrigin)`
+     * where the region is the normalized [hashRoi] origin/size of the captured area.
+     */
+    private fun offsetGroups(
+        groups: List<OrderTextGroup>,
+        offsetX: Int,
+        offsetY: Int,
+        scaleX: Float,
+        scaleY: Float
+    ): List<OrderTextGroup> {
         return groups.map { group ->
             OrderTextGroup(
                 group.text,
                 group.lines.map { line ->
                     val rect = Rect(line.rect)
-                    rect.offset(0, topOffset)
+                    val left = offsetX + (rect.left * scaleX).roundToInt()
+                    val top = offsetY + (rect.top * scaleY).roundToInt()
+                    val right = offsetX + (rect.right * scaleX).roundToInt()
+                    val bottom = offsetY + (rect.bottom * scaleY).roundToInt()
+                    rect.set(left, top, right, bottom)
                     OrderTextLine(line.text, rect, line.confidence)
                 }
             )

@@ -866,8 +866,23 @@ class WindowGlRenderer : OrderWindowRenderer {
 
         val hash = measureRoiHash(roiL, roiT, roiR, roiB)
         if (hash == null) return null
+        // Report the region that was actually captured so downstream rect mapping can map OCR
+        // coordinates back to full-screen space (fullPage => the whole 0..1 frame).
+        val frameLeft = if (fullPage) 0f else roiL
+        val frameTop = if (fullPage) 0f else roiT
+        val frameRight = if (fullPage) 1f else roiR
+        val frameBottom = if (fullPage) 1f else roiB
         // The bitmap is created lazily from flipBuffer only when OCR actually needs it.
-        return OcrFrame(flipBuffer, regionWidth, regionHeight, hash, roiL, roiT, roiR, roiB)
+        return OcrFrame(
+            flipBuffer,
+            regionWidth,
+            regionHeight,
+            hash,
+            frameLeft,
+            frameTop,
+            frameRight,
+            frameBottom
+        )
     }
 
     private fun ensureOcrFbo(): Boolean {
