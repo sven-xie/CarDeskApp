@@ -60,6 +60,11 @@ object OrderAssistantEngine {
     private const val ROI_HASH_TOLERANCE = 0f
     private const val LISTENING_HASH_TOLERANCE = 0.0025f
     private const val ROI_HASH_CHANGE_TOLERANCE = 0.01f
+    // CarPhoneExtention debounces bottom detection: every hash change re-arms a delayed detect,
+    // and the detect window is capped so continuous animations still get one OCR.
+    private const val BOTTOM_DETECT_DELAY_MS = 500L
+    private const val BOTTOM_DETECT_ARRIVE_DELAY_MS = 1_200L
+    private const val DETECT_WINDOW_MS = 2_000L
     private const val CACHE_SAFETY_OCR_MS = 8_000L
     private const val CACHE_SAFETY_OCR_ACTIVE_MS = 5_000L
     private const val MAX_CACHE_ENTRIES = 50
@@ -151,7 +156,10 @@ object OrderAssistantEngine {
     fun stop() {
         running = false
         val stateSnapshot = synchronized(stateLock) { states.values.toList() }
-        stateSnapshot.forEach { resetRoiHashCalibration(it) }
+        stateSnapshot.forEach {
+            resetRoiHashCalibration(it)
+            cancelPendingDetect(it)
+        }
         for (window in windows) {
             window.orderSetRoiHashListener(null)
         }
@@ -270,6 +278,7 @@ object OrderAssistantEngine {
         window.orderSetRoiHashListener(null)
         windows.remove(window)
         val removed = synchronized(stateLock) { states.remove(window) }
+        removed?.let { cancelPendingDetect(it) }
         if (removed != null && activeTripPackage.get() == removed.packageName) {
             activeTripPackage.compareAndSet(removed.packageName, null)
         }
@@ -288,6 +297,7 @@ object OrderAssistantEngine {
         if (previous != null && activeTripPackage.get() == previous.packageName) {
             activeTripPackage.compareAndSet(previous.packageName, null)
         }
+        previous?.let { cancelPendingDetect(it) }
         window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, false, false)
         attachRoiHashListener(window)
         if (running) refreshStatusBars()
@@ -477,6 +487,7 @@ object OrderAssistantEngine {
         if (synchronized(stateLock) { states[window] !== state }) return
         val now = System.currentTimeMillis()
         if (hashResult.isBlack) {
+            cancelPendingDetect(state)
             synchronized(state) {
                 state.lastRoiHash = -1f
                 state.lastOcrAt = now
@@ -507,10 +518,12 @@ object OrderAssistantEngine {
             else -> CACHE_SAFETY_OCR_MS
         }
         val safetyOcr = synchronized(state) {
-            state.lastOcrAt == 0L || now - state.lastOcrAt >= safetyInterval
+            state.lastOcrAt != 0L && now - state.lastOcrAt >= safetyInterval
         }
         val fullPage = synchronized(state) { state.fullPageRequested }
 
+        // Mirrors checkIsAlreadyRobotOrderStatus(): when the new hash already maps to a cached
+        // result we consume it immediately and never schedule OCR.
         if (!fullPage && !safetyOcr) {
             val cached = applyCachedRoiState(
                 window,
@@ -537,17 +550,98 @@ object OrderAssistantEngine {
                         "hash=$roiHash type=$currentType forced=$forced"
             )
         }
-        if (!changed && !forced) return
-        if (changed && !forced &&
-            now - synchronized(state) { state.lastOcrAt } <
-            MIN_CHANGE_OCR_INTERVAL_MS
+
+        if (forced) {
+            startWindowScan(window, state, fullPage, now, hasExpectation, changeDriven = false)
+            return
+        }
+        if (!changed) return
+
+        // CarPhoneExtention: remember the hash, then (re)arm a delayed bottom detect. The detect
+        // runs once after the ROI stops changing and is never rescheduled while the hash is stable.
+        synchronized(state) { state.lastRoiHash = roiHash }
+        scheduleBottomDetect(window, state)
+    }
+
+    /**
+     * CarPhoneExtention's startCheckOrderBottomUtilStatusChanged(): debounce every page change
+     * with postDelayed and remove the previous callback. `firstBottomStatusChangeTime` caps how
+     * long the debounce may be extended so a long animation still gets one OCR.
+     */
+    private fun scheduleBottomDetect(window: OrderAssistantWindow, state: OrderWindowState) {
+        if (!running || !isAssistantEnabled()) return
+        val now = System.currentTimeMillis()
+        synchronized(state) {
+            if (state.firstBottomStatusChangeTime == 0L) {
+                state.firstBottomStatusChangeTime = now
+            } else if (now - state.firstBottomStatusChangeTime > DETECT_WINDOW_MS) {
+                // Changing for too long: keep the already armed timer instead of extending it.
+                return
+            }
+            state.detectRunnable?.let { mainHandler.removeCallbacks(it) }
+            val runnable = Runnable { runBottomDetect(window, state) }
+            state.detectRunnable = runnable
+            val delay = if (state.type == OrderTypes.TYPE_ARRIVE_END) {
+                BOTTOM_DETECT_ARRIVE_DELAY_MS
+            } else {
+                BOTTOM_DETECT_DELAY_MS
+            }
+            mainHandler.postDelayed(runnable, delay)
+        }
+    }
+
+    private fun runBottomDetect(window: OrderAssistantWindow, state: OrderWindowState) {
+        synchronized(state) {
+            state.firstBottomStatusChangeTime = 0L
+            state.detectRunnable = null
+        }
+        if (!running || !isAssistantEnabled()) return
+        if (synchronized(stateLock) { states[window] !== state }) return
+        // Run off the main thread because captureOcrFrame blocks until GL produces a frame.
+        runCatching {
+            ocrExecutor.execute {
+                startWindowScan(
+                    window,
+                    state,
+                    fullPage = false,
+                    now = System.currentTimeMillis(),
+                    hasExpectation = false,
+                    changeDriven = true
+                )
+            }
+        }
+    }
+
+    private fun cancelPendingDetect(state: OrderWindowState) {
+        synchronized(state) {
+            state.detectRunnable?.let { mainHandler.removeCallbacks(it) }
+            state.detectRunnable = null
+            state.firstBottomStatusChangeTime = 0L
+        }
+    }
+
+    /**
+     * Captures a frame and hands it to the OCR thread. [changeDriven] applies the minimum OCR
+     * interval used for hash-triggered scans; explicit/periodic scans bypass it.
+     */
+    private fun startWindowScan(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        fullPage: Boolean,
+        now: Long,
+        hasExpectation: Boolean,
+        changeDriven: Boolean
+    ) {
+        if (!running || !isAssistantEnabled()) return
+        if (synchronized(stateLock) { states[window] !== state }) return
+        if (changeDriven &&
+            now - synchronized(state) { state.lastOcrAt } < MIN_CHANGE_OCR_INTERVAL_MS
         ) {
             return
         }
         if (synchronized(state) { state.ocrPending }) return
 
         synchronized(state) {
-            state.lastRoiHash = roiHash
             if (state.fullPageRequested == fullPage) {
                 state.fullPageRequested = false
             }
@@ -557,7 +651,6 @@ object OrderAssistantEngine {
             state.ocrPending = true
         }
 
-        // Capture on this GL thread so the pixels and the fresh roiHash are from one frame.
         val frame = window.orderCaptureOcrFrame(fullPage)
         if (frame == null) {
             synchronized(state) {

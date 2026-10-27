@@ -224,6 +224,8 @@ data class OrderWindowState(
     var lastOcrAt: Long = 0L,
     var lastExpectationOcrAt: Long = 0L,
     var lastRoiHash: Float = -1f,
+    var firstBottomStatusChangeTime: Long = 0L,
+    var detectRunnable: Runnable? = null,
     var hashLeft: Float = 0f,
     var hashTop: Float = 0.80f,
     var hashRight: Float = 1f,
