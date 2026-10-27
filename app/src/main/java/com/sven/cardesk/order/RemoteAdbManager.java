@@ -1,15 +1,24 @@
 package com.sven.cardesk.order;
 
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.SharedMemory;
 import android.text.TextUtils;
 
 import androidx.annotation.Nullable;
 
 import com.sven.cardesk.core.base.CommonCastUtils;
 import com.sven.cardesk.core.base.CommonLogUtils;
+import com.sven.cardesk.orderassistant.OrderOcrHelper;
+import com.sven.cardesk.orderassistant.OrderTextGroup;
+import com.sven.cardesk.orderassistant.OrderTextLine;
 
 import org.json.JSONObject;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class RemoteAdbManager {
@@ -91,6 +100,121 @@ public class RemoteAdbManager {
     }
 
 
+    // Runs the OCR + classification that CarPhoneExtention performs on the phone side, then feeds
+    // the recognised bean into the car-side orchestrator (RemoteRobotOrderHelper).
+    public void checkAndSyncOCRResultToCar(RobotOrderOcrBean robotOrderOcrBean) {
+        try {
+            if (robotOrderOcrBean == null) {
+                return;
+            }
+            SharedMemory sharedMemory = robotOrderOcrBean.getSharedMemory();
+            if (sharedMemory == null) {
+                return;
+            }
+
+            MyRobotOrderBean myRobotOrderBean = new MyRobotOrderBean();
+            myRobotOrderBean.packageName = robotOrderOcrBean.getPackageName();
+            myRobotOrderBean.fromType = robotOrderOcrBean.getFromType();
+            myRobotOrderBean.taxiPackageName = robotOrderOcrBean.getTaxiPackageName();
+            myRobotOrderBean.expectRobotOrderType = robotOrderOcrBean.getExpectRobotOrderType();
+            myRobotOrderBean.pixRioHash = robotOrderOcrBean.getPixRioHash();
+            long captureTime = robotOrderOcrBean.getCaptureTime();
+            myRobotOrderBean.captureTime = captureTime;
+
+            if (System.currentTimeMillis() - captureTime > 3000) {
+                // 时间间隔太久，没有实时性，忽略不处理；
+                myRobotOrderBean.type = -3;
+                RemoteRobotOrderHelper.getInstance().dealWithMyRobotOrderBean(myRobotOrderBean);
+                return;
+            }
+
+            Bitmap bitmap = decodeSharedMemory(
+                    sharedMemory,
+                    robotOrderOcrBean.getBitmapWidth(),
+                    robotOrderOcrBean.getBitmapHeight()
+            );
+            if (bitmap == null) {
+                return;
+            }
+            List<OrderTextGroup> groups;
+            try {
+                groups = OrderOcrHelper.INSTANCE.recognize(bitmap, 5000L);
+            } finally {
+                if (!bitmap.isRecycled()) {
+                    bitmap.recycle();
+                }
+            }
+            if (groups == null || groups.isEmpty()) {
+                myRobotOrderBean.type = -4;
+                RemoteRobotOrderHelper.getInstance().dealWithMyRobotOrderBean(myRobotOrderBean);
+                return;
+            }
+
+            List<NodeTextLineInfo> lines = toNodeTextLines(groups);
+            RobotOrderOcrDeal.dealWithOcrText(
+                    robotOrderOcrBean,
+                    myRobotOrderBean,
+                    robotOrderOcrBean.getBitmapWidth(),
+                    robotOrderOcrBean.getBitmapHeight(),
+                    lines,
+                    getMyRobotOrderRuleBeans()
+            );
+            RemoteRobotOrderHelper.getInstance().dealWithMyRobotOrderBean(myRobotOrderBean);
+        } catch (Throwable t) {
+            CommonLogUtils.logI("RemoteAdbManager checkAndSyncOCRResultToCar error=" + t);
+        }
+    }
+
+    private static Bitmap decodeSharedMemory(SharedMemory sharedMemory, int width, int height) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || width <= 0 || height <= 0) {
+            return null;
+        }
+        ByteBuffer buffer = null;
+        try {
+            buffer = sharedMemory.mapReadOnly();
+            buffer.rewind();
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.copyPixelsFromBuffer(buffer);
+            return bitmap;
+        } catch (Throwable t) {
+            CommonLogUtils.logI("RemoteAdbManager decodeSharedMemory error=" + t);
+            return null;
+        } finally {
+            if (buffer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                try {
+                    SharedMemory.unmap(buffer);
+                } catch (Throwable ignore) {
+                }
+            }
+        }
+    }
+
+    private static List<NodeTextLineInfo> toNodeTextLines(List<OrderTextGroup> groups) {
+        ArrayList<NodeTextLineInfo> lines = new ArrayList<>(groups.size());
+        for (OrderTextGroup group : groups) {
+            ArrayList<NodeTextInfo> items = new ArrayList<>();
+            for (OrderTextLine line : group.getLines()) {
+                items.add(new NodeTextInfo(
+                        line.getText(),
+                        new Rect(line.getRect()),
+                        line.getConfidence()
+                ));
+            }
+            lines.add(new NodeTextLineInfo(group.getText(), items));
+        }
+        return lines;
+    }
+
+    public interface RobotOrderStatusListener {
+        void onRobotOrderStatus(MyRobotOrderBean bean);
+    }
+
+    private volatile RobotOrderStatusListener sStatusListener;
+
+    public void setRobotOrderStatusListener(RobotOrderStatusListener listener) {
+        sStatusListener = listener;
+    }
+
     public void sendStatusDataToOthers(String action, String dataStr) {
         try {
             JSONObject json = new JSONObject();
@@ -103,6 +227,16 @@ public class RemoteAdbManager {
                 CommonLogUtils.logI("RemoteAdbManager sendStatusDataToOthers action=" + action);
             } else {
                 CommonLogUtils.logI("RemoteAdbManager sendStatusDataToOthers action=" + action + ";dataStr=" + dataStr);
+            }
+            if ("ACTION_ROBOT_ORDER_WINDOW_INFO".equals(action) && dataStr != null) {
+                RobotOrderStatusListener listener = sStatusListener;
+                if (listener != null) {
+                    MyRobotOrderBean bean = new com.google.gson.Gson()
+                            .fromJson(dataStr, MyRobotOrderBean.class);
+                    if (bean != null) {
+                        listener.onRobotOrderStatus(bean);
+                    }
+                }
             }
         } catch (Throwable ignore) {
         }

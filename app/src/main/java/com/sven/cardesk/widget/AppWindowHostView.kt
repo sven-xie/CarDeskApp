@@ -45,9 +45,11 @@ import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
+import com.sven.cardesk.orderassistant.RobotOrderBridge
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.order.RemoteAdbManager
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -78,7 +80,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private var virtualDisplay: VirtualDisplay? = null
     private var outputSurface: Surface? = null
-    private var glRenderer: WindowGlRenderer? = null
+    private var glRenderer: OrderWindowRenderer? = null
     private var virtualDisplaySurface: Surface? = null
 
     @Volatile
@@ -388,6 +390,28 @@ class AppWindowHostView @JvmOverloads constructor(
         return true
     }
 
+    private fun createRenderer(): OrderWindowRenderer {
+        if (!desktopPreferences.orderAssistantEnabled) {
+            return WindowGlRenderer()
+        }
+        // Use the copied CarPhoneExtention pipeline (OpenGLRunner + RemoteRobotOrderHelper).
+        RobotOrderBridge.syncSettings(
+            enabled = true,
+            disabledPackages = desktopPreferences.orderAssistantDisabledPackages()
+        )
+        return RobotOrderGlRenderer(
+            windowUUID = hashCode(),
+            packageNameProvider = { currentPackageName },
+            displayIdProvider = { orderDisplayId },
+            touchInjector = { event ->
+                val displayId = orderDisplayId
+                if (displayId >= 0) {
+                    runCatching { injectSyntheticMotion(event, displayId) }
+                }
+            }
+        )
+    }
+
     private fun createVirtualDisplay() {
         val displaySurface = outputSurface ?: return
         val targetWidth = if (hostWidth > 0) hostWidth else width
@@ -403,7 +427,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
         // One GL renderer per window: the virtual display writes into the renderer's
         // SurfaceTexture, the GL thread renders it to the TextureView and computes roiHash.
-        val renderer = glRenderer ?: WindowGlRenderer().also { glRenderer = it }
+        val renderer = glRenderer ?: createRenderer().also { glRenderer = it }
         renderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
         val currentListener = orderHashListener
         val glInputSurface = renderer.start(
@@ -467,6 +491,10 @@ class AppWindowHostView @JvmOverloads constructor(
         } else {
             ensureInputServer()
         }
+
+        val phonePushVideoInfo =
+            RemoteAdbManager.getInstance().getPhonePushVideoInfo(currentPackageName)
+        phonePushVideoInfo?.displayId = virtualDisplay?.display?.displayId ?: -1
     }
 
     private fun ensureInputServer() {

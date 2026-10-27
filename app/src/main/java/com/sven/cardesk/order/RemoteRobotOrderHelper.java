@@ -387,7 +387,7 @@ public class RemoteRobotOrderHelper {
                     robotOrderOcrBean.setCaptureHeightScale(captureHeight);
                     robotOrderOcrBean.setExpectRobotOrderType(phonePushVideoInfo.expectRobotOrderType);
                     phonePushVideoInfo.expectRobotOrderType = -1;
-//                    RemoteAdbManager.getInstance().checkAndSyncOCRResultToCar(robotOrderOcrBean);
+                    RemoteAdbManager.getInstance().checkAndSyncOCRResultToCar(robotOrderOcrBean);
                 } catch (Throwable t) {
                     CommonLogUtils.logI("RemoteRobotOrderHelper sendBitmapToPhone4OCR error=" + t);
                 } finally {

@@ -11,6 +11,9 @@ import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.order.AccessibilityServiceHelper
+import com.sven.cardesk.order.MyRobotOrderBean
+import com.sven.cardesk.order.RemoteAdbManager
 import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
@@ -35,14 +38,21 @@ import kotlin.math.max
 object OrderAssistantEngine {
 
     private const val TAG = "OrderAssistant"
-    private const val AUTO_CLICK_COOLDOWN_MS = 1_200L
+
+    // Detection/capture/OCR/decisions are driven by the copied CarPhoneExtention pipeline
+    // (OpenGLRunner + RemoteRobotOrderHelper); the engine only keeps the window UI, media-key
+    // confirm and voice input.
+    private const val USE_COPIED_PIPELINE = true
+    // AutoClickHelper.mainTextClickTimeMap dedupes by (pkg + mainTextStr) for 1000ms.
+    private const val AUTO_CLICK_COOLDOWN_MS = 1_000L
     private const val MANAGE_COOLDOWN_MS = 10_000L
     private const val EXPECT_TIMEOUT_MS = 8_000L
     private const val EXPECTATION_OCR_INTERVAL_MS = 800L
     private const val MIN_CHANGE_OCR_INTERVAL_MS = 350L
     private const val VOICE_COOLDOWN_MS = 12_000L
     private const val NEW_ORDER_TTS_COOLDOWN_MS = 10_000L
-    private const val STALE_CLICK_INTERVAL_MS = 5_000L
+    // Mirrors MyRobotOrderBean.isCaptureTimeOk(): result older than 3s is not actionable.
+    private const val STALE_CLICK_INTERVAL_MS = 3_000L
     private const val END_CONFIRM_DELAY_MS = 700L
     private const val ROI_TOP_FRACTION = 0.32f
     private const val ROI_HASH_TOLERANCE = 0f
@@ -86,9 +96,20 @@ object OrderAssistantEngine {
             hideStatusBars()
             return
         }
+        AccessibilityServiceHelper.getInstance().init()
         running = true
-        for (window in windows) {
-            attachRoiHashListener(window)
+        if (USE_COPIED_PIPELINE) {
+            RobotOrderBridge.syncSettings(
+                enabled = true,
+                disabledPackages = preferences?.orderAssistantDisabledPackages() ?: emptySet()
+            )
+            RemoteAdbManager.getInstance().setRobotOrderStatusListener { bean ->
+                onCopiedRobotOrderStatus(bean)
+            }
+        } else {
+            for (window in windows) {
+                attachRoiHashListener(window)
+            }
         }
         if (isAssistantEnabled()) {
             OrderAccessibilityHelper.ensureEnabled(application)
@@ -97,12 +118,44 @@ object OrderAssistantEngine {
         AppLog.i("OrderAssistantEngine started")
     }
 
+    /** Receives status from the copied pipeline (RemoteRobotOrderHelper -> RemoteAdbManager). */
+    private fun onCopiedRobotOrderStatus(bean: MyRobotOrderBean) {
+        if (!running || !isAssistantEnabled()) return
+        val packageName = bean.packageName ?: return
+        mainHandler.post {
+            val window = findWindow(packageName) ?: return@post
+            val state = synchronized(stateLock) { states[window] } ?: return@post
+            synchronized(state) {
+                state.type = bean.type
+                state.fromType = bean.fromType
+                state.mainText = bean.mainTextStr ?: ""
+                state.mainRect = android.graphics.Rect(bean.mainTextRect)
+                state.captureAt = System.currentTimeMillis()
+            }
+            updateStatusBar(window, state)
+            when (bean.type) {
+                OrderTypes.TYPE_PHONE_NUMBER ->
+                    window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
+
+                OrderTypes.TYPE_START_NEW_ORDER ->
+                    window.showOrderAssistantTip("接单助手 · 行程中", false)
+
+                OrderTypes.TYPE_ARRIVE_END ->
+                    window.showOrderAssistantTip("接单助手 · 即将/已到达终点", false)
+            }
+        }
+    }
+
     fun stop() {
         running = false
         val stateSnapshot = synchronized(stateLock) { states.values.toList() }
         stateSnapshot.forEach { resetRoiHashCalibration(it) }
         for (window in windows) {
             window.orderSetRoiHashListener(null)
+        }
+        if (USE_COPIED_PIPELINE) {
+            RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
+            RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
         }
         voiceManager?.stop()
         hideStatusBars()
@@ -117,6 +170,12 @@ object OrderAssistantEngine {
         val context = appContext ?: return
         if (isRunning() && isAssistantEnabled()) {
             OrderAccessibilityHelper.ensureEnabled(context)
+            if (USE_COPIED_PIPELINE) {
+                RobotOrderBridge.syncSettings(
+                    enabled = true,
+                    disabledPackages = preferences?.orderAssistantDisabledPackages() ?: emptySet()
+                )
+            }
         }
         refreshStatusBars()
     }
@@ -159,6 +218,10 @@ object OrderAssistantEngine {
         activeTripPackage.set(null)
         lastStopAllAt = 0L
         lastStartAllAt = 0L
+        if (USE_COPIED_PIPELINE) {
+            RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
+            RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
+        }
         voiceManager?.stop()
         synchronized(stateLock) {
             states.values.forEach { state ->
@@ -232,6 +295,7 @@ object OrderAssistantEngine {
         window: OrderAssistantWindow,
         result: OrderOcrHelper.RoiHashResult
     ) {
+        if (USE_COPIED_PIPELINE) return
         if (!running || !isAssistantEnabled()) return
         val state = synchronized(stateLock) { states[window] } ?: return
         if (!OrderTypes.isDriverApp(window.orderPackageName)) return
@@ -240,6 +304,7 @@ object OrderAssistantEngine {
 
     /** Called by the accessibility service with text nodes in display coordinates. */
     fun onAccessibilityLines(window: OrderAssistantWindow, lines: List<OrderTextGroup>) {
+        if (USE_COPIED_PIPELINE) return
         if (!running || !isAssistantEnabled()) return
         val packageName = window.orderPackageName ?: return
         if (!OrderTypes.isDriverApp(packageName) || lines.isEmpty()) return
@@ -1308,6 +1373,27 @@ object OrderAssistantEngine {
                 return
             }
 
+            // RemoteRobotOrderHelper.dealWithMyRobotOrderBean: while listening, a bottom result that
+            // contains a confirmation word is a second-confirm dialog; click it right away using the
+            // latest recognised rect (fromType becomes CHECK_AGAIN in the original).
+            if (result.type == OrderTypes.TYPE_LISTENING &&
+                result.fromType != OrderTypes.FROM_CHECK_AGAIN
+            ) {
+                val confirmText = result.text
+                if (confirmText.contains("确认") || confirmText.contains("确定") ||
+                    confirmText.contains("仍要") || confirmText.contains("继续")
+                ) {
+                    clickPoint(
+                        window,
+                        state,
+                        result.rect,
+                        textOverride = result.text,
+                        typeOverride = OrderTypes.TYPE_LISTENING
+                    )
+                    return
+                }
+            }
+
             val previousType = state.type
             val expectType = activeExpect(state)
             val actionableExpectation = expectType == OrderTypes.TYPE_LISTENING ||
@@ -1386,23 +1472,29 @@ object OrderAssistantEngine {
                 OrderTypes.TYPE_LISTENING,
                 OrderTypes.TYPE_NEED_START_LISTEN -> {
                     if (activeTripPackage.get() == packageName) {
-                        // A trip-end OCR result is confirmed by a second scan ~0.7s later. This
-                        // avoids resuming other platforms because of a transient misread.
-                        if (state.pendingEndType == result.type &&
-                            now - state.pendingEndAt >= END_CONFIRM_DELAY_MS
-                        ) {
-                            activeTripPackage.compareAndSet(packageName, null)
-                            lastStartAllAt = 0L
-                            lastStopAllAt = 0L
-                            state.pendingEndType = OrderTypes.TYPE_NONE
-                            state.pendingEndAt = 0L
-                            tripEnded = true
-                        } else {
-                            if (state.pendingEndType != result.type) {
+                        // RemoteRobotOrderHelper.dealWithMyRobotOrderBean: the trip is only considered
+                        // finished (and other platforms resumed) on a LISTENING result. A NEED_START
+                        // result merely resets the throttle timers and keeps the trip reference.
+                        lastStartAllAt = 0L
+                        lastStopAllAt = 0L
+                        if (result.type == OrderTypes.TYPE_LISTENING) {
+                            // A trip-end OCR result is confirmed by a second scan ~0.7s later. This
+                            // avoids resuming other platforms because of a transient misread.
+                            if (state.pendingEndType == result.type &&
+                                now - state.pendingEndAt >= END_CONFIRM_DELAY_MS
+                            ) {
+                                activeTripPackage.compareAndSet(packageName, null)
+                                state.pendingEndType = OrderTypes.TYPE_NONE
+                                state.pendingEndAt = 0L
+                                tripEnded = true
+                            } else if (state.pendingEndType != result.type) {
                                 state.pendingEndType = result.type
                                 state.pendingEndAt = now
                                 scheduleEndConfirm(state, result.type, END_CONFIRM_DELAY_MS)
                             }
+                        } else {
+                            state.pendingEndType = OrderTypes.TYPE_NONE
+                            state.pendingEndAt = 0L
                         }
                     }
                 }
@@ -1603,34 +1695,45 @@ object OrderAssistantEngine {
     }
 
     private fun scheduleManageRetries(packageName: String, expectType: Int, stop: Boolean) {
-        val delays = longArrayOf(800L, 2_000L, 4_000L)
-        for (delay in delays) {
+        // RemoteRobotOrderHelper.stopAllWindowToListeningOrder posts the re-check at 1s/2.5s and the
+        // final check at 5s; startAllWindowToListeningOrder posts the re-check at 2.5s and check at 5s.
+        val recheckDelays = if (stop) longArrayOf(1_000L, 2_500L) else longArrayOf(2_500L)
+        for (delay in recheckDelays) {
             mainHandler.postDelayed({
                 if (!running || !isAssistantEnabled()) return@postDelayed
-                val others = driverWindows()
-                    .filter { it.orderPackageName != packageName }
-                    .filter { !isDisabled(it) }
-                for (window in others) {
-                    val state = synchronized(stateLock) { states[window] } ?: continue
-                    val type = synchronized(state) { state.type }
-                    val shouldExpect = when (expectType) {
-                        OrderTypes.TYPE_LISTENING ->
-                            type == OrderTypes.TYPE_LISTENING ||
-                                    type == OrderTypes.TYPE_NONE
-
-                        else -> type == OrderTypes.TYPE_NEED_START_LISTEN ||
-                                type == OrderTypes.TYPE_NONE
-                    }
-                    if (shouldExpect) {
-                        requestManageExpectation(window, state, expectType)
-                    }
-                }
+                checkAndChangeAgainOrderStatus(packageName, stop)
             }, delay)
         }
         mainHandler.postDelayed({
             if (!running || !isAssistantEnabled()) return@postDelayed
             checkManageResult(packageName, expectType, stop)
-        }, 7_000L)
+        }, 5_000L)
+    }
+
+    // Mirrors RemoteRobotOrderHelper.checkAndChangeAgainOrderStatus.
+    private fun checkAndChangeAgainOrderStatus(sourcePackage: String, stop: Boolean) {
+        val others = driverWindows()
+            .filter { it.orderPackageName != sourcePackage }
+            .filter { !isDisabled(it) }
+        for (window in others) {
+            val state = synchronized(stateLock) { states[window] } ?: continue
+            val type = synchronized(state) { state.type }
+            if (stop) {
+                // Some apps show a second-confirm dialog; anything that is not already off needs the
+                // CHECK_AGAIN capture + click.
+                if (type != OrderTypes.TYPE_NEED_START_LISTEN) {
+                    requestManageExpectation(window, state, OrderTypes.TYPE_LISTENING)
+                }
+            } else {
+                // Only 神州出行 is re-checked on the "start listening" side in the original.
+                val pkg = window.orderPackageName ?: continue
+                if (pkg.startsWith(OrderTypes.PACKAGE_UCAR) &&
+                    type == OrderTypes.TYPE_NEED_START_LISTEN
+                ) {
+                    requestManageExpectation(window, state, OrderTypes.TYPE_NEED_START_LISTEN)
+                }
+            }
+        }
     }
 
     private fun checkManageResult(packageName: String, expectType: Int, stop: Boolean) {
@@ -1674,7 +1777,7 @@ object OrderAssistantEngine {
         val text: String
         val doubleClick: Boolean
         synchronized(state) {
-            val key = "${window.orderPackageName}:${state.type}:${state.mainText}"
+            val key = "${window.orderPackageName}:${state.mainText}"
             if (key == state.lastAutoClickKey &&
                 now - state.lastAutoClickAt < AUTO_CLICK_COOLDOWN_MS
             ) {
@@ -1722,7 +1825,8 @@ object OrderAssistantEngine {
                 }, 160L)
             }
         }
-        markScan(state, fullPage = false, delayMs = 900L)
+        // AutoClickHelper.checkAndAutoClick ends with startCheckOrderBottomUtilStatusChanged(500).
+        markScan(state, fullPage = false, delayMs = 500L)
     }
 
     private fun autoConfirmCurrentOrder() {

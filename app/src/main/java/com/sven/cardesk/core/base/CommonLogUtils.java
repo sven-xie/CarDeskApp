@@ -1,49 +1,26 @@
 package com.sven.cardesk.core.base;
 
+import com.sven.cardesk.core.log.AppLog;
+
 public class CommonLogUtils {
 
-    public static void logE(String s, Throwable e) {
-        if (onLogPrintCallback != null) {
-            onLogPrintCallback.onLog(s + " Exception: " + e.getMessage(), true);
-        }
+    public static void logE(String msg, Throwable t) {
+        AppLog.INSTANCE.i(msg + ";error=" + t);
     }
 
     public static void logE(String msg) {
-        if (onLogPrintCallback != null) {
-            onLogPrintCallback.onLog(msg, true);
-        }
-    }
-
-    public interface OnLogPrintCallback {
-        public void onLog(String msg, boolean isSave);
-    }
-
-    private static OnLogPrintCallback onLogPrintCallback;
-
-
-    public static OnLogPrintCallback getOnLogPrintCallback() {
-        return onLogPrintCallback;
-    }
-
-    public static void setOnLogPrintCallback(OnLogPrintCallback onLogPrintCallback) {
-        CommonLogUtils.onLogPrintCallback = onLogPrintCallback;
+        AppLog.INSTANCE.i(msg);
     }
 
     public static void logI(String msg) {
-        if (onLogPrintCallback != null) {
-            onLogPrintCallback.onLog(msg, true);
-        }
+        AppLog.INSTANCE.i(msg);
     }
 
     public static void logI(String msg, Throwable t) {
-        if (onLogPrintCallback != null) {
-            onLogPrintCallback.onLog(msg + ";error=" + t, true);
-        }
+        AppLog.INSTANCE.i(msg + ";error=" + t);
     }
 
     public static void i(String msg) {
-        if (onLogPrintCallback != null) {
-            onLogPrintCallback.onLog(msg, false);
-        }
+        AppLog.INSTANCE.i(msg);
     }
 }

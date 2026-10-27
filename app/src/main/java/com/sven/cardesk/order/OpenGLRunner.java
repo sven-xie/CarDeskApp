@@ -122,6 +122,19 @@ public class OpenGLRunner {
         }
     }
 
+    // Desktop adaptation: the window size can change; keep the SurfaceTexture buffer in sync.
+    public void resize(int width, int height) {
+        Handler h = handler;
+        if (h == null) {
+            return;
+        }
+        h.post(() -> {
+            if (surfaceTexture != null && width > 0 && height > 0) {
+                surfaceTexture.setDefaultBufferSize(width, height);
+            }
+        });
+    }
+
     public Surface start(Size inputSize, Size outputSize, Surface outputSurface) throws OpenGLException {
         CommonLogUtils.logI("OpenGLRunner start packageName=" + phonePushVideoInfo.getPkgActName());
         initOnce();

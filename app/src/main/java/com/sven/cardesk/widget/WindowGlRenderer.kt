@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
  * texture into the on-screen TextureView and computes the bottom ROI hash on the GPU (1x1 FBO,
  * 4-byte readback) about every 120ms. No full bitmap readback is needed for hash detection.
  */
-class WindowGlRenderer {
+class WindowGlRenderer : OrderWindowRenderer {
 
     fun interface Listener {
         fun onRoiHash(
@@ -124,20 +124,20 @@ class WindowGlRenderer {
     @Volatile
     private var hasFrame = false
 
-    fun isRunning(): Boolean = running
+    override fun isRunning(): Boolean = running
 
-    fun setListener(value: Listener?) {
+    override fun setListener(value: Listener?) {
         listener = value
     }
 
-    fun setRoi(left: Float, top: Float, right: Float, bottom: Float) {
+    override fun setRoi(left: Float, top: Float, right: Float, bottom: Float) {
         roiLeft = left.coerceIn(0f, 0.99f)
         roiTop = top.coerceIn(0f, 0.99f)
         roiRight = right.coerceIn(roiLeft + 0.01f, 1f)
         roiBottom = bottom.coerceIn(roiTop + 0.01f, 1f)
     }
 
-    fun start(
+    override fun start(
         output: Surface,
         width: Int,
         height: Int,
@@ -166,7 +166,7 @@ class WindowGlRenderer {
         return result
     }
 
-    fun resize(width: Int, height: Int) {
+    override fun resize(width: Int, height: Int) {
         val glHandler = handler ?: return
         this.width = width
         this.height = height
@@ -177,7 +177,7 @@ class WindowGlRenderer {
         }
     }
 
-    fun stop() {
+    override fun stop() {
         running = false
         Log.i(TAG, "GL renderer stopping")
         val glHandler = handler
@@ -822,7 +822,7 @@ class WindowGlRenderer {
      * Captures the current frame on the GL thread and returns it as an upright Bitmap.
      * This replaces TextureView.getBitmap for the OCR path on GL-capable windows.
      */
-    fun captureOcrFrame(): OcrFrame? {
+    override fun captureOcrFrame(): OcrFrame? {
         if (!running || !hasFrame) return null
         val glHandler = handler ?: return null
         // Called from the GL/hash callback: capture synchronously on this thread so the

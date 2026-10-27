@@ -39,6 +39,12 @@ public class AccessibilityServiceHelper {
     private boolean lastKeyboardVisible = false;
     private int lastKeyboardVisibleDisplayId = 0;
 
+    // UiAutomation.connect() only succeeds for shell/root callers (it runs inside the Shizuku
+    // adb server in CarPhoneExtention). In a regular app process it throws, so remember the
+    // outcome and fall back to OpenGL capture + OCR instead of retrying/logging on every start.
+    private volatile boolean connected = false;
+    private volatile boolean initTried = false;
+
     public static AccessibilityServiceHelper getInstance() {
         if (sInstance == null) {
             synchronized (AccessibilityServiceHelper.class) {
@@ -51,6 +57,14 @@ public class AccessibilityServiceHelper {
     }
 
     public boolean init() {
+        if (connected) {
+            return true;
+        }
+        if (initTried) {
+            // A previous attempt failed (e.g. not a shell/root caller); keep using the OCR path.
+            return false;
+        }
+        initTried = true;
         try {
             CommonLogUtils.i("AccessibilityServiceHelper init start");
 
@@ -107,10 +121,45 @@ public class AccessibilityServiceHelper {
             }
 
             CommonLogUtils.i("AccessibilityServiceHelper init end");
+            connected = true;
             return true;
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            Throwable cause = (e instanceof java.lang.reflect.InvocationTargetException)
+                    ? ((java.lang.reflect.InvocationTargetException) e).getTargetException()
+                    : e.getCause();
+            CommonLogUtils.i("AccessibilityServiceHelper init failed, UiAutomation unavailable"
+                    + " (expected for non-shell apps); falling back to OCR. error=" + e
+                    + ";cause=" + cause);
+            uiAutomation = null;
             return false;
         }
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    /**
+     * Uses the {@link android.accessibilityservice.AccessibilityService}-provided UiAutomation.
+     *
+     * <p>A normal app cannot connect a {@code UiAutomationConnection} itself (that is reserved for
+     * shell/root); the only supported way is to reuse the instance returned by a bound
+     * AccessibilityService. No reflection {@code connect()} / service-info reconfiguration is
+     * performed here, because the service already owns that state.</p>
+     */
+    public void attachUiAutomation(Object automation) {
+        if (automation == null) {
+            return;
+        }
+        this.uiAutomation = automation;
+        this.connected = true;
+        this.initTried = true;
+        CommonLogUtils.logI("AccessibilityServiceHelper attachUiAutomation from AccessibilityService");
+    }
+
+    public void detachUiAutomation() {
+        connected = false;
+        uiAutomation = null;
     }
 
     public void configureServiceInfo() {
@@ -615,6 +664,9 @@ public class AccessibilityServiceHelper {
     private Method getWindowsOnAllDisplaysMethod;
 
     public List<AccessibilityWindowInfo> getRootNodeByDisplayId(int displayId) {
+        if (!connected || uiAutomation == null) {
+            return null;
+        }
         try {
             // 1. 获取所有窗口
             if (getWindowsOnAllDisplaysMethod == null) {
@@ -637,6 +689,10 @@ public class AccessibilityServiceHelper {
 
 
     public SparseArray<List<AccessibilityWindowInfo>> getAllAccessibilityWindow() {
+        if (!connected || uiAutomation == null) {
+            // No accessibility bridge: RemoteRobotOrderHelper falls back to OpenGL capture + OCR.
+            return null;
+        }
         try {
             // 1. 获取所有窗口
             if (getWindowsOnAllDisplaysMethod == null) {

@@ -1,6 +1,8 @@
 package com.sven.cardesk.orderassistant
 
 import android.graphics.Rect
+import com.sven.cardesk.order.MyRobotOrderHelper
+import com.sven.cardesk.order.MyRobotOrderRuleBean
 import kotlin.math.max
 
 /**
@@ -13,41 +15,30 @@ object OrderTextRules {
 
     private data class Rule(val type: Int, val keywords: List<String>)
 
-    // Order matters: trip state rules are checked before listening rules, matching the original.
-    private val bottomRules = listOf(
-        Rule(
-            OrderTypes.TYPE_ARRIVE_END,
-            listOf(
-                "到达目的地", "到达乘客终点", "到达约定终点", "到达下车点", "到达下车",
-                "行程结束", "结束行程", "完成行程", "行程完成", "服务完成", "完成服务",
-                "结束服务", "已到达", "服务结束"
-            )
-        ),
-        Rule(
-            OrderTypes.TYPE_START_NEW_ORDER,
-            listOf(
-                "去接客户", "去接乘客", "接到乘客", "到达乘客起点", "到达约定地点",
-                "到达上车地点", "到达上车起点", "到达上车点", "到达上车", "出发",
-                "乘客已上车", "行程开始", "开始行程", "服务开始", "开始服务"
-            )
-        ),
-        Rule(
-            OrderTypes.TYPE_LISTENING,
-            listOf("听单中点击可下线", "收车", "下线", "休息")
-        ),
-        Rule(
-            OrderTypes.TYPE_NEED_START_LISTEN,
-            listOf("滑动出车", "立即出车", "点击接单", "开始接单", "上线接单", "上线", "出车")
-        )
-    )
+    /**
+     * Rule keyword source of truth is the copied [MyRobotOrderRuleBean] (same rules the original
+     * assistant loads through `MyRobotOrderRuleBean.getRuleDataList`).
+     */
+    private val rulesByType: Map<Int, List<String>> by lazy {
+        MyRobotOrderRuleBean.getRuleDataList(null).associate { it.type to it.ruleTexts }
+    }
 
-    private val phoneRules = listOf(
-        "输入乘客手机",
-        "尾号验证",
-        "手机尾号后",
-        "手机号后四位",
-        "手机号验证"
-    )
+    private fun ruleKeywords(type: Int): List<String> =
+        rulesByType[type] ?: emptyList()
+
+    // Order matters: trip state rules are checked before listening rules, matching the original.
+    private val bottomRules: List<Rule> by lazy {
+        listOf(
+            OrderTypes.TYPE_ARRIVE_END,
+            OrderTypes.TYPE_START_NEW_ORDER,
+            OrderTypes.TYPE_LISTENING,
+            OrderTypes.TYPE_NEED_START_LISTEN
+        ).map { Rule(it, ruleKeywords(it)) }
+    }
+
+    private val phoneRules: List<String> by lazy {
+        ruleKeywords(OrderTypes.TYPE_PHONE_NUMBER)
+    }
 
     private val confirmPrefixes = listOf("自动", "继续", "仍要", "确认", "确定")
     private val confirmWords = listOf("确认", "确定", "完成", "上车", "接到乘客", "开始行程")
@@ -56,16 +47,8 @@ object OrderTextRules {
     private fun chineseOnly(text: String): String =
         text.replace(Regex("[^\\u4e00-\\u9fa5]"), "")
 
-    fun containsOrdered(text: String, keywords: String): Boolean {
-        if (text.isEmpty() || keywords.isEmpty()) return false
-        var lastIndex = -1
-        for (ch in keywords) {
-            val index = text.indexOf(ch, lastIndex + 1)
-            if (index < 0) return false
-            lastIndex = index
-        }
-        return true
-    }
+    fun containsOrdered(text: String, keywords: String): Boolean =
+        MyRobotOrderHelper.isKeywordsInOrder(text, keywords)
 
     /**
      * OCR frequently confuses visually similar characters. The map is only applied when the raw

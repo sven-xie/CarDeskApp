@@ -1,6 +1,8 @@
 package com.sven.cardesk.core.base;
 
 
+import com.sven.cardesk.BuildConfig;
+
 public class CommonCastUtils {
     public static String curMainWindowAppPackageName = "";
 
@@ -89,6 +91,11 @@ public class CommonCastUtils {
         if (packageName == null || packageName.trim().isEmpty()) {
             return false;
         }
+
+        if (BuildConfig.DEBUG) {
+            return true;
+        }
+
         if (packageName.equals("com.xiaolachuxing.driver")) {
             // 小拉出行
             return false;

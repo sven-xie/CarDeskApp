@@ -1,6 +1,7 @@
 package com.sven.cardesk.orderassistant
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -9,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.order.AccessibilityServiceHelper
 
 /**
  * Optional accelerator for the order assistant.
@@ -48,11 +50,24 @@ class OrderAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // Hand our service-bound UiAutomation to the copied pipeline so its accessibility window
+        // queries work (a normal app cannot connect a UiAutomationConnection by itself).
+        runCatching {
+            // getUiAutomation(int) is not part of the public SDK; obtain it reflectively.
+            val method = AccessibilityService::class.java
+                .getMethod("getUiAutomation", Int::class.javaPrimitiveType)
+            val automation = method.invoke(
+                this,
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            )
+            AccessibilityServiceHelper.getInstance().attachUiAutomation(automation)
+        }.onFailure { AppLog.i("OrderAccessibilityService attachUiAutomation failed: $it") }
         AppLog.i("OrderAccessibilityService connected")
     }
 
     override fun onDestroy() {
         instance = null
+        runCatching { AccessibilityServiceHelper.getInstance().detachUiAutomation() }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
