@@ -103,6 +103,7 @@ class WindowGlRenderer {
         ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
     private var blackCount = 0
     private var normalCount = 0
+
     @Volatile
     private var blackPage = false
     private var ocrFbo = 0
@@ -117,29 +118,16 @@ class WindowGlRenderer {
         ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
     private val transformMatrix = FloatArray(16)
     private var lastHashAt = 0L
-    private var renderScheduled = false
     private var flipY = 1f
     private var loggedTransform = false
 
     @Volatile
     private var hasFrame = false
 
-    private val renderRunnable = Runnable {
-        renderScheduled = false
-        renderFrame()
-    }
-
     fun isRunning(): Boolean = running
 
     fun setListener(value: Listener?) {
         listener = value
-        if (value != null && hasFrame) {
-            handler?.post {
-                if (running) {
-                    runCatching { computeHash() }
-                }
-            }
-        }
     }
 
     fun setRoi(left: Float, top: Float, right: Float, bottom: Float) {
@@ -527,7 +515,7 @@ class WindowGlRenderer {
         val surfaceTexture = SurfaceTexture(inputTextureId)
         surfaceTexture.setDefaultBufferSize(width, height)
         surfaceTexture.setOnFrameAvailableListener(
-            { scheduleRender() },
+            { renderFrame() },
             handler
         )
         inputSurfaceTexture = surfaceTexture
@@ -624,13 +612,6 @@ class WindowGlRenderer {
             return false
         }
         return true
-    }
-
-    private fun scheduleRender() {
-        if (!running) return
-        if (renderScheduled) return
-        renderScheduled = true
-        handler?.post(renderRunnable)
     }
 
     private fun renderFrame() {
