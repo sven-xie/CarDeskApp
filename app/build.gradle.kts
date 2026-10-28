@@ -111,6 +111,18 @@ android {
     }
 }
 
+// 把 ViewBinding 生成目录注册为该变体的源码目录。
+// 某些 Android Studio 版本不会自动索引 AGP 生成目录，导致 ActivityXxxBinding
+// 在 IDE 中报红（命令行编译正常）；显式注册后 IDE 可以正常解析。
+androidComponents {
+    onVariants { variant ->
+        val generatedDir = project.layout.buildDirectory
+            .dir("generated/data_binding_base_class_source_out/${variant.name}/out")
+            .get().asFile
+        variant.sources.java?.addStaticSourceDirectory(generatedDir.absolutePath)
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
