@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <permissions>
     <privapp-permissions package="com.sven.cardesk">
-        <!-- Needed to inject touch events into the virtual app windows. -->
+        <!-- 用于向虚拟应用窗口注入触摸事件。 -->
         <permission name="android.permission.INJECT_EVENTS" />
-        <!-- Android 10 task/stack control used by CarDesk's window manager. -->
+        <!-- CarDesk 窗口管理器使用 Android 10 的任务/栈控制能力。 -->
         <permission name="android.permission.MANAGE_ACTIVITY_STACKS" />
         <permission name="android.permission.GET_TASKS" />
         <permission name="android.permission.REAL_GET_TASKS" />
         <permission name="android.permission.REMOVE_TASKS" />
         <permission name="android.permission.INTERNAL_SYSTEM_WINDOW" />
         <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
-        <!-- Needed to create a trusted, secure virtual display for app windows. -->
+        <!-- 用于为应用窗口创建可信、安全的虚拟显示。 -->
         <permission name="android.permission.ADD_TRUSTED_DISPLAY" />
         <permission name="android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY" />
         <permission name="android.permission.MANAGE_ACTIVITY_TASKS" />
-        <!-- Needed when a virtual window hosts a FLAG_SECURE app. -->
+        <!-- 当虚拟窗口承载 FLAG_SECURE 应用时需要。 -->
         <permission name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT" />
         <permission name="android.permission.CAPTURE_VIDEO_OUTPUT" />
-        <!-- CPU usage / kernel temperature via HardwarePropertiesManager. -->
+        <!-- 通过 HardwarePropertiesManager 获取 CPU 使用率/内核温度。 -->
         <permission name="android.permission.DEVICE_POWER" />
-        <!-- Closing a CarDesk window stops the app before releasing its display. -->
+        <!-- 关闭 CarDesk 窗口时，在释放虚拟屏之前停止对应应用。 -->
         <permission name="android.permission.FORCE_STOP_PACKAGES" />
-        <!-- Silent self-update through PackageInstaller. -->
+        <!-- 通过 PackageInstaller 进行静默自更新。 -->
         <permission name="android.permission.INSTALL_PACKAGES" />
-        <!-- Read and control media sessions shown in the Dock. -->
+        <!-- 读取并控制 Dock 中展示的媒体会话。 -->
         <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
-        <!-- Enable the notification-listener fallback for media sessions. -->
+        <!-- 启用媒体会话的通知监听回退方案。 -->
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
     </privapp-permissions>

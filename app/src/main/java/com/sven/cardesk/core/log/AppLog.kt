@@ -22,7 +22,7 @@ object AppLog {
     fun init(context: Context) {
         val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "log")
         if (!dir.exists() && !dir.mkdirs()) {
-            Log.w(TAG, "Unable to create log directory: ${dir.absolutePath}")
+            Log.w(TAG, "AppLog 无法创建日志目录：${dir.absolutePath}")
             return
         }
         logDir = dir

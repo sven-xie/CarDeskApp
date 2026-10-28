@@ -14,12 +14,17 @@ import android.util.Log
 import android.view.Display
 import android.view.WindowManager
 import com.sven.cardesk.SecondaryLauncherActivity
+import com.sven.cardesk.core.log.AppLog
 import kotlin.math.roundToInt
 
 object SecondaryDisplayManager {
 
     private const val TAG = "SecondaryDisplay"
+    private const val PIN_FAILURE_LOG_INTERVAL_MS = 30_000L
     const val WINDOW_DISPLAY_PREFIX = "MyCarDesk-window-"
+
+    @Volatile
+    private var lastPinFailureLogAt = 0L
 
     data class DisplayInfo(
         val display: Display,
@@ -48,8 +53,15 @@ object SecondaryDisplayManager {
     }
 
     fun getDisplayInfo(context: Context): DisplayInfo? {
-        val display = getSecondaryDisplay(context) ?: return null
+        val display = getSecondaryDisplay(context) ?: run {
+            AppLog.w("SecondaryDisplayManager 未找到可用的副屏")
+            return null
+        }
         val metrics = displayMetrics(context, display)
+        AppLog.i(
+            "SecondaryDisplayManager 找到副屏 ${display.name} " +
+                    "displayId=${display.displayId} ${metrics.widthPixels}x${metrics.heightPixels}"
+        )
         return DisplayInfo(
             display = display,
             name = display.name,
@@ -66,16 +78,26 @@ object SecondaryDisplayManager {
     ): LaunchResult {
         val packageManager = context.packageManager
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: return LaunchResult.NoLaunchIntent
+            ?: run {
+                AppLog.w("SecondaryDisplayManager 未找到 $packageName 的启动 Intent")
+                return LaunchResult.NoLaunchIntent
+            }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         val display = getSecondaryDisplay(context)
         if (display == null) {
+            AppLog.w("SecondaryDisplayManager 未找到副屏，无法启动 $packageName")
             return if (isDebuggable(context)) {
                 runCatching { context.startActivity(launchIntent) }
                     .fold(
-                        onSuccess = { LaunchResult.LaunchedPrimaryDebug(label) },
-                        onFailure = { LaunchResult.Failed(it.message ?: "Unable to start app") }
+                        onSuccess = {
+                            AppLog.i("SecondaryDisplayManager 副屏缺失，已在主屏启动 $packageName（调试包）")
+                            LaunchResult.LaunchedPrimaryDebug(label)
+                        },
+                        onFailure = {
+                            AppLog.e("SecondaryDisplayManager 启动 $packageName 失败", it)
+                            LaunchResult.Failed(it.message ?: "Unable to start app")
+                        }
                     )
             } else {
                 LaunchResult.NoSecondary
@@ -88,9 +110,14 @@ object SecondaryDisplayManager {
 
         return runCatching {
             context.startActivity(launchIntent, options.toBundle())
+            AppLog.i("SecondaryDisplayManager 启动 $packageName 到副屏 ${display.name}")
             LaunchResult.LaunchedSecondary(display.name)
         }.getOrElse {
             Log.w(TAG, "Unable to launch $packageName on display ${display.displayId}", it)
+            AppLog.e(
+                "SecondaryDisplayManager 启动 $packageName 到副屏 ${display.displayId} 失败",
+                it
+            )
             LaunchResult.Failed(it.message ?: "Unable to start app")
         }
     }
@@ -107,9 +134,9 @@ object SecondaryDisplayManager {
     }
 
     /**
-     * Finish tasks hosted by one of CarDesk's virtual displays before the
-     * display is released. Combined with VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL,
-     * this prevents ActivityTaskManager from moving the task to the default display.
+     * 在释放虚拟屏之前，结束由 CarDesk 某个虚拟屏承载的任务。
+     * 配合 VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL 使用，
+     * 可防止 ActivityTaskManager 将任务迁移到默认屏幕。
      */
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun finishTasksOnDisplay(displayId: Int) {
@@ -126,7 +153,7 @@ object SecondaryDisplayManager {
             }
     }
 
-    /** True when the app currently owns a task on the requested display. */
+    /** 当应用当前在目标屏幕上拥有任务时返回 true。 */
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun hasTaskOnDisplay(packageName: String, displayId: Int): Boolean {
         val service = activityTaskService() ?: return false
@@ -176,7 +203,7 @@ object SecondaryDisplayManager {
         }.getOrDefault(emptyList())
     }
 
-    /** True when the app owns a task on any display (used to avoid launching twice). */
+    /** 当应用在任意屏幕上拥有任务时返回 true（用于避免重复启动）。 */
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun hasTaskForPackage(packageName: String): Boolean {
         val service = activityTaskService() ?: return false
@@ -184,9 +211,10 @@ object SecondaryDisplayManager {
     }
 
     /**
-     * Keep all tasks of the hosted app on its virtual display. Some apps start helper
-     * activities with NEW_TASK through a service/application context, which can otherwise
-     * default to display 0. This runs as a lightweight watchdog while the window is active.
+     * 把被托管应用的所有任务保持在它的虚拟屏上。部分应用会通过
+     * service/application context 以 NEW_TASK 启动辅助 Activity，否则
+     * 这些 Activity 会默认落到 display 0。窗口处于活动状态时，该方法
+     * 作为轻量看门狗持续运行。
      */
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun pinTasksToDisplay(packageName: String, displayId: Int): Int {
@@ -204,6 +232,20 @@ object SecondaryDisplayManager {
         }
         if (moved > 0) {
             Log.i(TAG, "Moved $moved task(s) of $packageName to display $displayId")
+            AppLog.i(
+                "SecondaryDisplayManager 固定 $packageName 的任务到副屏 displayId=$displayId，" +
+                        "迁移 $moved/${tasks.size} 个任务"
+            )
+        } else if (tasks.isNotEmpty()) {
+            // 看门狗每 700ms 轮询一次，迁移持续失败时限制日志频率，避免刷屏。
+            val now = System.currentTimeMillis()
+            if (now - lastPinFailureLogAt >= PIN_FAILURE_LOG_INTERVAL_MS) {
+                lastPinFailureLogAt = now
+                AppLog.w(
+                    "SecondaryDisplayManager 固定 $packageName 的任务失败，" +
+                            "displayId=$displayId 仍有 ${tasks.size} 个任务停留在默认屏幕"
+                )
+            }
         }
         return moved
     }
@@ -234,7 +276,13 @@ object SecondaryDisplayManager {
                     method.parameterTypes.size == 2 &&
                     method.parameterTypes[0] == Int::class.javaPrimitiveType &&
                     method.parameterTypes[1] == Int::class.javaPrimitiveType
-        } ?: return false
+        } ?: run {
+            AppLog.w(
+                "SecondaryDisplayManager 迁移任务 taskId=$taskId 失败，" +
+                        "当前系统缺少 moveRootTaskToDisplay"
+            )
+            return false
+        }
         return runCatching {
             moveRootTaskToDisplay.invoke(service, taskId, displayId)
         }.isSuccess
@@ -359,9 +407,9 @@ object SecondaryDisplayManager {
     }
 
     /**
-     * Best-effort live resize of the running task on the secondary display.
-     * Some Android builds do not expose this as a public API; failure is logged and does not
-     * affect the next launch, which always uses the latest width ratio.
+     * 尽力对副屏上正在运行的任务做实时调整大小。
+     * 部分 Android 版本未将此外露为公开 API；失败会被记录日志，且不影响
+     * 下次启动（下次启动总是使用最新的宽度比例）。
      */
     fun applyWindowWidth(context: Context, widthRatio: Float) {
         val display = getSecondaryDisplay(context) ?: return
@@ -371,9 +419,9 @@ object SecondaryDisplayManager {
     }
 
     /**
-     * Best-effort immediate resize of the app task hosted on a virtual display.
-     * VirtualDisplay.resize alone can leave the task bounds stale on some Android
-     * versions, which makes the hosted app reflow a couple of seconds late.
+     * 尽力立即调整虚拟屏上所托管应用任务的大小。
+     * 在某些 Android 版本上，仅调用 VirtualDisplay.resize 会留下过期的任务
+     * 边界，导致被托管应用延迟数秒才重新布局。
      */
     fun resizeTaskOnDisplay(displayId: Int, width: Int, height: Int) {
         if (displayId == Display.DEFAULT_DISPLAY || width <= 0 || height <= 0) return

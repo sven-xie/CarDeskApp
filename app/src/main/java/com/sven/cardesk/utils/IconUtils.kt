@@ -14,8 +14,8 @@ object IconUtils {
     private const val ICON_SIZE = 192
 
     /**
-     * Rasterizes the icon exactly as the system returns it. Used by the app-list cache so the
-     * stored logo keeps its original artwork, background and proportions.
+     * 按系统返回的原始尺寸栅格化图标。应用列表缓存使用该方法，
+     * 使保存的图标保留原始图案、背景与比例。
      */
     fun originalBitmap(drawable: Drawable): Bitmap {
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_SIZE
@@ -24,9 +24,8 @@ object IconUtils {
     }
 
     /**
-     * Applies a rounded display mask without modifying the original cached icon. App-list
-     * surfaces call this when binding so every installed-app logo is shown with the same
-     * rounded corners while the cache keeps the untouched source image.
+     * 在显示时应用圆角遮罩，且不修改已缓存的原始图标。应用列表在绑定数据时调用，
+     * 使所有已安装应用图标呈现一致的圆角，同时缓存中仍保留未经处理的原始图像。
      */
     fun roundedForDisplay(context: Context, drawable: Drawable): Drawable {
         if (drawable is RoundedBitmapDrawable) return drawable
@@ -41,8 +40,8 @@ object IconUtils {
     }
 
     /**
-     * Renders a drawable into a rounded bitmap. Only used by surfaces that explicitly need a
-     * rounded mask (e.g. the dock logo); installed-app icons keep their original artwork.
+     * 将 Drawable 渲染为圆角位图。仅用于明确需要圆角遮罩的界面
+     * （例如 Dock 栏图标）；已安装应用图标保留原始图案。
      */
     fun rounded(context: Context, drawable: Drawable): Drawable {
         val bitmap = drawable.toBitmap(ICON_SIZE, ICON_SIZE)

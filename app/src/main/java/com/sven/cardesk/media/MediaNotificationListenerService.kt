@@ -1,10 +1,22 @@
 package com.sven.cardesk.media
 
 import android.service.notification.NotificationListenerService
+import com.sven.cardesk.core.log.AppLog
 
 /**
- * Optional fallback for non-platform builds. On the system image CarDesk uses
- * MEDIA_CONTENT_CONTROL directly; if notification access is granted instead,
- * MediaSessionManager can use this component to observe media sessions.
+ * 面向非平台签名构建的可选回退方案。在系统镜像上 CarDesk 直接使用
+ * MEDIA_CONTENT_CONTROL；如果改为授予通知使用权，
+ * MediaSessionManager 即可通过该组件观察媒体会话。
  */
-class MediaNotificationListenerService : NotificationListenerService()
+class MediaNotificationListenerService : NotificationListenerService() {
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        AppLog.i("MediaNotificationListenerService 通知监听已连接")
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        AppLog.i("MediaNotificationListenerService 通知监听已断开")
+    }
+}

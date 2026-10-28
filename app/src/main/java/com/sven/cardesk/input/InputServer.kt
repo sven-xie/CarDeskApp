@@ -7,17 +7,18 @@ import android.os.Parcel
 import android.os.Process
 import android.view.InputEvent
 import android.view.MotionEvent
+import com.sven.cardesk.core.log.AppLog
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 
 /**
- * Minimal scrcpy-style input server.
+ * 极简的 scrcpy 风格输入服务。
  *
- * Started by the app through `su -c app_process` with the app APK on the classpath.
- * It runs as root/shell and injects MotionEvents into the target virtual display,
- * bypassing the per-app INJECT_EVENTS check.
+ * 由应用通过 `su -c app_process` 启动，应用 APK 位于 classpath 上。
+ * 它以 root/shell 身份运行，把 MotionEvent 注入目标虚拟屏，
+ * 从而绕过按应用检查的 INJECT_EVENTS 权限。
  */
 object InputServer {
 
@@ -29,9 +30,14 @@ object InputServer {
             allowHiddenApis()
             val address = InetAddress.getByName("127.0.0.1")
             ServerSocket(port, 1, address).use { server ->
+                AppLog.i("InputServer 输入服务已启动，端口=$port uid=${Process.myUid()}")
                 server.accept().use { client ->
                     val input = DataInputStream(client.getInputStream())
-                    if (input.readUTF() != token) return
+                    if (input.readUTF() != token) {
+                        AppLog.w("InputServer 客户端令牌校验失败，拒绝连接，端口=$port")
+                        return
+                    }
+                    AppLog.i("InputServer 客户端已连接，端口=$port")
                     val output = DataOutputStream(client.getOutputStream())
                     val injector = Injector()
                     val resizer = TaskResizer()
@@ -95,6 +101,7 @@ object InputServer {
             }
         } catch (error: Throwable) {
             System.err.println("MyCarDesk input server stopped: ${error.message}")
+            AppLog.e("InputServer 输入服务异常退出", error)
         }
     }
 
@@ -178,9 +185,9 @@ object InputServer {
     }
 
     /**
-     * Starts an activity through IActivityManager, matching the CarPhoneExtention/shizuku
-     * approach. Only launchDisplayId is set on ActivityOptions; adding windowing/display flags
-     * there is not supported on several ROMs and would make the binder call fail.
+     * 通过 IActivityManager 启动 Activity，与 CarPhoneExtention/shizuku 的
+     * 做法一致。ActivityOptions 仅设置 launchDisplayId；在部分 ROM 上
+     * 追加窗口/显示标记不受支持，并会导致 binder 调用失败。
      */
     private class ActivityLauncher {
         private val service: Any? = runCatching {
@@ -233,9 +240,9 @@ object InputServer {
                     .toBundle()
             }.getOrNull() ?: return false
 
-            // `startActivityAsUser` validates that callingPackage belongs to the caller UID.
-            // `am` hardcodes com.android.shell, which is why running it as the app UID fails.
-            // Pick a package that matches this process instead.
+            // `startActivityAsUser` 会校验 callingPackage 是否属于调用方 UID。
+            // `am` 硬编码为 com.android.shell，这就是以应用 UID 运行它的失败原因。
+            // 因此改为选择一个与本进程匹配的包名。
             val myUid = Process.myUid()
             val candidates: Array<String?> = when (myUid) {
                 0 -> arrayOf(null, "com.android.shell", "com.sven.cardesk")

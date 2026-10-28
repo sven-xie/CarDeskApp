@@ -6,18 +6,18 @@ import com.sven.cardesk.order.MyRobotOrderRuleBean
 import kotlin.math.max
 
 /**
- * Rule engine ported from MyCar/CarPhoneExtention.
+ * 从 MyCar/CarPhoneExtention 移植的规则引擎。
  *
- * The engine only needs text lines + bounds. Text may come from OCR or a faster accessibility
- * snapshot, so both paths share exactly the same judgement rules.
+ * 引擎只需要文本行 + 边界。文本可能来自 OCR，也可能来自更快的无障碍快照，因此两条路径
+ * 共用完全相同的判定规则。
  */
 object OrderTextRules {
 
     private data class Rule(val type: Int, val keywords: List<String>)
 
     /**
-     * Rule keyword source of truth is the copied [MyRobotOrderRuleBean] (same rules the original
-     * assistant loads through `MyRobotOrderRuleBean.getRuleDataList`).
+     * 规则关键字以复制过来的 [MyRobotOrderRuleBean] 为准
+     * （与原助手通过 `MyRobotOrderRuleBean.getRuleDataList` 加载的是同一份规则）。
      */
     private val rulesByType: Map<Int, List<String>> by lazy {
         MyRobotOrderRuleBean.getRuleDataList(null).associate { it.type to it.ruleTexts }
@@ -26,7 +26,7 @@ object OrderTextRules {
     private fun ruleKeywords(type: Int): List<String> =
         rulesByType[type] ?: emptyList()
 
-    // Order matters: trip state rules are checked before listening rules, matching the original.
+    // 顺序很重要：行程状态规则先于听单规则检查，与原实现一致。
     private val bottomRules: List<Rule> by lazy {
         listOf(
             OrderTypes.TYPE_ARRIVE_END,
@@ -43,7 +43,7 @@ object OrderTextRules {
     private val confirmPrefixes = listOf("自动", "继续", "仍要", "确认", "确定")
     private val confirmWords = listOf("确认", "确定", "完成", "上车", "接到乘客", "开始行程")
 
-    /** Chinese only, matching the original keyword helpers. */
+    /** 仅保留中文，与原实现的关键字处理函数一致。 */
     private fun chineseOnly(text: String): String =
         text.replace(Regex("[^\\u4e00-\\u9fa5]"), "")
 
@@ -51,8 +51,8 @@ object OrderTextRules {
         MyRobotOrderHelper.isKeywordsInOrder(text, keywords)
 
     /**
-     * OCR frequently confuses visually similar characters. The map is only applied when the raw
-     * text did not match a rule, so a correct string can never be damaged.
+     * OCR 经常混淆字形相近的字符。只有原始文本未匹配到规则时才会应用该映射，
+     * 因此正确的字符串不会被破坏。
      */
     private val multiTypoMap = linkedMapOf(
         "休真" to "休息",
@@ -178,10 +178,10 @@ object OrderTextRules {
     }
 
     /**
-     * @param lines groups in bitmap coordinate space (already merged by Y axis)
-     * @param bitmapWidth/bitmapHeight size of the image/text space
-     * @param width/height logical display size
-     * @param allowPhonePrompt only the active trip window may raise a phone-tail prompt
+     * @param lines 位图坐标系中的文本分组（已按 Y 轴合并）
+     * @param bitmapWidth/bitmapHeight 图像/文本空间的尺寸
+     * @param width/height 逻辑显示尺寸
+     * @param allowPhonePrompt 只有当前行程窗口可以触发手机尾号提示
      */
     fun classify(
         packageName: String,
@@ -343,8 +343,7 @@ object OrderTextRules {
         width: Int,
         height: Int
     ): OrderClassification? {
-        // Bottom navigation / status text. Groups are checked from bottom to top because the
-        // listening state control is normally the lowest actionable element.
+        // 底部导航/状态文本。分组从下往上检查，因为听单状态控件通常是最靠下的可操作元素。
         val bottomGroups = groups
             .filter { group ->
                 group.lines.any { it.rect.centerY() >= height * 0.6f }
@@ -354,7 +353,7 @@ object OrderTextRules {
             }
 
         for (group in bottomGroups) {
-            // 神州出行 uses a status switch; its text is not a regular button.
+            // 神州出行使用状态开关，其文本不是普通按钮。
             if (packageName.startsWith(OrderTypes.PACKAGE_UCAR)) {
                 for (line in group.lines) {
                     val text = chineseOnly(line.text)
@@ -395,7 +394,7 @@ object OrderTextRules {
                         if (!matched) continue
                         var rect = Rect(line.rect)
                         if (rule.type == OrderTypes.TYPE_LISTENING) {
-                            // Avoid the radar animation on the left side of listening buttons.
+                            // 避开听单按钮左侧的雷达动画。
                             val minSize = max(minOf(rect.width(), rect.height()), 1)
                             rect = Rect(
                                 (rect.right - minSize * 0.7f).toInt(),
@@ -416,7 +415,7 @@ object OrderTextRules {
             }
         }
 
-        // Generic fallback for small platforms whose copy is not in the rules.
+        // 对规则库中未收录文案的小平台的通用兜底。
         for (group in bottomGroups) {
             for (line in group.lines) {
                 if (line.confidence < 0.2f) continue
@@ -441,8 +440,8 @@ object OrderTextRules {
     }
 
     /**
-     * Finds the confirmation button shown after the phone tail has been typed. Only called while
-     * a phone-tail flow is expected, so unrelated "确认" texts cannot trigger a click.
+     * 查找手机尾号输入完成后出现的确认按钮。仅在预期处于手机尾号流程时调用，
+     * 因此无关的“确认”文本不会触发点击。
      */
     fun classifyPhoneConfirm(
         groups: List<OrderTextGroup>,

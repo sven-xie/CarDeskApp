@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Parcel
 import android.util.Log
 import android.view.MotionEvent
+import com.sven.cardesk.core.log.AppLog
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
@@ -14,8 +15,8 @@ import java.net.Socket
 import java.util.UUID
 
 /**
- * Client for [InputServer]. The server is launched with root and injects events through
- * the framework, so the app does not need the signature-only INJECT_EVENTS permission.
+ * [InputServer] 的客户端。该服务以 root 启动，并通过 framework
+ * 注入事件，因此应用无需仅限签名权限的 INJECT_EVENTS 权限。
  */
 class InputClient(private val context: Context) {
 
@@ -36,7 +37,10 @@ class InputClient(private val context: Context) {
             stopLocked()
             val port = runCatching {
                 ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-            }.getOrNull() ?: return false
+            }.getOrNull() ?: run {
+                AppLog.w("InputClient 启动失败：无法分配本地端口")
+                return false
+            }
             val token = UUID.randomUUID().toString()
             val codePath = context.packageCodePath
             val command = "CLASSPATH=${shellQuote(codePath)} /system/bin/app_process " +
@@ -45,7 +49,11 @@ class InputClient(private val context: Context) {
                 ProcessBuilder("su", "-c", command)
                     .redirectErrorStream(true)
                     .start()
-            }.getOrNull() ?: return false
+            }.getOrNull() ?: run {
+                AppLog.w("InputClient 启动失败：无法通过 su 启动输入服务进程")
+                return false
+            }
+            AppLog.i("InputClient 正在启动输入服务进程，端口=$port")
             process = started
             Thread {
                 runCatching {
@@ -84,6 +92,7 @@ class InputClient(private val context: Context) {
             }
             if (client == null) {
                 Log.w(TAG, "Input server did not start")
+                AppLog.w("InputClient 启动失败：输入服务在 ${SERVER_START_TIMEOUT_MS}ms 内未监听端口 $port")
                 stopLocked()
                 return false
             }
@@ -97,9 +106,11 @@ class InputClient(private val context: Context) {
                 output = stream
                 connected = true
                 Log.d(TAG, "Input server connected on port $port")
+                AppLog.i("InputClient 输入服务连接已建立，端口=$port")
                 true
             }.getOrElse {
                 Log.w(TAG, "Unable to handshake with input server", it)
+                AppLog.e("InputClient 输入服务握手失败，端口=$port", it)
                 runCatching { client.close() }
                 stopLocked()
                 false
@@ -135,9 +146,9 @@ class InputClient(private val context: Context) {
     }
 
     /**
-     * Starts an activity on the target display through the privileged app_process server.
-     * This mirrors CarPhoneExtention: IActivityManager.startActivityAsUser + ActivityOptions
-     * with only launchDisplayId set (no extra display/windowing flags).
+     * 通过特权 app_process 服务在目标屏幕上启动 Activity。
+     * 与 CarPhoneExtention 保持一致：IActivityManager.startActivityAsUser +
+     * 仅设置 launchDisplayId 的 ActivityOptions（不带额外的显示/窗口标记）。
      */
     fun sendStartActivity(intent: Intent, displayId: Int, forceStop: Boolean): Boolean {
         synchronized(lock) {
@@ -227,6 +238,7 @@ class InputClient(private val context: Context) {
     }
 
     private fun stopLocked() {
+        val wasConnected = connected
         connected = false
         runCatching { output?.close() }
         runCatching { input?.close() }
@@ -236,6 +248,9 @@ class InputClient(private val context: Context) {
         socket = null
         runCatching { process?.destroy() }
         process = null
+        if (wasConnected) {
+            AppLog.i("InputClient 输入服务连接已断开")
+        }
     }
 
     private fun shellQuote(value: String): String =

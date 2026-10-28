@@ -19,6 +19,7 @@ object LogReporter {
     )
 
     suspend fun send(context: Context, summary: String, contact: String): SendResult {
+        AppLog.i("LogReporter 开始上报日志反馈")
         val report = buildReport(context, summary, contact)
             ?: return SendResult(false, null, "日志整理失败")
         val body = buildString {
@@ -32,9 +33,10 @@ object LogReporter {
         val result = AutoMailSender.send("车小伴日志上报", body, listOf(report))
         result.onSuccess {
             runCatching { report.delete() }
+            AppLog.i("LogReporter 日志上报成功")
             AnalyticsTracker.track("log_mail_sent")
         }.onFailure {
-            AppLog.e("Unable to send log mail", it)
+            AppLog.e("LogReporter 日志上报失败：${it.message}", it)
             AnalyticsTracker.track("log_mail_failed")
         }
         return SendResult(
@@ -80,6 +82,6 @@ object LogReporter {
                 }
             }
             zipFile
-        }.onFailure { AppLog.e("Unable to build log report", it) }.getOrNull()
+        }.onFailure { AppLog.e("LogReporter 日志压缩包生成失败：${it.message}", it) }.getOrNull()
     }
 }

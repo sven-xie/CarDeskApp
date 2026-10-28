@@ -6,6 +6,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.sven.cardesk.core.log.AppLog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -13,11 +14,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * ML Kit Chinese OCR wrapper.
+ * ML Kit 中文 OCR 封装。
  *
- * The bottom status area is also reduced to a stable float ROI hash (ported from
- * CarPhoneExtention's NewPixelHashDetector). The hash lets the engine reuse a previously
- * recognised trip state without running OCR again on every frame.
+ * 底部状态区域还会被压缩成一个稳定的浮点 ROI hash（移植自
+ * CarPhoneExtention 的 NewPixelHashDetector）。借助该 hash，引擎在没有变化时
+ * 可以复用上一次识别出的行程状态，而不必每帧都执行 OCR。
  */
 object OrderOcrHelper {
 
@@ -27,8 +28,8 @@ object OrderOcrHelper {
 
     fun recognize(bitmap: Bitmap, timeoutMs: Long = 5_000L): List<OrderTextGroup>? {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
-        // ML Kit keeps a reference to the input image until the task completes. Use a private
-        // copy so the caller can safely recycle its capture bitmap even if the task times out.
+        // ML Kit 在任务完成前会持有输入图像的引用。这里使用一份私有拷贝，
+        // 这样即使任务超时，调用方也能安全回收自己采集的 bitmap。
         val inputBitmap = runCatching {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         }.getOrNull() ?: return null
@@ -46,6 +47,7 @@ object OrderOcrHelper {
                     latch.countDown()
                 }
                 .addOnFailureListener {
+                    AppLog.w("OrderOcrHelper OCR 识别失败：${it.message}")
                     release.run()
                     latch.countDown()
                 }
@@ -53,8 +55,12 @@ object OrderOcrHelper {
                     release.run()
                     latch.countDown()
                 }
-            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
-        } catch (_: Throwable) {
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                AppLog.w("OrderOcrHelper OCR 识别超时 timeoutMs=$timeoutMs")
+                return null
+            }
+        } catch (t: Throwable) {
+            AppLog.e("OrderOcrHelper OCR 识别异常", t)
             return null
         }
         return result

@@ -12,13 +12,13 @@ import androidx.annotation.StringRes
 import kotlin.math.roundToInt
 
 /**
- * Global text toast.
+ * 全局文字 Toast。
  *
- * - Always shown at the top of the screen.
- * - Uses a larger, more readable font for the car display.
- * - Multiple messages are queued and shown one after another.
- * - A repeated message cancels the current toast (and any queued duplicates) and restarts,
- *   so the same prompt never stacks up or waits behind itself.
+ * - 始终显示在屏幕顶部。
+ * - 使用更大、更易读的字号，适配车机屏幕。
+ * - 多条消息排队并依次显示。
+ * - 重复消息会取消当前 Toast（以及队列中的重复项）后重新开始，
+ *   因此同一提示不会堆叠，也不会排在自己后面等待。
  */
 object ToastUtils {
 

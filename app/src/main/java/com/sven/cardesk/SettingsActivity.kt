@@ -12,7 +12,6 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
-import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -34,6 +33,7 @@ import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -182,10 +182,12 @@ class SettingsActivity : AppCompatActivity() {
                     fileName.endsWith(".mov") -> DesktopPreferences.BackgroundType.VIDEO
 
             else -> {
+                AppLog.w("SettingsActivity 无法识别的背景文件类型")
                 toast(getString(R.string.settings_background_unavailable))
                 return
             }
         }
+        AppLog.i("SettingsActivity 已选择${if (type == DesktopPreferences.BackgroundType.VIDEO) "视频" else "图片"}背景")
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -257,7 +259,7 @@ class SettingsActivity : AppCompatActivity() {
                         binding.backgroundPreviewImage.post { drawable.start() }
                     }
                 } catch (error: Exception) {
-                    Log.w(TAG, "Unable to decode background preview", error)
+                    AppLog.w("SettingsActivity 背景预览解码失败：${error.message}")
                     binding.backgroundPreviewImage.visibility = View.GONE
                     binding.backgroundPreviewLabel.visibility = View.VISIBLE
                     binding.backgroundPreviewLabel.text = getString(
@@ -318,12 +320,14 @@ class SettingsActivity : AppCompatActivity() {
                     .setTitle(R.string.settings_logout)
                     .setMessage(R.string.settings_account_hint)
                     .setPositiveButton(R.string.settings_logout) { _, _ ->
+                        AppLog.i("SettingsActivity 用户确认退出登录")
                         LoginStore.clear(this)
                         updateAccount()
                     }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             } else {
+                AppLog.i("SettingsActivity 跳转登录页")
                 startActivity(Intent(this, LoginActivity::class.java))
             }
         }
@@ -520,7 +524,7 @@ class SettingsActivity : AppCompatActivity() {
             null
         }
 
-        // Refresh on every open so newly installed apps are available in the picker.
+        // 每次打开都刷新，确保新安装的应用能出现在选择器中。
         lifecycleScope.launch {
             val refreshed = appRepository.refreshApps()
             if (refreshed.isEmpty()) return@launch
@@ -817,6 +821,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun checkForUpdate() {
         AnalyticsTracker.track("about_check_update_click")
+        AppLog.i("SettingsActivity 开始手动检查更新")
         toast(getString(R.string.about_checking_update))
         binding.checkUpdateButton.isEnabled = false
         lifecycleScope.launch {
@@ -825,6 +830,7 @@ class SettingsActivity : AppCompatActivity() {
             preferences.lastUpdateCheckAt = System.currentTimeMillis()
             updateLastUpdateText()
             if (info == null) {
+                AppLog.w("SettingsActivity 检查更新失败")
                 toast(getString(R.string.about_update_failed))
                 AnalyticsTracker.track(
                     "about_update_result",
@@ -835,16 +841,19 @@ class SettingsActivity : AppCompatActivity() {
             }
             val remote = info.versionCode ?: 0L
             if (remote > current) {
+                AppLog.i("SettingsActivity 发现新版本：$current -> $remote")
                 toast(getString(R.string.about_update_found))
                 val updated = runCatching {
                     AppUpdateManager.checkAndInstallNow(this@SettingsActivity)
                 }.getOrDefault(false)
+                AppLog.i("SettingsActivity 更新安装结果：${if (updated) "成功" else "失败"}")
                 AnalyticsTracker.track(
                     "about_update_result",
                     mapOf("result" to if (updated) "installed" else "failed")
                 )
                 if (!updated) toast(getString(R.string.about_update_failed))
             } else {
+                AppLog.i("SettingsActivity 当前已是最新版本：$current")
                 toast(getString(R.string.about_update_latest))
                 AnalyticsTracker.track(
                     "about_update_result",
@@ -900,9 +909,5 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun toast(message: String) {
         ToastUtils.show(this, message)
-    }
-
-    private companion object {
-        const val TAG = "SettingsActivity"
     }
 }

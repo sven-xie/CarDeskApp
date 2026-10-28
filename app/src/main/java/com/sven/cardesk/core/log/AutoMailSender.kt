@@ -35,6 +35,7 @@ object AutoMailSender {
         content: String,
         attachments: List<File>
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        AppLog.i("AutoMailSender 开始发送邮件，附件 ${attachments.size} 个")
         runCatching {
             check(MailConfig.configured) { "邮件服务未配置" }
             val properties = Properties().apply {
@@ -82,6 +83,9 @@ object AutoMailSender {
                 saveChanges()
             }
             Transport.send(message)
+            AppLog.i("AutoMailSender 邮件发送成功")
+        }.onFailure {
+            AppLog.e("AutoMailSender 邮件发送失败：${it.message}", it)
         }
     }
 }

@@ -186,10 +186,12 @@ class MainActivity : AppCompatActivity() {
         renderMediaState()
         requestRuntimePermissions()
         binding.dock.root.post { applyDockScale() }
+        AppLog.i("MainActivity 界面初始化完成，窗口数=${preferences.windowCount}")
     }
 
     override fun onResume() {
         super.onResume()
+        AppLog.i("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
         refreshGlassBackdrop()
         handler.removeCallbacks(glassRefreshRunnable)
@@ -219,8 +221,8 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
         binding.dock.root.post { applyDockScale() }
-        // Android 10 may dispatch the initial status-bar visibility after
-        // onCreate; re-apply immersive mode once the window is settled.
+        // Android 10 可能在 onCreate 之后才派发初始状态栏可见性事件，
+        // 因此在窗口稳定后再重新应用一次沉浸模式。
         window.decorView.postDelayed({
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 hide(WindowInsetsCompat.Type.systemBars())
@@ -243,6 +245,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        AppLog.i("MainActivity onPause 退到后台，暂停媒体与天气监听")
         OrderAssistantEngine.stop()
         mediaSessionMonitor.stop()
         weatherJob?.cancel()
@@ -290,6 +293,8 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RUNTIME_PERMISSIONS) {
+            val granted = grantResults.count { it == PackageManager.PERMISSION_GRANTED }
+            AppLog.i("MainActivity 权限请求完成：通过 $granted/${grantResults.size}")
             updateConnectivityStatus()
             requestCurrentLocation()
             startWeatherUpdates()
@@ -468,7 +473,10 @@ class MainActivity : AppCompatActivity() {
         val window = binding.windowBoard.windowAt(index) ?: return
         AnalyticsTracker.track("window_fullscreen_click", mapOf("index" to index))
         if (!window.appWindowHost.openOnDefaultDisplay()) {
+            AppLog.w("MainActivity 窗口 ${index + 1} 投屏到主屏失败")
             toast(getString(R.string.window_start_failed))
+        } else {
+            AppLog.i("MainActivity 窗口 ${index + 1} 已投屏到主屏")
         }
     }
 
@@ -585,19 +593,24 @@ class MainActivity : AppCompatActivity() {
         dockBindings.actions.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
         dockBindings.actions.dockSettings.setOnClickListener {
             AnalyticsTracker.track("settings_click")
+            AppLog.i("MainActivity 打开设置页")
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         dockBindings.media.dockPrevious.setOnClickListener {
+            AppLog.i("MainActivity 媒体控制：上一首")
             mediaSessionMonitor.skipToPrevious()
         }
         dockBindings.media.dockNext.setOnClickListener {
+            AppLog.i("MainActivity 媒体控制：下一首")
             mediaSessionMonitor.skipToNext()
         }
         dockBindings.media.dockPlayPause.setOnClickListener {
             if (!MediaNotificationAccess.isEnabled(this)) {
+                AppLog.w("MainActivity 未开启通知使用权，提示授权后可控制媒体")
                 showMediaAccessDialog()
                 return@setOnClickListener
             }
+            AppLog.i("MainActivity 媒体控制：播放/暂停")
             if (mediaState == null) {
                 dispatchMediaPlayKey()
             } else {
@@ -858,8 +871,11 @@ class MainActivity : AppCompatActivity() {
     private fun requestCurrentLocation() {
         LocationProvider.requestCurrent(this) { coordinates ->
             if (coordinates != null) {
+                AppLog.i("MainActivity 已获取当前位置，开始刷新天气")
                 currentCoordinates = coordinates
                 lifecycleScope.launch { fetchWeatherOnce() }
+            } else {
+                AppLog.w("MainActivity 未能获取当前位置，使用默认位置")
             }
         }
     }
@@ -873,12 +889,14 @@ class MainActivity : AppCompatActivity() {
                 Manifest.permission.BLUETOOTH_CONNECT
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            AppLog.w("MainActivity 缺少蓝牙权限，跳转系统设置")
             toast(getString(R.string.dock_bt_unavailable))
             openBluetoothSettings()
             return
         }
         val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
         if (adapter == null) {
+            AppLog.w("MainActivity 蓝牙适配器不可用")
             toast(getString(R.string.dock_bt_unavailable))
             return
         }
@@ -887,9 +905,11 @@ class MainActivity : AppCompatActivity() {
             if (enable) adapter.enable() else adapter.disable()
         }.getOrDefault(false)
         if (!changed) {
+            AppLog.w("MainActivity 切换蓝牙状态失败")
             toast(getString(R.string.dock_toggle_failed))
             openBluetoothSettings()
         } else {
+            AppLog.i("MainActivity 蓝牙状态切换成功：${if (enable) "开启" else "关闭"}")
             handler.postDelayed({ updateConnectivityStatus() }, 500L)
         }
     }
@@ -898,21 +918,25 @@ class MainActivity : AppCompatActivity() {
     private fun toggleWifi() {
         val wifi = wifiManager
         if (wifi == null) {
+            AppLog.w("MainActivity Wi-Fi 服务不可用")
             toast(getString(R.string.dock_wifi_unavailable))
             return
         }
         val enable = runCatching { !wifi.isWifiEnabled }.getOrDefault(true)
         val changed = runCatching { wifi.setWifiEnabled(enable) }.getOrDefault(false)
         if (!changed) {
+            AppLog.w("MainActivity 切换 Wi-Fi 状态失败")
             toast(getString(R.string.dock_toggle_failed))
             openWifiSettings()
         } else {
+            AppLog.i("MainActivity Wi-Fi 状态切换成功：${if (enable) "开启" else "关闭"}")
             handler.postDelayed({ updateConnectivityStatus() }, 500L)
         }
     }
 
     private fun startWeatherUpdates() {
         weatherJob?.cancel()
+        AppLog.i("MainActivity 启动天气定时刷新")
         weatherJob = lifecycleScope.launch {
             while (isActive) {
                 LocationProvider.getLastKnown(this@MainActivity)?.let {
@@ -932,8 +956,10 @@ class MainActivity : AppCompatActivity() {
         )
         if (weather != null) {
             lastWeather = weather
+            AppLog.i("MainActivity 天气刷新成功：${weather.temperatureC}℃ ${weather.description}")
             updateWeatherUi(weather)
         } else if (lastWeather == null) {
+            AppLog.w("MainActivity 天气刷新失败，界面显示暂不可用")
             dockBindings.weather.dockWeatherTemp.text = getString(R.string.weather_unavailable)
             dockBindings.weather.dockWeatherDesc.text = getString(R.string.weather_unavailable)
         }
@@ -1007,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAllAppsPicker(index: Int) {
         val windowIndex = index.coerceIn(0, binding.windowBoard.windowCount - 1)
+        AppLog.i("MainActivity 打开应用选择器，目标窗口=${windowIndex + 1}")
         lifecycleScope.launch {
             var apps = allApps
             if (apps.isEmpty()) {
@@ -1021,10 +1048,11 @@ class MainActivity : AppCompatActivity() {
                 null
             }
 
-            // Opening the full app list always forces a refresh + cache update so a newly
-            // installed app can be selected without restarting the desktop.
+            // 打开完整应用列表时总是强制执行刷新并更新缓存，
+            // 这样桌面运行期间新安装的应用无需重启即可被选中。
             val refreshed = appRepository.refreshApps()
             if (refreshed.isEmpty()) {
+                AppLog.w("MainActivity 应用列表刷新结果为空")
                 if (dialog == null) toast(getString(R.string.apps_empty))
                 return@launch
             }
@@ -1066,6 +1094,7 @@ class MainActivity : AppCompatActivity() {
     private fun openAppDrawer() {
         if (isDrawerOpen) return
         AnalyticsTracker.track("app_drawer_open")
+        AppLog.i("MainActivity 打开应用抽屉")
         isDrawerOpen = true
         binding.appDrawer.animate().cancel()
         binding.appDrawer.visibility = View.VISIBLE
@@ -1093,20 +1122,24 @@ class MainActivity : AppCompatActivity() {
         appsLoadJob = lifecycleScope.launch {
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
-            applyApps(appRepository.refreshIfStale())
+            val refreshed = appRepository.refreshIfStale()
+            AppLog.i("MainActivity 首屏应用加载完成：缓存 ${cached.size} 个，刷新后 ${refreshed.size} 个")
+            applyApps(refreshed)
         }
     }
 
     /**
-     * Force a scan + cache update when the user opens the full app list, so apps installed
-     * while the desktop was running appear immediately.
+     * 用户打开完整应用列表时强制扫描并更新缓存，
+     * 让桌面运行期间新安装的应用立即出现。
      */
     private fun refreshAppsInBackground() {
         if (appsRefreshJob?.isActive == true) return
         appsRefreshJob = lifecycleScope.launch {
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
-            applyApps(appRepository.refreshApps())
+            val refreshed = appRepository.refreshApps()
+            AppLog.i("MainActivity 应用抽屉刷新完成：${refreshed.size} 个应用")
+            applyApps(refreshed)
         }
     }
 
@@ -1150,6 +1183,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (existingWindow >= 0) {
             closeAppDrawer()
+            AppLog.i("MainActivity 应用已在窗口 ${existingWindow + 1} 打开：${app.packageName}")
             toast(getString(R.string.apps_already_open, existingWindow + 1, app.label))
             return false
         }
@@ -1169,6 +1203,7 @@ class MainActivity : AppCompatActivity() {
         persistWindowState()
         board.scrollToWindow(windowIndex)
         closeAppDrawer()
+        AppLog.i("MainActivity 启动应用 ${app.packageName} 到窗口 ${windowIndex + 1}")
         toast(getString(R.string.apps_launched_window, windowIndex + 1, app.label))
         return true
     }
@@ -1419,8 +1454,8 @@ class MainActivity : AppCompatActivity() {
         audioManager.dispatchMediaKeyEvent(
             KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
         )
-        // Some players create their MediaSession a moment after the media key.
-        // Poll briefly so the UI updates even if the session listener is delayed.
+        // 部分播放器会在媒体按键之后才创建 MediaSession，
+        // 因此短暂轮询刷新，确保即使会话监听延迟，界面也能及时更新。
         listOf(400L, 1000L, 2000L, 3500L).forEach { delayMs ->
             handler.postDelayed({ mediaSessionMonitor.refresh() }, delayMs)
         }

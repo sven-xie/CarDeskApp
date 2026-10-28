@@ -1,18 +1,16 @@
 package com.sven.cardesk.core.system
 
-import android.util.Log
+import com.sven.cardesk.core.log.AppLog
 
 /**
- * The virtual app windows need a small number of hidden framework methods:
+ * 虚拟应用窗口需要少量隐藏的系统框架方法：
  * - InputManager.injectInputEvent
  * - MotionEvent.setDisplayId
  *
- * In a platform build these are normally available. This exemption is a fallback for
- * system images that enforce hidden API filtering for platform-signed apps.
+ * 在系统定制构建中这些方法通常可用。此豁免仅作为回退方案，
+ * 用于对平台签名应用仍启用隐藏 API 过滤的系统镜像。
  */
 object HiddenApiAccess {
-
-    private const val TAG = "HiddenApiAccess"
 
     fun allow() {
         runCatching {
@@ -41,8 +39,9 @@ object HiddenApiAccess {
                     "Landroid/app/TaskInfo;"
                 )
             )
+            AppLog.i("HiddenApiAccess 已申请隐藏 API 豁免")
         }.onFailure {
-            Log.d(TAG, "Hidden API exemptions are unavailable", it)
+            AppLog.w("HiddenApiAccess 隐藏 API 豁免不可用：${it.message}")
         }
     }
 }

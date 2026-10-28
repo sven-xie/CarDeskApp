@@ -3,12 +3,12 @@ package com.sven.cardesk.order;
 public final class Pointer {
 
     /**
-     * Pointer id as received from the client.
+     * 从客户端接收到的 pointer id。
      */
     private final long id;
 
     /**
-     * Local pointer id, using the lowest possible values to fill the {@link android.view.MotionEvent.PointerProperties PointerProperties}.
+     * 本地 pointer id，使用尽可能小的值以填充 {@link android.view.MotionEvent.PointerProperties PointerProperties}。
      */
     private final int localId;
 

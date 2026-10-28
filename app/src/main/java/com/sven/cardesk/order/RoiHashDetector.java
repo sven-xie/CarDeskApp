@@ -1,5 +1,7 @@
 package com.sven.cardesk.order;
 
+import com.sven.cardesk.core.base.CommonLogUtils;
+
 /**
  * ROI Hash检测器（组合PixelHashDetector和StructureHashDetector）
  * 两级检测策略：
@@ -43,12 +45,13 @@ public class RoiHashDetector {
     }
 
     // =========================================
-    // INIT
+    // 初始化
     // =========================================
     private float lastPixelHash;
     private float lastTempPixelHash;
 
     public void init(float bottomHeightScale) {
+        CommonLogUtils.i("RoiHashDetector 开始初始化，bottomHeightScale=" + bottomHeightScale);
         pixelDetector.init(bottomHeightScale);
         // 设置像素检测回调
         pixelDetector.setListener(new NewPixelHashDetector.Listener() {
@@ -118,7 +121,7 @@ public class RoiHashDetector {
     }
 
     // =========================================
-    // DETECT
+    // 检测
     // =========================================
 
     public void detect(int oesTex, float[] matrix) {
@@ -127,7 +130,7 @@ public class RoiHashDetector {
     }
 
     // =========================================
-    // CONFIG
+    // 配置
     // =========================================
 
     public void setListener(Listener listener) {
@@ -171,10 +174,11 @@ public class RoiHashDetector {
     }
 
     // =========================================
-    // RELEASE
+    // 释放
     // =========================================
 
     public void release() {
+        CommonLogUtils.i("RoiHashDetector 释放检测器资源");
         pixelDetector.release();
         listener = null;
     }

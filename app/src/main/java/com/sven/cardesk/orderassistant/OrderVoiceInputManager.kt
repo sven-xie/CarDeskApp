@@ -11,10 +11,10 @@ import android.speech.SpeechRecognizer
 import com.sven.cardesk.core.log.AppLog
 
 /**
- * Voice capture for the "报手机尾号" flow.
+ * “报手机尾号”流程的语音采集。
  *
- * The desktop hosts the driver app on a virtual display, so after recognition we inject the
- * digits into that display instead of relying on the phone's IME.
+ * 桌面端把司机 App 运行在虚拟显示上，因此识别完成后直接把数字注入该显示，
+ * 而不依赖手机输入法。
  */
 class OrderVoiceInputManager(context: Context) {
 
@@ -36,7 +36,9 @@ class OrderVoiceInputManager(context: Context) {
     ) {
         mainHandler.post {
             if (listening) return@post
+            AppLog.i("OrderVoiceInputManager 启动语音输入")
             if (!isAvailable()) {
+                AppLog.w("OrderVoiceInputManager 语音识别服务不可用")
                 onError("当前车机未安装语音识别服务")
                 return@post
             }
@@ -46,6 +48,7 @@ class OrderVoiceInputManager(context: Context) {
                 SpeechRecognizer.createSpeechRecognizer(appContext)
             }.getOrNull()
             if (created == null) {
+                AppLog.e("OrderVoiceInputManager 语音识别器创建失败")
                 onError("语音识别初始化失败")
                 return@post
             }
@@ -53,6 +56,7 @@ class OrderVoiceInputManager(context: Context) {
             created.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     listening = true
+                    AppLog.i("OrderVoiceInputManager 麦克风就绪，等待用户说话")
                 }
 
                 override fun onBeginningOfSpeech() = Unit
@@ -74,14 +78,17 @@ class OrderVoiceInputManager(context: Context) {
                         ?.firstOrNull()
                         .orEmpty()
                     if (text.isBlank()) {
+                        AppLog.w("OrderVoiceInputManager 语音识别结果为空")
                         onError("没有听清，请再说一次")
                     } else {
+                        AppLog.i("OrderVoiceInputManager 语音识别完成，文本长度=${text.length}")
                         onResult(text)
                     }
                 }
 
                 override fun onError(error: Int) {
                     listening = false
+                    AppLog.w("OrderVoiceInputManager 语音识别出错 error=$error")
                     onError(errorMessage(error))
                 }
 
@@ -118,6 +125,7 @@ class OrderVoiceInputManager(context: Context) {
     fun stop() {
         mainHandler.post {
             listening = false
+            AppLog.i("OrderVoiceInputManager 停止语音输入")
             runCatching { recognizer?.stopListening() }
         }
     }
@@ -125,6 +133,7 @@ class OrderVoiceInputManager(context: Context) {
     fun release() {
         mainHandler.post {
             listening = false
+            AppLog.i("OrderVoiceInputManager 释放语音输入资源")
             releaseRecognizer()
         }
     }

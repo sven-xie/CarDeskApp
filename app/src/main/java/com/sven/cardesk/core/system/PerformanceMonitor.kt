@@ -13,12 +13,11 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /**
- * Best-effort system performance sampler for the bottom bar.
+ * 底部状态栏使用的系统性能采样器，尽可能获取可用数据。
  *
- * CPU usage and device temperatures use HardwarePropertiesManager (the same
- * data the framework exposes to privileged system apps); memory uses
- * ActivityManager. /proc and thermal sysfs are kept as fallbacks but are
- * normally blocked by SELinux for platform_app.
+ * CPU 使用率与设备温度来自 HardwarePropertiesManager（与系统框架向特权系统应用
+ * 暴露的数据一致）；内存来自 ActivityManager。/proc 与 thermal sysfs 作为回退方案，
+ * 但对 platform_app 通常会被 SELinux 拦截。
  */
 class PerformanceMonitor(context: Context) {
 
@@ -74,9 +73,9 @@ class PerformanceMonitor(context: Context) {
     }
 
     /**
-     * Fallback for emulator images where HardwarePropertiesManager has no
-     * CPU usage HAL: report this process's CPU usage. On a real car device
-     * the system-wide value from HardwarePropertiesManager is used first.
+     * 针对 HardwarePropertiesManager 没有 CPU 使用率 HAL 的模拟器镜像的回退方案：
+     * 上报本进程的 CPU 使用率。在真实车机设备上优先使用
+     * HardwarePropertiesManager 提供的整机数值。
      */
     private fun readAppCpu(): Int? {
         val cpu = Process.getElapsedCpuTime()
@@ -175,7 +174,7 @@ class PerformanceMonitor(context: Context) {
         return readSysfsTemperature() ?: readBatteryTemperature()
     }
 
-    /** Sticky battery broadcast, readable by a privileged app without location. */
+    /** 粘性电池广播，特权应用无需定位权限即可读取。 */
     private fun readBatteryTemperature(): Float? {
         val intent = runCatching {
             appContext.registerReceiver(

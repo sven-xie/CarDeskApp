@@ -1,6 +1,7 @@
 package com.sven.cardesk.update
 
 import android.content.Context
+import com.sven.cardesk.core.log.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -12,10 +13,19 @@ object UpdateRepository {
         val versionCode = currentVersionCode(context)
         val url = "${UpdateConfig.MANIFEST_URL}?packageName=${context.packageName}" +
                 "&versionCode=$versionCode"
-        runCatching { api.check(url) }
+        AppLog.i("UpdateRepository 开始检查更新，当前版本：$versionCode")
+        val envelope = runCatching { api.check(url) }
+            .onFailure {
+                AppLog.w("UpdateRepository 更新检查请求失败：${it.message}")
+            }
             .getOrNull()
-            ?.takeIf { it.code == 200 }
-            ?.data
+        val info = envelope?.takeIf { it.code == 200 }?.data
+        if (info == null) {
+            AppLog.w("UpdateRepository 更新检查未返回有效数据：code=${envelope?.code}")
+        } else {
+            AppLog.i("UpdateRepository 更新检查成功，远端版本：${info.versionCode}")
+        }
+        info
     }
 
     fun currentVersionCode(context: Context): Long {

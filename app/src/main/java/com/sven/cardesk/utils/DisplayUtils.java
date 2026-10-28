@@ -46,7 +46,7 @@ public class DisplayUtils {
     }
 
     /**
-     * dip or dp to px, keeping the fractional part.
+     * dip 或 dp 转 px，保留小数部分。
      */
     public static float dip2pxF(float dipValue) {
         return dipValue * Utils.getContext().getResources().getDisplayMetrics().density;

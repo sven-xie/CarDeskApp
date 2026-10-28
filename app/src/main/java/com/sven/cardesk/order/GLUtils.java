@@ -14,7 +14,7 @@ public final class GLUtils {
     private static final boolean DEBUG = false;
 
     private GLUtils() {
-        // not instantiable
+        // 不允许实例化
     }
 
     public static int createProgram(String vertexSource, String fragmentSource) {
@@ -89,7 +89,7 @@ public final class GLUtils {
     }
 
     /**
-     * Throws a runtime exception if {@link GLES20#glGetError()} returns an error (useful for debugging).
+     * 当 {@link GLES20#glGetError()} 返回错误时抛出运行时异常（便于调试）。
      */
     public static void checkGlError() {
         if (DEBUG) {

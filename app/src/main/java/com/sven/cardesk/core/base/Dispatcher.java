@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class Dispatcher {
     private static final String TAG = "Dispatcher";
 
-    /*********************** copy form AsyncTask start ***********************/
+    /*********************** 复制自 AsyncTask 开始 ***********************/
     private static final int CPU_COUNT = Runtime.getRuntime().availableProcessors();
     private static final int CORE_POOL_SIZE = Math.max(2, Math.min(CPU_COUNT - 1, 4));
     private static final int MAXIMUM_POOL_SIZE = CPU_COUNT * 2 + 1;
@@ -46,11 +46,11 @@ public class Dispatcher {
     }
 
     /**
-     * An {@link ExecutorService} that can be used to execute tasks in parallel.
+     * 一个可用于并行执行任务的 {@link ExecutorService}。
      */
     private static final ExecutorService THREAD_POOL_EXECUTOR = newThreadPool("Dispatcher");
 
-    /*********************** copy form AsyncTask end ***********************/
+    /*********************** 复制自 AsyncTask 结束 ***********************/
 
     /**
      * 生产一个线程池
@@ -144,11 +144,11 @@ public class Dispatcher {
 
     private void promoteCalls() {
         if (runningCallsCount() >= maxRequests) {
-            // Already running max capacity.
+            // 已达到最大并发容量。
             return;
         }
         if (readyAsyncCalls.isEmpty()) {
-            // No ready calls to promote.
+            // 没有可提升的就绪任务。
             return;
         }
 
@@ -158,7 +158,7 @@ public class Dispatcher {
             runningAsyncCalls.add(call);
             executorService().execute(call);
             if (runningCallsCount() >= maxRequests) {
-                // Reached max capacity.
+                // 再次达到最大容量。
                 return;
             }
         }

@@ -7,6 +7,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.log.LogReporter
 import com.sven.cardesk.databinding.ActivityFeedbackBinding
 import com.sven.cardesk.utils.ToastUtils
@@ -42,6 +43,7 @@ class FeedbackActivity : AppCompatActivity() {
         }
         val contact = binding.feedbackContact.text?.toString()?.trim().orEmpty()
         binding.feedbackSubmit.isEnabled = false
+        AppLog.i("FeedbackActivity 提交反馈内容")
         AnalyticsTracker.track(
             "feedback_submit",
             mapOf("has_contact" to contact.isNotBlank())
@@ -49,6 +51,7 @@ class FeedbackActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = LogReporter.send(this@FeedbackActivity, content, contact)
             if (result.success) {
+                AppLog.i("FeedbackActivity 反馈上报成功")
                 toast(getString(R.string.about_feedback_success))
                 AnalyticsTracker.track("feedback_report_ready")
                 finish()

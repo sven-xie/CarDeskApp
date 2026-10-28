@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.os.Process
 import android.os.SystemClock
 import com.google.gson.Gson
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.utils.IconUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,19 +48,25 @@ class AppRepository private constructor(context: Context) {
     private var warmUpJob: Job? = null
 
     /**
-     * Starts loading the installed app list in the background and refreshes the on-disk cache.
-     * Called once the privacy flow completes so the next cold start can render the quick launch
-     * row directly from cache.
+     * 在后台开始加载已安装应用列表，并刷新磁盘缓存。
+     * 隐私协议流程结束后调用一次，使下次冷启动可以直接从缓存渲染快捷启动栏。
      */
     fun warmUp() {
         if (warmUpJob?.isActive == true) return
+        AppLog.i("AppRepository 开始后台预热应用缓存")
         warmUpJob = scope.launch { refreshIfStale() }
     }
 
     suspend fun loadCachedApps(): List<AppInfo> = withContext(Dispatchers.IO) {
-        memoryCache ?: readCache().also { cached ->
-            if (cached.isNotEmpty()) memoryCache = cached
+        val cached = memoryCache ?: readCache().also { loaded ->
+            if (loaded.isNotEmpty()) memoryCache = loaded
         }
+        if (cached.isEmpty()) {
+            AppLog.w("AppRepository 缓存为空，等待重新扫描")
+        } else {
+            AppLog.i("AppRepository 缓存加载完成：${cached.size} 个应用")
+        }
+        cached
     }
 
     suspend fun refreshIfStale(): List<AppInfo> = withContext(Dispatchers.IO) {
@@ -68,6 +75,7 @@ class AppRepository private constructor(context: Context) {
             if (cached.isNotEmpty() &&
                 SystemClock.elapsedRealtime() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS
             ) {
+                AppLog.i("AppRepository 命中缓存，跳过重新扫描：${cached.size} 个应用")
                 memoryCache = cached
                 return@withLock cached
             }
@@ -80,6 +88,7 @@ class AppRepository private constructor(context: Context) {
     }
 
     private fun scanAndPersist(): List<AppInfo> {
+        AppLog.i("AppRepository 开始扫描已安装应用")
         cacheDir.mkdirs()
         iconDir.mkdirs()
         val previous = readCacheEntries().associateBy { it.packageName }
@@ -117,8 +126,8 @@ class AppRepository private constructor(context: Context) {
             )
         }
 
-        // 1. Installed packages that expose a launch intent. PackageInfo also gives us
-        //    lastUpdateTime, which lets us reuse the cached icon until the app changes.
+        // 1. 带有启动 Intent 的已安装应用。PackageInfo 还能提供
+        //    lastUpdateTime，可在应用未变更时复用已缓存的图标。
         @Suppress("DEPRECATION")
         runCatching {
             packageManager.getInstalledPackages(PackageManager.GET_META_DATA)
@@ -145,7 +154,7 @@ class AppRepository private constructor(context: Context) {
             }
         }
 
-        // 2. Standard launcher activities.
+        // 2. 标准桌面启动 Activity。
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         runCatching {
             packageManager.queryIntentActivities(intent, 0)
@@ -166,7 +175,7 @@ class AppRepository private constructor(context: Context) {
             }
         }
 
-        // 3. LauncherApps is the canonical source for launcher-visible activities.
+        // 3. LauncherApps 是获取桌面可见 Activity 的标准来源。
         runCatching {
             appContext.getSystemService(LauncherApps::class.java)
                 ?.getActivityList(null, Process.myUserHandle())
@@ -202,6 +211,7 @@ class AppRepository private constructor(context: Context) {
         cleanupIcons(sorted.map { it.packageName }.toSet())
         memoryCache = sorted
         lastRefreshAt = SystemClock.elapsedRealtime()
+        AppLog.i("AppRepository 应用扫描完成：${sorted.size} 个应用")
         return sorted
     }
 
@@ -236,7 +246,8 @@ class AppRepository private constructor(context: Context) {
             )
         }
         if (apps.isEmpty() || apps.size != entries.size) {
-            // A partially missing icon cache is not trustworthy; let a refresh rebuild it.
+            // 图标缓存缺失时不值得信任，交由一次重新扫描重建。
+            AppLog.w("AppRepository 图标缓存不完整，回退到重新扫描")
             return emptyList()
         }
         val collator = Collator.getInstance(Locale.CHINA)

@@ -58,20 +58,20 @@ public class AffineOpenGLFilter implements OpenGLFilter {
         }
 
         float[] vertices = {
-                -1, -1, // Bottom-left
-                1, -1, // Bottom-right
-                -1, 1, // Top-left
-                1, 1, // Top-right
+                -1, -1, // 左下
+                1, -1, // 右下
+                -1, 1, // 左上
+                1, 1, // 右上
         };
 
         float[] texCoords = {
-                0, 0, // Bottom-left
-                1, 0, // Bottom-right
-                0, 1, // Top-left
-                1, 1, // Top-right
+                0, 0, // 左下
+                1, 0, // 右下
+                0, 1, // 左上
+                1, 1, // 右上
         };
 
-        // OpenGL will fill the 3rd and 4th coordinates of the vec4 automatically with 0.0 and 1.0 respectively
+        // OpenGL 会自动将 vec4 的第 3、4 个分量分别填充为 0.0 和 1.0
         vertexBuffer = GLUtils.createFloatBuffer(vertices);
         texCoordsBuffer = GLUtils.createFloatBuffer(texCoords);
 

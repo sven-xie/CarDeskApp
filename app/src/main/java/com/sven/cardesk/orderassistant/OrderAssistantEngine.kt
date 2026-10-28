@@ -25,28 +25,26 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Desktop-side order assistant.
+ * 桌面端接单助手。
  *
- * Design notes:
- * - OCR is the source of truth (many driver apps hide their bottom controls from accessibility).
- * - An accessibility snapshot, when available, is used only to accelerate and to improve accurate
- *   text/position for dialogs; both paths run through [OrderTextRules].
- * - Every window is monitored independently with frame-change gating, so a static page costs no
- *   OCR at all. This keeps CPU usage low even with three windows.
- * - Auto click only happens in the flows that the original assistant also automated: stopping other
- *   platforms on trip start, restarting them on trip end, second-confirmation dialogs, and the
- *   explicit "double press next track" order confirmation.
+ * 设计说明：
+ * - OCR 是唯一的事实来源（许多司机 App 的底部控件不会暴露给无障碍服务）。
+ * - 无障碍快照可用时，仅用于加速，并为弹窗提供更精确的文本/位置；两条路径最终都会经过
+ *   [OrderTextRules]。
+ * - 每个窗口独立监控并做帧变化门控，因此静态页面完全不产生 OCR 开销。即使同时存在三个窗口，
+ *   CPU 占用也能保持较低。
+ * - 自动点击只出现在原助手同样自动化的流程中：行程开始时停止其他平台、行程结束时恢复它们、
+ *   二次确认弹窗，以及显式“双击下一曲”的订单确认。
  */
 object OrderAssistantEngine {
 
     private const val TAG = "OrderAssistant"
 
-    // Detection/capture/OCR/decisions are driven by the copied CarPhoneExtention pipeline
-    // (OpenGLRunner + RemoteRobotOrderHelper); the engine only keeps the window UI, media-key
-    // confirm and voice input.
+    // 检测/截帧/OCR/决策都由复制过来的 CarPhoneExtention 管线驱动
+    // （OpenGLRunner + RemoteRobotOrderHelper）；引擎只保留窗口 UI、媒体键确认和语音输入。
     private const val USE_COPIED_PIPELINE = false
 
-    // AutoClickHelper.mainTextClickTimeMap dedupes by (pkg + mainTextStr) for 1000ms.
+    // AutoClickHelper.mainTextClickTimeMap 会按（包名 + mainTextStr）在 1000ms 内去重。
     private const val AUTO_CLICK_COOLDOWN_MS = 1_000L
     private const val MANAGE_COOLDOWN_MS = 10_000L
     private const val EXPECT_TIMEOUT_MS = 8_000L
@@ -55,15 +53,15 @@ object OrderAssistantEngine {
     private const val VOICE_COOLDOWN_MS = 12_000L
     private const val NEW_ORDER_TTS_COOLDOWN_MS = 10_000L
 
-    // Mirrors MyRobotOrderBean.isCaptureTimeOk(): result older than 3s is not actionable.
+    // 与 MyRobotOrderBean.isCaptureTimeOk() 一致：超过 3s 的识别结果不再可操作。
     private const val STALE_CLICK_INTERVAL_MS = 3_000L
     private const val END_CONFIRM_DELAY_MS = 700L
     private const val ROI_HASH_TOLERANCE = 0f
     private const val LISTENING_HASH_TOLERANCE = 0.0025f
     private const val ROI_HASH_CHANGE_TOLERANCE = 0.01f
 
-    // CarPhoneExtention debounces bottom detection: every hash change re-arms a delayed detect,
-    // and the detect window is capped so continuous animations still get one OCR.
+    // CarPhoneExtention 会对底部检测做防抖：每次 hash 变化都重新挂一个延迟检测，
+    // 同时限制检测窗口，让持续动画也至少得到一次 OCR。
     private const val BOTTOM_DETECT_DELAY_MS = 500L
     private const val BOTTOM_DETECT_ARRIVE_DELAY_MS = 1_200L
     private const val DETECT_WINDOW_MS = 2_000L
@@ -103,6 +101,7 @@ object OrderAssistantEngine {
             running = false
             voiceManager?.stop()
             hideStatusBars()
+            AppLog.w("OrderAssistantEngine 助手未启用，跳过启动")
             return
         }
         AccessibilityServiceHelper.getInstance().init()
@@ -127,10 +126,11 @@ object OrderAssistantEngine {
         AppLog.i("OrderAssistantEngine started")
     }
 
-    /** Receives status from the copied pipeline (RemoteRobotOrderHelper -> RemoteAdbManager). */
+    /** 接收复制管线（RemoteRobotOrderHelper -> RemoteAdbManager）上报的状态。 */
     private fun onCopiedRobotOrderStatus(bean: MyRobotOrderBean) {
         if (!running || !isAssistantEnabled()) return
         val packageName = bean.packageName ?: return
+        AppLog.i("OrderAssistantEngine 收到复制管线状态 pkg=$packageName type=${bean.type}")
         mainHandler.post {
             val window = findWindow(packageName) ?: return@post
             val state = synchronized(stateLock) { states[window] } ?: return@post
@@ -192,7 +192,7 @@ object OrderAssistantEngine {
         refreshStatusBars()
     }
 
-    /** Re-render the top status bars after the style or disabled-package list changes. */
+    /** 样式或禁用包列表变化后重新渲染顶部状态条。 */
     fun refreshTopTipStyle() {
         refreshStatusBars()
     }
@@ -230,6 +230,7 @@ object OrderAssistantEngine {
         activeTripPackage.set(null)
         lastStopAllAt = 0L
         lastStartAllAt = 0L
+        AppLog.i("OrderAssistantEngine 助手已关闭，清理窗口状态")
         if (USE_COPIED_PIPELINE) {
             RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
@@ -249,6 +250,7 @@ object OrderAssistantEngine {
 
     fun registerWindow(window: OrderAssistantWindow) {
         if (!windows.contains(window)) windows.add(window)
+        AppLog.i("OrderAssistantEngine 注册窗口 pkg=${window.orderPackageName}")
         synchronized(stateLock) {
             val packageName = window.orderPackageName
             if (packageName != null && OrderTypes.isDriverApp(packageName)) {
@@ -279,6 +281,7 @@ object OrderAssistantEngine {
     fun unregisterWindow(window: OrderAssistantWindow) {
         window.orderSetRoiHashListener(null)
         windows.remove(window)
+        AppLog.i("OrderAssistantEngine 注销窗口 pkg=${window.orderPackageName}")
         val removed = synchronized(stateLock) { states.remove(window) }
         removed?.let { cancelPendingDetect(it) }
         if (removed != null && activeTripPackage.get() == removed.packageName) {
@@ -288,6 +291,7 @@ object OrderAssistantEngine {
     }
 
     fun onWindowAppChanged(window: OrderAssistantWindow) {
+        AppLog.i("OrderAssistantEngine 窗口应用切换 pkg=${window.orderPackageName}")
         val previous = synchronized(stateLock) {
             val old = states.remove(window)
             val packageName = window.orderPackageName
@@ -316,7 +320,7 @@ object OrderAssistantEngine {
         handleWindowHash(window, state, result)
     }
 
-    /** Called by the accessibility service with text nodes in display coordinates. */
+    /** 由无障碍服务调用，传入使用显示坐标系（屏幕坐标）的文本节点。 */
     fun onAccessibilityLines(window: OrderAssistantWindow, lines: List<OrderTextGroup>) {
         if (USE_COPIED_PIPELINE) return
         if (!running || !isAssistantEnabled()) return
@@ -344,7 +348,11 @@ object OrderAssistantEngine {
             )
         }
         if (result != null) {
-            // Text came from the platform, no OCR needed for this frame.
+            // 文本来自平台本身，本帧无需再执行 OCR。
+            AppLog.i(
+                "OrderAssistantEngine 无障碍快照命中 pkg=$packageName " +
+                        "type=${result.type} textGroups=${lines.size}"
+            )
             synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
             handleClassification(window, state, result)
         } else if (System.currentTimeMillis() - state.lastOcrAt > 1_200L) {
@@ -356,8 +364,8 @@ object OrderAssistantEngine {
         windows.firstOrNull { it.orderPackageName == packageName }
 
     /**
-     * Media key routing. Return true when the event was consumed by the assistant.
-     * The compatibility switch restores the normal music behaviour.
+     * 媒体键路由。事件被助手消费时返回 true。
+     * 兼容开关可恢复成普通音乐控制行为。
      */
     fun handleMediaKeyEvent(keyCode: Int, action: Int): Boolean {
         if (!running || !isAssistantEnabled()) return false
@@ -379,6 +387,7 @@ object OrderAssistantEngine {
                         lastMediaNextAt = now
                         if (mediaNextCount >= 2) {
                             mediaNextCount = 0
+                            AppLog.i("OrderAssistantEngine 媒体键双击，自动确认当前订单")
                             autoConfirmCurrentOrder()
                         }
                     }
@@ -392,6 +401,7 @@ object OrderAssistantEngine {
             KeyEvent.KEYCODE_MEDIA_PAUSE,
             KeyEvent.KEYCODE_MEDIA_STOP -> {
                 if (action == KeyEvent.ACTION_DOWN) {
+                    AppLog.i("OrderAssistantEngine 媒体键 $keyCode 触发语音输入")
                     triggerVoiceInput(manual = true)
                 }
                 return true
@@ -421,12 +431,14 @@ object OrderAssistantEngine {
         val manager = voiceManager ?: return
         if (manager.isListening()) {
             manager.stop()
+            AppLog.i("OrderAssistantEngine 取消当前语音输入")
             window.showOrderAssistantTip("接单助手 · 已取消语音输入", false)
             return
         }
         val now = System.currentTimeMillis()
         if (manual && now - lastVoiceAt < 1_500L) return
         lastVoiceAt = now
+        AppLog.i("OrderAssistantEngine 启动语音输入 manual=$manual")
         window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
         manager.start(
             onPartial = { text ->
@@ -462,8 +474,10 @@ object OrderAssistantEngine {
         if (packageName != null && accessibility != null &&
             accessibility.setTextForPackage(packageName, digits)
         ) {
+            AppLog.i("OrderAssistantEngine 已通过无障碍直接写入尾号")
             return
         }
+        AppLog.i("OrderAssistantEngine 无障碍写入不可用，降级为按键注入尾号")
         for (ch in digits) {
             val digit = ch - '0'
             if (digit in 0..9) {
@@ -473,9 +487,9 @@ object OrderAssistantEngine {
     }
 
     /**
-     * Called on the window's GL thread for every roiHash sample. State/cache decisions happen
-     * synchronously here; when OCR is needed the GL thread captures the frame and its fresh
-     * roiHash, then hands both to the single shared OCR thread.
+     * 在窗口的 GL 线程上针对每个 roiHash 采样调用。状态/缓存判断在这里同步完成；
+     * 需要 OCR 时由 GL 线程截取该帧及其最新的 roiHash，然后把两者一起交给唯一的共享
+     * OCR 线程。
      */
     private fun handleWindowHash(
         window: OrderAssistantWindow,
@@ -516,8 +530,8 @@ object OrderAssistantEngine {
         }
         val fullPage = synchronized(state) { state.fullPageRequested }
 
-        // Mirrors checkIsAlreadyRobotOrderStatus(): when the new hash already maps to a cached
-        // result we consume it immediately and never schedule OCR.
+        // 与 checkIsAlreadyRobotOrderStatus() 一致：新 hash 已命中缓存结果时立即采用，
+        // 不再调度 OCR。
         if (!fullPage && !safetyOcr) {
             val hashRoi = synchronized(state) {
                 floatArrayOf(
@@ -559,16 +573,16 @@ object OrderAssistantEngine {
         }
         if (!changed) return
 
-        // CarPhoneExtention: remember the hash, then (re)arm a delayed bottom detect. The detect
-        // runs once after the ROI stops changing and is never rescheduled while the hash is stable.
+        // CarPhoneExtention：先记住该 hash，再重新挂起一次延迟底部检测。检测在 ROI
+        // 停止变化后只执行一次，hash 稳定期间不会重复调度。
         synchronized(state) { state.lastRoiHash = roiHash }
         scheduleBottomDetect(window, state)
     }
 
     /**
-     * CarPhoneExtention's startCheckOrderBottomUtilStatusChanged(): debounce every page change
-     * with postDelayed and remove the previous callback. `firstBottomStatusChangeTime` caps how
-     * long the debounce may be extended so a long animation still gets one OCR.
+     * 对应 CarPhoneExtention 的 startCheckOrderBottomUtilStatusChanged()：用 postDelayed 对
+     * 每次页面变化做防抖，并移除上一个回调。`firstBottomStatusChangeTime` 限制防抖可被延长的
+     * 时长，保证长时间动画也至少有一次 OCR。
      */
     private fun scheduleBottomDetect(window: OrderAssistantWindow, state: OrderWindowState) {
         if (!running || !isAssistantEnabled()) return
@@ -577,7 +591,7 @@ object OrderAssistantEngine {
             if (state.firstBottomStatusChangeTime == 0L) {
                 state.firstBottomStatusChangeTime = now
             } else if (now - state.firstBottomStatusChangeTime > DETECT_WINDOW_MS) {
-                // Changing for too long: keep the already armed timer instead of extending it.
+                // 变化持续时间过长：保留已经挂起的定时器，不再继续延长。
                 return
             }
             state.detectRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -599,7 +613,7 @@ object OrderAssistantEngine {
         }
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
-        // Run off the main thread because captureOcrFrame blocks until GL produces a frame.
+        // 需在主线程之外执行，因为 captureOcrFrame 会阻塞等待 GL 产出帧。
         runCatching {
             ocrExecutor.execute {
                 startWindowScan(
@@ -623,8 +637,8 @@ object OrderAssistantEngine {
     }
 
     /**
-     * Captures a frame and hands it to the OCR thread. [changeDriven] applies the minimum OCR
-     * interval used for hash-triggered scans; explicit/periodic scans bypass it.
+     * 截取一帧并交给 OCR 线程。[changeDriven] 表示这是由 hash 变化触发的扫描，
+     * 需要遵守最小 OCR 间隔；显式/周期性扫描不受该限制。
      */
     private fun startWindowScan(
         window: OrderAssistantWindow,
@@ -653,8 +667,12 @@ object OrderAssistantEngine {
             state.ocrPending = true
         }
 
+        if (fullPage) {
+            AppLog.i("OrderAssistantEngine 调度整页 OCR pkg=${window.orderPackageName}")
+        }
         val frame = window.orderCaptureOcrFrame(fullPage)
         if (frame == null) {
+            AppLog.w("OrderAssistantEngine 截帧失败，跳过本次 OCR pkg=${window.orderPackageName}")
             synchronized(state) {
                 state.ocrPending = false
                 state.lastRoiHash = -1f
@@ -663,7 +681,7 @@ object OrderAssistantEngine {
             return
         }
         if (frame.hash.isBlack) {
-            // No OCR is run, so the lazy bitmap is never materialised.
+            // 不执行 OCR，因此惰性 bitmap 永远不会被真正创建。
             synchronized(state) {
                 state.ocrPending = false
                 state.lastOcrAt = now
@@ -732,9 +750,8 @@ object OrderAssistantEngine {
 
             synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
             val groups = OrderOcrHelper.recognize(roi) ?: return
-            // source/roi is already the captured region (whole frame when fullPage, otherwise
-            // roiLeft..roiBottom). Remap OCR coordinates from that cropped bitmap into full-frame
-            // pixel space so classification/click mapping stays valid.
+            // source/roi 已经是截取后的区域（fullPage 时为整帧，否则为 roiLeft..roiBottom 区域）。
+            // 把 OCR 坐标从该裁剪位图重映射回整帧像素空间，保证分类和点击坐标映射仍然有效。
             val regionLeft = (hashRoi[0] * width).roundToInt()
             val regionTop = (hashRoi[1] * height).roundToInt()
             val regionRight = (hashRoi[2] * width).roundToInt()
@@ -793,8 +810,8 @@ object OrderAssistantEngine {
                 expect,
                 allowPhonePrompt
             )
-            // A cache transition (or accessibility update) may have changed the state while OCR
-            // was running; in that case the OCR result is stale.
+            // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
+            // 这种情况下本次 OCR 结果已经过期。
             if (synchronized(state) { state.type } != expectedType) {
                 return
             }
@@ -811,7 +828,7 @@ object OrderAssistantEngine {
             AppLog.i(
                 "OrderAssistant OCR pkg=${window.orderPackageName} " +
                         "hash=${hashResult.hash} type=${finalResult.type} " +
-                        "text=${finalResult.text} from=${finalResult.fromType}"
+                        "textLength=${finalResult.text.length} from=${finalResult.fromType}"
             )
             if (!fullPage &&
                 finalResult.fromType != OrderTypes.FROM_CHECK_AGAIN &&
@@ -841,9 +858,9 @@ object OrderAssistantEngine {
     }
 
     /**
-     * CarPhoneExtention's DIDI special case: a new-order popup can be detected from the dark
-     * left/right border hash before the bottom status changes. Stop the other platforms early
-     * to improve acceptance speed; if the user declines, resume them after a grace period.
+     * CarPhoneExtention 的 DIDI 特例：新订单弹窗可以在底部状态变化之前，通过左右两侧的
+     * 深色边框 hash 判定出来。提前停止其他平台的听单以提高接单速度；如果用户拒单，
+     * 再在宽限期后恢复它们。
      */
     private fun maybeHandleDidiIncomingOrder(
         window: OrderAssistantWindow,
@@ -866,11 +883,10 @@ object OrderAssistantEngine {
     }
 
     /**
-     * Port of CarPhoneExtention's checkIsAlreadyRobotOrderStatus(curRioHash, isCheckListening=true).
+     * 移植自 CarPhoneExtention 的 checkIsAlreadyRobotOrderStatus(curRioHash, isCheckListening=true)。
      *
-     * The original only probes the transition targets of the current type (plus the listening
-     * animation shortcut). Any other page is NOT treated as a known state here, so it falls
-     * through to a fresh OCR.
+     * 原实现只探测当前类型的迁移目标（外加听单动画的快捷判断）。其他页面在这里不会被当作
+     * 已知状态，因此会继续走一次全新的 OCR。
      */
     private fun applyCachedRoiState(
         window: OrderAssistantWindow,
@@ -930,7 +946,7 @@ object OrderAssistantEngine {
             return true
         }
 
-        // isCheckListening == true on the onPixelChanged path.
+        // onPixelChanged 路径下 isCheckListening 为 true。
         if (currentType == OrderTypes.TYPE_LISTENING) {
             val own = findCachedRoiHash(
                 state,
@@ -1021,7 +1037,7 @@ object OrderAssistantEngine {
         entries.add(makeCacheEntry(result, hash, width, height, hashRoi))
         AppLog.i(
             "OrderAssistant roiHash cache add type=${result.type} hash=$hash " +
-                    "text=${result.text}"
+                    "textLength=${result.text.length}"
         )
     }
 
@@ -1038,7 +1054,7 @@ object OrderAssistantEngine {
         entries.add(entry)
         AppLog.i(
             "OrderAssistant roiHash cache add type=${entry.type} hash=${entry.hash} " +
-                    "text=${entry.text}"
+                    "textLength=${entry.text.length}"
         )
     }
 
@@ -1054,8 +1070,8 @@ object OrderAssistantEngine {
     }
 
     /**
-     * Port of OpenGLRunner.setCurRobotOrderBean. It learns the bottom ROI hash sets for every
-     * order type, per window, so later hash frames can resolve the trip state without OCR.
+     * 移植自 OpenGLRunner.setCurRobotOrderBean。按窗口学习每种订单类型的底部 ROI hash 集合，
+     * 之后只需 hash 帧即可解析行程状态，无需 OCR。
      */
     private fun updateRoiHashCache(
         window: OrderAssistantWindow,
@@ -1338,8 +1354,8 @@ object OrderAssistantEngine {
     }
 
     /**
-     * Port of OpenGLRunner.resetBottomHeightScale: once the real button rect is known, focus the
-     * hash ROI tightly around it so surrounding map/animation pixels cannot make the hash noisy.
+     * 移植自 OpenGLRunner.resetBottomHeightScale：一旦确认真实按钮矩形，就把 hash ROI 收紧到
+     * 其周围，避免周边地图/动画像素让 hash 抖动。
      */
     private fun updateHashRoi(
         window: OrderAssistantWindow,
@@ -1369,6 +1385,7 @@ object OrderAssistantEngine {
             }
         }
         if (changed) {
+            AppLog.i("OrderAssistantEngine ROI hash 区域校准 top=$posY bottom=$bottom")
             window.orderSetRoiHashRegion(0.02f, posY, 0.98f, bottom)
         }
     }
@@ -1400,10 +1417,10 @@ object OrderAssistantEngine {
         }
 
     /**
-     * Maps OCR rects from a cropped capture bitmap into full-frame pixel space.
+     * 把 OCR 矩形从裁剪后的截图位图映射回整帧像素空间。
      *
-     * Mirrors CarPhoneExtention's mapping: `(coord / croppedSize * regionSize + regionOrigin)`
-     * where the region is the normalized [hashRoi] origin/size of the captured area.
+     * 与 CarPhoneExtention 的映射方式一致：`(coord / croppedSize * regionSize + regionOrigin)`，
+     * 其中 region 是被截取区域按归一化的 [hashRoi] 计算出的原点/尺寸。
      */
     private fun offsetGroups(
         groups: List<OrderTextGroup>,
@@ -1460,9 +1477,9 @@ object OrderAssistantEngine {
                 return
             }
 
-            // RemoteRobotOrderHelper.dealWithMyRobotOrderBean: while listening, a bottom result that
-            // contains a confirmation word is a second-confirm dialog; click it right away using the
-            // latest recognised rect (fromType becomes CHECK_AGAIN in the original).
+            // RemoteRobotOrderHelper.dealWithMyRobotOrderBean：听单中若底部结果包含确认类词条，
+            // 说明出现了二次确认弹窗；直接用最近一次识别到的矩形点击它
+            // （原实现会把 fromType 置为 CHECK_AGAIN）。
             if (result.type == OrderTypes.TYPE_LISTENING &&
                 result.fromType != OrderTypes.FROM_CHECK_AGAIN
             ) {
@@ -1496,7 +1513,7 @@ object OrderAssistantEngine {
                 } else if (previousType != OrderTypes.TYPE_NONE &&
                     previousType != expectType
                 ) {
-                    // The window already reached the desired status.
+                    // 窗口已经到达期望状态。
                     state.expectType = OrderTypes.TYPE_NONE
                     state.expectClicked = false
                 }
@@ -1506,7 +1523,7 @@ object OrderAssistantEngine {
             if (typeChanged) {
                 AppLog.i(
                     "OrderAssistant $packageName -> ${result.type} " +
-                            "text=${result.text} rect=${result.rect}"
+                            "textLength=${result.text.length} rect=${result.rect}"
                 )
                 state.lastTypeChangeAt = now
                 state.type = result.type
@@ -1559,14 +1576,13 @@ object OrderAssistantEngine {
                 OrderTypes.TYPE_LISTENING,
                 OrderTypes.TYPE_NEED_START_LISTEN -> {
                     if (activeTripPackage.get() == packageName) {
-                        // RemoteRobotOrderHelper.dealWithMyRobotOrderBean: the trip is only considered
-                        // finished (and other platforms resumed) on a LISTENING result. A NEED_START
-                        // result merely resets the throttle timers and keeps the trip reference.
+                        // RemoteRobotOrderHelper.dealWithMyRobotOrderBean：只有 LISTENING 结果才视为
+                        // 行程结束（并恢复其他平台）。NEED_START 结果仅重置节流计时器，并保留行程引用。
                         lastStartAllAt = 0L
                         lastStopAllAt = 0L
                         if (result.type == OrderTypes.TYPE_LISTENING) {
-                            // A trip-end OCR result is confirmed by a second scan ~0.7s later. This
-                            // avoids resuming other platforms because of a transient misread.
+                            // 行程结束的 OCR 结果需要约 0.7s 后的第二次扫描确认，
+                            // 避免因为瞬时误识别而恢复其他平台。
                             if (state.pendingEndType == result.type &&
                                 now - state.pendingEndAt >= END_CONFIRM_DELAY_MS
                             ) {
@@ -1603,6 +1619,7 @@ object OrderAssistantEngine {
             updateStatusBar(window, state)
         }
         if (newOrder) {
+            AppLog.i("OrderAssistantEngine 检测到新订单 pkg=$packageName，暂停其他平台听单")
             window.showOrderAssistantTip("接单助手 · 新订单，已暂停其他平台听单", true)
             playNewOrderTtsIfNeeded()
         }
@@ -1610,6 +1627,7 @@ object OrderAssistantEngine {
             appContext?.let { OrderTtsHelper.speak(it, welcomeText) }
         }
         if (tripEnded) {
+            AppLog.i("OrderAssistantEngine 行程结束确认 pkg=$packageName，恢复其他平台听单")
             window.showOrderAssistantTip("接单助手 · 行程结束，恢复其他平台听单", false)
             mainHandler.postDelayed({ startOtherListening(packageName) }, 1_000L)
         }
@@ -1648,6 +1666,7 @@ object OrderAssistantEngine {
         val manager = voiceManager ?: return
         if (manager.isListening()) return
         lastVoiceAt = now
+        AppLog.i("OrderAssistantEngine 手机尾号提示触发自动语音输入")
         window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
         manager.start(
             onPartial = { text ->
@@ -1685,7 +1704,7 @@ object OrderAssistantEngine {
         OrderTtsHelper.speak(context, "老板老板！快醒醒！您有新订单来了！")
     }
 
-    // ---------------------------------------------------------------- auto manage
+    // ---------------------------------------------------------------- 自动管理平台
 
     private fun stopOtherListening(activePackage: String) {
         stopOtherListeningInternal(activePackage, requireActiveTrip = true)
@@ -1724,7 +1743,7 @@ object OrderAssistantEngine {
         }
         scheduleManageRetries(sourcePackage, OrderTypes.TYPE_LISTENING, stop = true)
         if (!requireActiveTrip) {
-            // If the incoming order was declined, do not leave every other platform offline.
+            // 如果来单被拒，不要让其他所有平台一直处于收车状态。
             mainHandler.postDelayed({
                 if (running && isAssistantEnabled() && activeTripPackage.get() == null) {
                     lastStartAllAt = 0L
@@ -1782,8 +1801,8 @@ object OrderAssistantEngine {
     }
 
     private fun scheduleManageRetries(packageName: String, expectType: Int, stop: Boolean) {
-        // RemoteRobotOrderHelper.stopAllWindowToListeningOrder posts the re-check at 1s/2.5s and the
-        // final check at 5s; startAllWindowToListeningOrder posts the re-check at 2.5s and check at 5s.
+        // RemoteRobotOrderHelper.stopAllWindowToListeningOrder 会在 1s/2.5s 时发起复检，
+        // 并在 5s 时做最终检查；startAllWindowToListeningOrder 在 2.5s 复检、5s 检查。
         val recheckDelays = if (stop) longArrayOf(1_000L, 2_500L) else longArrayOf(2_500L)
         for (delay in recheckDelays) {
             mainHandler.postDelayed({
@@ -1797,7 +1816,7 @@ object OrderAssistantEngine {
         }, 5_000L)
     }
 
-    // Mirrors RemoteRobotOrderHelper.checkAndChangeAgainOrderStatus.
+    // 与 RemoteRobotOrderHelper.checkAndChangeAgainOrderStatus 保持一致。
     private fun checkAndChangeAgainOrderStatus(sourcePackage: String, stop: Boolean) {
         val others = driverWindows()
             .filter { it.orderPackageName != sourcePackage }
@@ -1806,13 +1825,13 @@ object OrderAssistantEngine {
             val state = synchronized(stateLock) { states[window] } ?: continue
             val type = synchronized(state) { state.type }
             if (stop) {
-                // Some apps show a second-confirm dialog; anything that is not already off needs the
-                // CHECK_AGAIN capture + click.
+                // 部分 App 会弹出二次确认弹窗；任何尚未收车的窗口都需要
+                // CHECK_AGAIN 截帧并点击。
                 if (type != OrderTypes.TYPE_NEED_START_LISTEN) {
                     requestManageExpectation(window, state, OrderTypes.TYPE_LISTENING)
                 }
             } else {
-                // Only 神州出行 is re-checked on the "start listening" side in the original.
+                // 原实现只在“开始听单”方向对神州出行做复检。
                 val pkg = window.orderPackageName ?: continue
                 if (pkg.startsWith(OrderTypes.PACKAGE_UCAR) &&
                     type == OrderTypes.TYPE_NEED_START_LISTEN
@@ -1881,7 +1900,7 @@ object OrderAssistantEngine {
 
         AppLog.i(
             "OrderAssistant click pkg=${window.orderPackageName} " +
-                    "type=${typeOverride ?: state.type} text=$text rect=$targetRect"
+                    "type=${typeOverride ?: state.type} textLength=${text.length} rect=$targetRect"
         )
         if (text.contains("滑动")) {
             var start = 0.10f
@@ -1912,7 +1931,7 @@ object OrderAssistantEngine {
                 }, 160L)
             }
         }
-        // AutoClickHelper.checkAndAutoClick ends with startCheckOrderBottomUtilStatusChanged(500).
+        // AutoClickHelper.checkAndAutoClick 结束时同样会调用 startCheckOrderBottomUtilStatusChanged(500)。
         markScan(state, fullPage = false, delayMs = 500L)
     }
 
@@ -1931,6 +1950,7 @@ object OrderAssistantEngine {
         if (type != OrderTypes.TYPE_START_NEW_ORDER &&
             type != OrderTypes.TYPE_ARRIVE_END
         ) {
+            AppLog.w("OrderAssistantEngine 媒体键确认失败，当前状态不可确认 type=$type")
             requestScan(window, fullPage = true)
             appContext?.let { ToastUtils.show(it, "订单状态识别中，请稍后重试") }
             return
@@ -1969,7 +1989,7 @@ object OrderAssistantEngine {
         requestScan(window, fullPage = false, delayMs = 1_200L)
     }
 
-    // ---------------------------------------------------------------- helpers
+    // ---------------------------------------------------------------- 辅助方法
 
     private fun requestScan(
         window: OrderAssistantWindow,
@@ -1980,7 +2000,7 @@ object OrderAssistantEngine {
         markScan(state, fullPage, delayMs)
     }
 
-    /** Never acquires [stateLock], so it is safe to call while holding a window state lock. */
+    /** 不会获取 [stateLock]，因此在持有窗口状态锁时也可以安全调用。 */
     private fun markScan(
         state: OrderWindowState,
         fullPage: Boolean,

@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import com.sven.cardesk.core.log.AppLog
 
 class MediaSessionMonitor(
     context: Context,
@@ -62,12 +63,14 @@ class MediaSessionMonitor(
             ensureNotificationListener(notificationListener)
         }
         registeredComponent = component
+        AppLog.i("MediaSessionMonitor 启动媒体会话监听，具备媒体控制权限=$hasMediaControl")
         registerSessions(manager, listener, component, allowRetry = true)
     }
 
     fun stop() {
         if (!started) return
         started = false
+        AppLog.i("MediaSessionMonitor 停止媒体会话监听")
         activeSessionsListener?.let { listener ->
             runCatching { sessionManager?.removeOnActiveSessionsChangedListener(listener) }
         }
@@ -127,6 +130,7 @@ class MediaSessionMonitor(
                 }, 700L)
             } else {
                 Log.w(TAG, "Unable to read media sessions", sessions.exceptionOrNull())
+                AppLog.w("MediaSessionMonitor 读取媒体会话失败，无法建立监听")
                 publish(null)
             }
             return
@@ -206,6 +210,7 @@ class MediaSessionMonitor(
         unregisterController()
         controller = selected
         if (selected != null) {
+            AppLog.i("MediaSessionMonitor 切换媒体会话，包名=${selected.packageName}")
             val mediaCallback = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
                     if (controller?.sessionToken == selected.sessionToken) {
@@ -215,6 +220,10 @@ class MediaSessionMonitor(
 
                 override fun onPlaybackStateChanged(state: PlaybackState?) {
                     if (controller?.sessionToken == selected.sessionToken) {
+                        AppLog.i(
+                            "MediaSessionMonitor 播放状态变化 state=${state?.state} " +
+                                    "包名=${selected.packageName}"
+                        )
                         publishState(selected)
                     }
                 }

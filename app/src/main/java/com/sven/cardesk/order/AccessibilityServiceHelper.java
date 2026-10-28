@@ -39,9 +39,9 @@ public class AccessibilityServiceHelper {
     private boolean lastKeyboardVisible = false;
     private int lastKeyboardVisibleDisplayId = 0;
 
-    // UiAutomation.connect() only succeeds for shell/root callers (it runs inside the Shizuku
-    // adb server in CarPhoneExtention). In a regular app process it throws, so remember the
-    // outcome and fall back to OpenGL capture + OCR instead of retrying/logging on every start.
+    // UiAutomation.connect() 仅对 shell/root 调用者可用（在 CarPhoneExtention 中它运行于 Shizuku
+    // adb server 内）。在普通应用进程中会抛异常，因此这里记住结果，后续回退到 OpenGL 截图 + OCR，
+    // 而不是每次启动都重试/重复打日志。
     private volatile boolean connected = false;
     private volatile boolean initTried = false;
 
@@ -61,7 +61,7 @@ public class AccessibilityServiceHelper {
             return true;
         }
         if (initTried) {
-            // A previous attempt failed (e.g. not a shell/root caller); keep using the OCR path.
+            // 之前的尝试已失败（例如不是 shell/root 调用者）；继续使用 OCR 方案。
             return false;
         }
         initTried = true;
@@ -140,12 +140,11 @@ public class AccessibilityServiceHelper {
     }
 
     /**
-     * Uses the {@link android.accessibilityservice.AccessibilityService}-provided UiAutomation.
+     * 使用由 {@link android.accessibilityservice.AccessibilityService} 提供的 UiAutomation。
      *
-     * <p>A normal app cannot connect a {@code UiAutomationConnection} itself (that is reserved for
-     * shell/root); the only supported way is to reuse the instance returned by a bound
-     * AccessibilityService. No reflection {@code connect()} / service-info reconfiguration is
-     * performed here, because the service already owns that state.</p>
+     * <p>普通应用无法自行连接 {@code UiAutomationConnection}（该能力仅保留给 shell/root）；
+     * 唯一受支持的方式是复用已绑定的 AccessibilityService 返回的实例。这里不执行反射
+     * {@code connect()} 或重新配置 service info，因为该状态已由服务持有。</p>
      */
     public void attachUiAutomation(Object automation) {
         if (automation == null) {
@@ -158,6 +157,7 @@ public class AccessibilityServiceHelper {
     }
 
     public void detachUiAutomation() {
+        CommonLogUtils.i("AccessibilityServiceHelper 解除 UiAutomation 绑定");
         connected = false;
         uiAutomation = null;
     }
@@ -690,7 +690,7 @@ public class AccessibilityServiceHelper {
 
     public SparseArray<List<AccessibilityWindowInfo>> getAllAccessibilityWindow() {
         if (!connected || uiAutomation == null) {
-            // No accessibility bridge: RemoteRobotOrderHelper falls back to OpenGL capture + OCR.
+            // 没有无障碍桥接：RemoteRobotOrderHelper 会回退到 OpenGL 截图 + OCR。
             return null;
         }
         try {
@@ -715,6 +715,7 @@ public class AccessibilityServiceHelper {
 
 
     public void release() {
+        CommonLogUtils.i("AccessibilityServiceHelper 开始释放无障碍连接");
         try {
             if (uiAutomation != null) {
                 Method disconnectMethod = uiAutomation.getClass().getDeclaredMethod("disconnect");

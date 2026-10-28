@@ -8,7 +8,7 @@ import android.speech.tts.UtteranceProgressListener
 import com.sven.cardesk.core.log.AppLog
 import java.util.Locale
 
-/** Small TTS facade used for new-order warnings and the boarding welcome message. */
+/** 用于新订单提醒和上车欢迎语的小型 TTS 门面。 */
 object OrderTtsHelper {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -34,6 +34,7 @@ object OrderTtsHelper {
                     ready = result != TextToSpeech.LANG_MISSING_DATA &&
                             result != TextToSpeech.LANG_NOT_SUPPORTED
                     if (ready) {
+                        AppLog.i("OrderTtsHelper 中文 TTS 初始化完成")
                         engine.setOnUtteranceProgressListener(
                             object : UtteranceProgressListener() {
                                 override fun onStart(utteranceId: String?) = Unit

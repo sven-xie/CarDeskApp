@@ -1,7 +1,7 @@
 package com.sven.cardesk.order;
 
 /**
- * Represents a 2D affine transform (a 3x3 matrix):
+ * 表示一个二维仿射变换（3x3 矩阵）：
  *
  * <pre>
  *     / a c e \
@@ -9,7 +9,7 @@ package com.sven.cardesk.order;
  *     \ 0 0 1 /
  * </pre>
  * <p>
- * Or, a 4x4 matrix if we add a z axis:
+ * 或者，在增加一个 z 轴后，表示为一个 4x4 矩阵：
  *
  * <pre>
  *     / a c 0 e \
@@ -23,12 +23,12 @@ public class AffineMatrix {
     private final double a, b, c, d, e, f;
 
     /**
-     * The identity matrix.
+     * 单位矩阵。
      */
     public static final AffineMatrix IDENTITY = new AffineMatrix(1, 0, 0, 1, 0, 0);
 
     /**
-     * Create a new matrix:
+     * 创建一个新的矩阵：
      *
      * <pre>
      *     / a c e \
@@ -51,10 +51,10 @@ public class AffineMatrix {
     }
 
     /**
-     * Return a matrix which converts from Normalized Device Coordinates to pixels.
+     * 返回一个将规范化设备坐标（NDC）转换为像素坐标的矩阵。
      *
-     * @param size the target size
-     * @return the transform matrix
+     * @param size 目标尺寸
+     * @return 变换矩阵
      */
     public static AffineMatrix ndcFromPixels(Size size) {
         double w = size.getWidth();
@@ -63,10 +63,10 @@ public class AffineMatrix {
     }
 
     /**
-     * Return a matrix which converts from pixels to Normalized Device Coordinates.
+     * 返回一个将像素坐标转换为规范化设备坐标（NDC）的矩阵。
      *
-     * @param size the source size
-     * @return the transform matrix
+     * @param size 源尺寸
+     * @return 变换矩阵
      */
     public static AffineMatrix ndcToPixels(Size size) {
         double w = size.getWidth();
@@ -75,10 +75,10 @@ public class AffineMatrix {
     }
 
     /**
-     * Apply the transform to a point ({@code this} should be a matrix converted to pixels coordinates via {@link #ndcToPixels(Size)}).
+     * 对点应用该变换（{@code this} 应是通过 {@link #ndcToPixels(Size)} 转换到像素坐标系的矩阵）。
      *
-     * @param point the source point
-     * @return the converted point
+     * @param point 源点
+     * @return 转换后的点
      */
     public Point apply(Point point) {
         int x = point.getX();
@@ -89,14 +89,14 @@ public class AffineMatrix {
     }
 
     /**
-     * Compute <code>this * rhs</code>.
+     * 计算 <code>this * rhs</code>。
      *
-     * @param rhs the matrix to multiply
-     * @return the product
+     * @param rhs 要相乘的矩阵
+     * @return 乘积
      */
     public AffineMatrix multiply(AffineMatrix rhs) {
         if (rhs == null) {
-            // For convenience
+            // 为了使用方便
             return this;
         }
 
@@ -110,10 +110,10 @@ public class AffineMatrix {
     }
 
     /**
-     * Multiply all matrices from left to right, ignoring any {@code null} matrix (for convenience).
+     * 从左到右依次相乘所有矩阵，忽略其中的 {@code null} 矩阵（为了使用方便）。
      *
-     * @param matrices the matrices
-     * @return the product
+     * @param matrices 矩阵列表
+     * @return 乘积
      */
     public static AffineMatrix multiplyAll(AffineMatrix... matrices) {
         AffineMatrix result = null;
@@ -128,24 +128,24 @@ public class AffineMatrix {
     }
 
     /**
-     * Invert the matrix.
+     * 求矩阵的逆矩阵。
      *
-     * @return the inverse matrix (or {@code null} if not invertible).
+     * @return 逆矩阵（若矩阵不可逆则返回 {@code null}）。
      */
     public AffineMatrix invert() {
-        // The 3x3 matrix M can be decomposed into M = M1 * M2:
+        // 3x3 矩阵 M 可以分解为 M = M1 * M2：
         //         M1          M2
         //      / 1 0 e \   / a c 0 \
         //      | 0 1 f | * | b d 0 |
         //      \ 0 0 1 /   \ 0 0 1 /
         //
-        // The inverse of an invertible 2x2 matrix is given by this formula:
+        // 可逆 2x2 矩阵的逆矩阵由以下公式给出：
         //
         //      / A B \⁻¹     1   /  D -B \
         //      \ C D /   = ----- \ -C  A /
         //                  AD-BC
         //
-        // Let B=c and C=b (to apply the general formula with the same letters).
+        // 令 B=c、C=b（以便用相同的字母套用通用公式）。
         //
         //     M⁻¹ = (M1 * M2)⁻¹ = M2⁻¹ * M1⁻¹
         //
@@ -155,7 +155,7 @@ public class AffineMatrix {
         //         = ----- | -C  a  0 | * | 0  1 -f |
         //           ad-BC \  0  0  1 /   \ 0  0  1 /
         //
-        // With the original letters:
+        // 换回原来的字母：
         //
         //             1   /  d -c  0 \   / 1  0 -e \
         //     M⁻¹ = ----- | -b  a  0 | * | 0  1 -f |
@@ -167,7 +167,7 @@ public class AffineMatrix {
 
         double det = a * d - c * b;
         if (det == 0) {
-            // Not invertible
+            // 不可逆
             return null;
         }
 
@@ -182,29 +182,29 @@ public class AffineMatrix {
     }
 
     /**
-     * Return this transform applied from the center (0.5, 0.5).
+     * 返回以中心点（0.5, 0.5）为基准应用该变换后的矩阵。
      *
-     * @return the resulting matrix
+     * @return 结果矩阵
      */
     public AffineMatrix fromCenter() {
         return translate(0.5, 0.5).multiply(this).multiply(translate(-0.5, -0.5));
     }
 
     /**
-     * Return this transform with the specified aspect ratio.
+     * 返回应用了指定宽高比的该变换。
      *
-     * @param ar the aspect ratio
-     * @return the resulting matrix
+     * @param ar 宽高比
+     * @return 结果矩阵
      */
     public AffineMatrix withAspectRatio(double ar) {
         return scale(1 / ar, 1).multiply(this).multiply(scale(ar, 1));
     }
 
     /**
-     * Return this transform with the specified aspect ratio.
+     * 返回应用了指定宽高比的该变换。
      *
-     * @param size the size describing the aspect ratio
-     * @return the transform
+     * @param size 用于描述宽高比的尺寸
+     * @return 变换矩阵
      */
     public AffineMatrix withAspectRatio(Size size) {
         double ar = (double) size.getWidth() / size.getHeight();
@@ -212,33 +212,33 @@ public class AffineMatrix {
     }
 
     /**
-     * Return a translation matrix.
+     * 返回一个平移矩阵。
      *
-     * @param x the horizontal translation
-     * @param y the vertical translation
-     * @return the matrix
+     * @param x 水平方向平移量
+     * @param y 垂直方向平移量
+     * @return 矩阵
      */
     public static AffineMatrix translate(double x, double y) {
         return new AffineMatrix(1, 0, 0, 1, x, y);
     }
 
     /**
-     * Return a scaling matrix.
+     * 返回一个缩放矩阵。
      *
-     * @param x the horizontal scaling
-     * @param y the vertical scaling
-     * @return the matrix
+     * @param x 水平方向缩放比例
+     * @param y 垂直方向缩放比例
+     * @return 矩阵
      */
     public static AffineMatrix scale(double x, double y) {
         return new AffineMatrix(x, 0, 0, y, 0, 0);
     }
 
     /**
-     * Return a scaling matrix.
+     * 返回一个缩放矩阵。
      *
-     * @param from the source size
-     * @param to   the destination size
-     * @return the matrix
+     * @param from 源尺寸
+     * @param to   目标尺寸
+     * @return 矩阵
      */
     public static AffineMatrix scale(Size from, Size to) {
         double scaleX = (double) to.getWidth() / from.getWidth();
@@ -247,15 +247,15 @@ public class AffineMatrix {
     }
 
     /**
-     * Return a matrix applying a "reframing" (cropping a rectangle).
+     * 返回一个执行“重新取景”（裁剪矩形区域）的矩阵。
      * <p/>
-     * <code>(x, y)</code> is the bottom-left corner, <code>(w, h)</code> is the size of the rectangle.
+     * <code>(x, y)</code> 为左下角坐标，<code>(w, h)</code> 为矩形的尺寸。
      *
-     * @param x horizontal coordinate (increasing to the right)
-     * @param y vertical coordinate (increasing upwards)
-     * @param w width
-     * @param h height
-     * @return the matrix
+     * @param x 水平坐标（向右递增）
+     * @param y 垂直坐标（向上递增）
+     * @param w 宽度
+     * @param h 高度
+     * @return 矩阵
      */
     public static AffineMatrix reframe(double x, double y, double w, double h) {
         if (w == 0 || h == 0) {
@@ -265,23 +265,23 @@ public class AffineMatrix {
     }
 
     /**
-     * Return an orthogonal rotation matrix.
+     * 返回一个正交旋转矩阵。
      *
-     * @param ccwRotation the counter-clockwise rotation
-     * @return the matrix
+     * @param ccwRotation 逆时针旋转次数
+     * @return 矩阵
      */
     public static AffineMatrix rotateOrtho(int ccwRotation) {
         switch (ccwRotation) {
             case 0:
                 return IDENTITY;
             case 1:
-                // 90° counter-clockwise
+                // 逆时针 90°
                 return new AffineMatrix(0, 1, -1, 0, 1, 0);
             case 2:
                 // 180°
                 return new AffineMatrix(-1, 0, 0, -1, 1, 1);
             case 3:
-                // 90° clockwise
+                // 顺时针 90°
                 return new AffineMatrix(0, -1, 1, 0, 0, 1);
             default:
                 throw new IllegalArgumentException("Invalid rotation: " + ccwRotation);
@@ -289,28 +289,28 @@ public class AffineMatrix {
     }
 
     /**
-     * Return an horizontal flip matrix.
+     * 返回一个水平翻转矩阵。
      *
-     * @return the matrix
+     * @return 矩阵
      */
     public static AffineMatrix hflip() {
         return new AffineMatrix(-1, 0, 0, 1, 1, 0);
     }
 
     /**
-     * Return a vertical flip matrix.
+     * 返回一个垂直翻转矩阵。
      *
-     * @return the matrix
+     * @return 矩阵
      */
     public static AffineMatrix vflip() {
         return new AffineMatrix(1, 0, 0, -1, 0, 1);
     }
 
     /**
-     * Return a rotation matrix.
+     * 返回一个旋转矩阵。
      *
-     * @param ccwDegrees the angle, in degrees (counter-clockwise)
-     * @return the matrix
+     * @param ccwDegrees 角度（单位：度，逆时针为正）
+     * @return 矩阵
      */
     public static AffineMatrix rotate(double ccwDegrees) {
         double radians = Math.toRadians(ccwDegrees);
@@ -320,32 +320,32 @@ public class AffineMatrix {
     }
 
     /**
-     * Export this affine transform to a 4x4 column-major order matrix.
+     * 将该仿射变换导出为 4x4 列主序矩阵。
      *
-     * @param matrix output 4x4 matrix
+     * @param matrix 输出的 4x4 矩阵
      */
     public void to4x4(float[] matrix) {
-        // matrix is a 4x4 matrix in column-major order
+        // matrix 是列主序的 4x4 矩阵
 
-        // Column 0
+        // 第 0 列
         matrix[0] = (float) a;
         matrix[1] = (float) b;
         matrix[2] = 0;
         matrix[3] = 0;
 
-        // Column 1
+        // 第 1 列
         matrix[4] = (float) c;
         matrix[5] = (float) d;
         matrix[6] = 0;
         matrix[7] = 0;
 
-        // Column 2
+        // 第 2 列
         matrix[8] = 0;
         matrix[9] = 0;
         matrix[10] = 1;
         matrix[11] = 0;
 
-        // Column 3
+        // 第 3 列
         matrix[12] = (float) e;
         matrix[13] = (float) f;
         matrix[14] = 0;
@@ -353,9 +353,9 @@ public class AffineMatrix {
     }
 
     /**
-     * Export this affine transform to a 4x4 column-major order matrix.
+     * 将该仿射变换导出为 4x4 列主序矩阵。
      *
-     * @return 4x4 matrix
+     * @return 4x4 矩阵
      */
     public float[] to4x4() {
         float[] matrix = new float[16];

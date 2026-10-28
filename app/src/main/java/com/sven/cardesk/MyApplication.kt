@@ -8,8 +8,10 @@ import com.sven.cardesk.utils.Utils
 class MyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppLog.i("MyApplication 进程启动，开始基础初始化")
         Utils.init(this)
         AppLog.init(this)
         ThemeController.applyStoredTheme(this)
+        AppLog.i("MyApplication 基础初始化完成")
     }
 }

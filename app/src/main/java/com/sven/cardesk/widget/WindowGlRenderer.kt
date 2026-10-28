@@ -24,11 +24,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * Per-window OpenGL renderer/hash thread, ported from CarPhoneExtention's OpenGLRunner.
+ * 每个窗口独立的 OpenGL 渲染/哈希线程，移植自 CarPhoneExtention 的 OpenGLRunner。
  *
- * The virtual display writes into this renderer's SurfaceTexture. The GL thread renders that
- * texture into the on-screen TextureView and computes the bottom ROI hash on the GPU (1x1 FBO,
- * 4-byte readback) about every 120ms. No full bitmap readback is needed for hash detection.
+ * 虚拟屏写入该渲染器的 SurfaceTexture。GL 线程把该纹理渲染到屏幕上的
+ * TextureView，并约每 120ms 在 GPU 上计算一次底部 ROI 哈希（1x1 FBO，
+ * 读回 4 字节）。哈希检测无需读回完整位图。
  */
 class WindowGlRenderer : OrderWindowRenderer {
 
@@ -584,8 +584,8 @@ class WindowGlRenderer : OrderWindowRenderer {
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(transformMatrix)
-            // The VirtualDisplay SurfaceTexture on the car unit is sampled upside down with the
-            // reference tex-coord layout; flip the sampling Y for both display and ROI hash.
+            // 车机上的 VirtualDisplay SurfaceTexture 按参考 tex-coord 布局采样时
+            // 是上下颠倒的；因此对显示和 ROI 哈希都翻转采样 Y。
             flipY = 1f
             if (!loggedTransform) {
                 loggedTransform = true
@@ -652,7 +652,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         )
     }
 
-    /** Measures the bottom ROI hash + black state from the latest GPU texture. */
+    /** 从最新的 GPU 纹理测量底部 ROI 哈希与黑屏状态。 */
     private fun measureRoiHash(
         left: Float = roiLeft,
         top: Float = roiTop,
@@ -682,8 +682,8 @@ class WindowGlRenderer : OrderWindowRenderer {
             0,
             vertices
         )
-        // Use the same SurfaceTexture transform as the display shader so ROI sampling maps to
-        // exactly the same page region that is shown/captured.
+        // 使用与显示着色器相同的 SurfaceTexture 变换，使 ROI 采样映射到
+        // 与显示/截图完全相同的页面区域。
         GLES20.glUniformMatrix4fv(hashMatrixLoc, 1, false, transformMatrix, 0)
         GLES20.glUniform1f(hashRoiLeftLoc, left)
         GLES20.glUniform1f(hashRoiRightLoc, right)
@@ -737,14 +737,14 @@ class WindowGlRenderer : OrderWindowRenderer {
     }
 
     /**
-     * Captures the current frame on the GL thread and returns it as an upright Bitmap.
-     * This replaces TextureView.getBitmap for the OCR path on GL-capable windows.
+     * 在 GL 线程上捕获当前帧，并以正向 Bitmap 的形式返回。
+     * 在支持 GL 的窗口上，它替代 TextureView.getBitmap 用于 OCR 路径。
      */
     override fun captureOcrFrame(fullPage: Boolean): OcrFrame? {
         if (!running || !hasFrame) return null
         val glHandler = handler ?: return null
-        // Called from the GL/hash callback: capture synchronously on this thread so the
-        // bitmap and roiHash come from exactly the same frame.
+        // 从 GL/哈希回调调用时：直接在本线程同步截图，使
+        // bitmap 与 roiHash 来自完全相同的帧。
         if (Looper.myLooper() == glHandler.looper) {
             return runCatching { captureOcrFrameGl(fullPage) }
                 .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
@@ -807,9 +807,9 @@ class WindowGlRenderer : OrderWindowRenderer {
         GLES20.glDisableVertexAttribArray(displayPosLoc)
         GLES20.glDisableVertexAttribArray(displayTexLoc)
 
-        // fullPage captures the whole display; otherwise only the roiLeft..roiBottom region.
-        // The ROI is expressed in top-left screen space while glReadPixels uses a bottom-left
-        // origin, so the vertical extent is mirrored when computing the read rectangle.
+        // fullPage 捕获整块显示区域；否则只捕获 roiLeft..roiBottom 区域。
+        // ROI 使用左上角为原点的屏幕坐标系，而 glReadPixels 以左下角为原点，
+        // 因此在计算读取矩形时需要镜像垂直范围。
         val left: Int
         val right: Int
         val topRow: Int
@@ -847,8 +847,8 @@ class WindowGlRenderer : OrderWindowRenderer {
         )
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
 
-        // Flip rows vertically (top-down Bitmap) directly between the two reusable direct
-        // buffers, avoiding any per-capture ByteArray allocations.
+        // 直接在两个可复用的 direct buffer 之间垂直翻转行（得到自上而下的 Bitmap），
+        // 避免每次捕获都分配 ByteArray。
         val flipBuffer = ocrFlipBuffer?.takeIf { it.capacity() >= size }
             ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
                 ocrFlipBuffer = it
@@ -871,13 +871,13 @@ class WindowGlRenderer : OrderWindowRenderer {
 
         val hash = measureRoiHash(roiL, roiT, roiR, roiB)
         if (hash == null) return null
-        // Report the region that was actually captured so downstream rect mapping can map OCR
-        // coordinates back to full-screen space (fullPage => the whole 0..1 frame).
+        // 上报实际捕获的区域，便于下游的矩形映射把 OCR
+        // 坐标还原到全屏空间（fullPage => 整个 0..1 帧）。
         val frameLeft = if (fullPage) 0f else roiL
         val frameTop = if (fullPage) 0f else roiT
         val frameRight = if (fullPage) 1f else roiR
         val frameBottom = if (fullPage) 1f else roiB
-        // The bitmap is created lazily from flipBuffer only when OCR actually needs it.
+        // 只有 OCR 真正需要时才由 flipBuffer 延迟创建 bitmap。
         return OcrFrame(
             flipBuffer,
             regionWidth,

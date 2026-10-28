@@ -1,6 +1,7 @@
 package com.sven.cardesk.account
 
 import android.content.Context
+import com.sven.cardesk.core.log.AppLog
 
 object LoginStore {
 
@@ -39,9 +40,11 @@ object LoginStore {
             .putString(KEY_NICKNAME, nickname)
             .putString(KEY_AVATAR, avatar)
             .apply()
+        AppLog.i("LoginStore 登录信息已保存")
     }
 
     fun clear(context: Context) {
+        AppLog.i("LoginStore 清除登录信息")
         prefs(context).edit().clear().apply()
     }
 }

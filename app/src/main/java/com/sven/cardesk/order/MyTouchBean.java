@@ -32,7 +32,7 @@ public class MyTouchBean extends BaseBean {
         this.windowUUID = windowUUID;
     }
 
-    // Getters
+    // 取值方法
     public int getKey() {
         return key;
     }

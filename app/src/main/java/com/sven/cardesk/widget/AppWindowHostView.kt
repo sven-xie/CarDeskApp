@@ -36,6 +36,7 @@ import com.sven.cardesk.R
 import com.sven.cardesk.SettingsActivity
 import com.sven.cardesk.core.display.ScrcpyAppLauncher
 import com.sven.cardesk.core.display.SecondaryDisplayManager
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
@@ -52,11 +53,11 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * Hosts a third-party app inside one desktop window.
+ * 在桌面的单个窗口中承载第三方应用。
  *
- * The app is launched into an app-owned virtual display. The virtual display output is rendered
- * into the TextureView, and touch events are forwarded to the virtual display. This keeps every
- * Activity of the app inside this window.
+ * 应用会被启动到应用自有的虚拟屏中。虚拟屏输出渲染到
+ * TextureView，触摸事件则转发给虚拟屏。这样该应用的每个
+ * Activity 都被限制在此窗口内。
  */
 class AppWindowHostView @JvmOverloads constructor(
     context: Context,
@@ -239,8 +240,9 @@ class AppWindowHostView @JvmOverloads constructor(
         cancelLaunchVerification()
         requestedPackage = packageName
         requestedLabel = label ?: resolveLabel(packageName)
-        // The TextureView must be visible to obtain a SurfaceTexture; the
-        // virtual display is created from that surface in onSurfaceTextureAvailable.
+        AppLog.i("AppWindowHostView 绑定应用 $packageName label=$requestedLabel")
+        // TextureView 必须可见才能获取 SurfaceTexture；
+        // 虚拟屏会在 onSurfaceTextureAvailable 中基于该 surface 创建。
         content.appTexture.visibility = View.VISIBLE
         onAppChanged?.invoke(requestedLabel)
         if (currentPackage == packageName && virtualDisplay != null) {
@@ -259,6 +261,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun clearApp() {
         cancelLaunchVerification()
+        AppLog.i("AppWindowHostView 解绑应用 ${currentPackageName}")
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
@@ -317,6 +320,9 @@ class AppWindowHostView @JvmOverloads constructor(
                 if (virtualDisplay != null && currentPackage != null) {
                     content.appTexture.visibility = View.VISIBLE
                 }
+                AppLog.i(
+                    "AppWindowHostView resize 完成 ${width}x$height 包名=$currentPackage"
+                )
             }
         }
     }
@@ -392,7 +398,7 @@ class AppWindowHostView @JvmOverloads constructor(
         if (!desktopPreferences.orderAssistantEnabled) {
             return WindowGlRenderer()
         }
-        // Use the copied CarPhoneExtention pipeline (OpenGLRunner + RemoteRobotOrderHelper).
+        // 使用复制而来的 CarPhoneExtention 管线（OpenGLRunner + RemoteRobotOrderHelper）。
         RobotOrderBridge.syncSettings(
             enabled = true,
             disabledPackages = desktopPreferences.orderAssistantDisabledPackages()
@@ -413,8 +419,8 @@ class AppWindowHostView @JvmOverloads constructor(
         val height = targetHeight
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
 
-        // One GL renderer per window: the virtual display writes into the renderer's
-        // SurfaceTexture, the GL thread renders it to the TextureView and computes roiHash.
+        // 每个窗口一个 GL 渲染器：虚拟屏写入渲染器的
+        // SurfaceTexture，GL 线程将其渲染到 TextureView 并计算 roiHash。
         val renderer = glRenderer ?: createRenderer().also { glRenderer = it }
         renderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
         val currentListener = orderHashListener
@@ -435,7 +441,7 @@ class AppWindowHostView @JvmOverloads constructor(
             virtualDisplaySurface = glInputSurface
             surface = glInputSurface
         } else {
-            // GL is unavailable on this ROM; keep the old direct TextureView path.
+            // 该 ROM 上 GL 不可用；保留旧的直接 TextureView 路径。
             glRenderer = null
             virtualDisplaySurface = null
             surface = displaySurface
@@ -475,9 +481,14 @@ class AppWindowHostView @JvmOverloads constructor(
             glRenderer?.stop()
             glRenderer = null
             virtualDisplaySurface = null
+            AppLog.w("AppWindowHostView 创建虚拟屏失败 name=$name ${width}x${height}")
             showLaunchError(requestedPackage, R.string.window_display_failed)
         } else {
             ensureInputServer()
+            AppLog.i(
+                "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
+                        "displayId=${virtualDisplay?.display?.displayId}"
+            )
         }
 
         val phonePushVideoInfo =
@@ -494,9 +505,9 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     /**
-     * Prefer the hidden DisplayManagerGlobal + VirtualDisplayConfig path so trusted/secure
-     * system flags reach DisplayManagerService. Fall back to the public DisplayManager API
-     * on images that restrict the hidden class.
+     * 优先使用隐藏的 DisplayManagerGlobal + VirtualDisplayConfig 路径，
+     * 使 trusted/secure 系统标记能够传递到 DisplayManagerService。
+     * 在限制该隐藏类的系统镜像上回退到公开的 DisplayManager API。
      */
     private fun createVirtualDisplay(
         name: String,
@@ -582,9 +593,9 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun systemDisplayFlags(includeFocus: Boolean): Int {
-        // Match CarPhoneExtention's flag set/version guards. Passing version-specific flags
-        // (especially OWN_FOCUS / DEVICE_DISPLAY_GROUP / TRUSTED) on older ROMs is rejected by
-        // DisplayManager and would make the virtual display fail.
+        // 与 CarPhoneExtention 的 flag 组合/版本守卫保持一致。在旧 ROM 上
+        // 传入特定版本才有的 flag（尤其是 OWN_FOCUS / DEVICE_DISPLAY_GROUP / TRUSTED）
+        // 会被 DisplayManager 拒绝，并导致虚拟屏创建失败。
         var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
@@ -647,9 +658,9 @@ class AppWindowHostView @JvmOverloads constructor(
         textureScale = pixelScale
         textureOffsetX = dx
         textureOffsetY = dy
-        // TextureView maps the whole surface to the view by default, so the
-        // matrix has to undo that non-uniform stretch before applying the
-        // uniform fit scale.
+        // 默认情况下 TextureView 会把整个 surface 映射到 View，因此
+        // 该矩阵需要先抵消这种非等比拉伸，再应用
+        // 等比适配缩放。
         val xScale = pixelScale * displayWidth.toFloat() / hostWidth.toFloat()
         val yScale = pixelScale * displayHeight.toFloat() / hostHeight.toFloat()
         content.appTexture.setTransform(
@@ -764,11 +775,12 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderStatus.visibility = View.GONE
         content.placeholderAppIcon.visibility = View.GONE
         onAppChanged?.invoke(label)
+        AppLog.i("AppWindowHostView 显示应用 $packageName 于虚拟屏 displayId=$displayId")
     }
 
     /**
-     * Some apps ignore launchDisplayId silently. If no task appeared (and the task-pinning
-     * watchdog could not move an existing one), use scrcpy's `am start --display` mechanism.
+     * 部分应用会静默忽略 launchDisplayId。如果没有任何任务出现（且任务固定
+     * 看门狗也无法迁移已有任务），则改用 scrcpy 的 `am start --display` 机制。
      */
     private fun scheduleLaunchVerification(packageName: String, label: String, displayId: Int) {
         cancelLaunchVerification()
@@ -778,8 +790,8 @@ class AppWindowHostView @JvmOverloads constructor(
             ) {
                 return@Runnable
             }
-            // A visible frame means the normal launch worked, even if the task cannot be
-            // enumerated on this ROM.
+            // 出现可见画面即说明常规启动成功，即使在该 ROM 上
+            // 无法枚举到任务。
             if (!isWindowContentBlank()) return@Runnable
             launchCompatExecutor.execute {
                 if (requestedPackage != packageName) return@execute
@@ -841,8 +853,8 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     /**
-     * If the GL output stays black (e.g. protected content that cannot be sampled by this
-     * EGL context), switch the virtual display back to the direct TextureView surface.
+     * 如果 GL 输出持续为黑屏（例如受保护内容无法被该
+     * EGL 上下文采样），则把虚拟屏切回直接的 TextureView surface。
      */
     private fun fallbackToDirectDisplay() {
         val display = virtualDisplay ?: return
@@ -907,6 +919,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun releaseVirtualDisplay() {
         cancelLaunchVerification()
         stopTaskPinning()
+        val releaseDisplayId = virtualDisplay?.display?.displayId
         virtualDisplay?.display?.displayId?.let {
             SecondaryDisplayManager.finishTasksOnDisplay(it)
         }
@@ -923,6 +936,7 @@ class AppWindowHostView @JvmOverloads constructor(
         updateSurfaceBufferSize()
         currentPackage = null
         inputServerExecutor.execute { inputClient.stop() }
+        AppLog.i("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
     }
 
     private fun startTaskPinning(packageName: String, displayId: Int) {
@@ -1046,7 +1060,7 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderStatus.visibility = View.VISIBLE
     }
 
-    // ------------------------------------------------------------------ order assistant
+    // ------------------------------------------------------------------ 接单助手
 
     override val orderPackageName: String?
         get() = currentPackageName
@@ -1220,7 +1234,7 @@ class AppWindowHostView @JvmOverloads constructor(
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
-                // KeyEvent does not expose recycle(); the platform reclaims it.
+                // KeyEvent 未提供 recycle()；由平台负责回收。
             }
         }
         return true

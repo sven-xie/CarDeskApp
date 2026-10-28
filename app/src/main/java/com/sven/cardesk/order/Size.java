@@ -39,7 +39,7 @@ public final class Size {
 //        assert maxSize % 8 == 0 : "Max size must be a multiple of 8";
 
         if (maxSize == 0) {
-            // No limit
+            // 不限制
             return this;
         }
 
@@ -63,13 +63,13 @@ public final class Size {
     }
 
     /**
-     * Round both dimensions of this size to be a multiple of 8 (as required by many encoders).
+     * 将该尺寸的宽高都取整为 8 的倍数（许多编码器有此要求）。
      *
-     * @return The current size rounded.
+     * @return 取整后的尺寸。
      */
     public Size round8() {
         if (isMultipleOf8()) {
-            // Already a multiple of 8
+            // 已经是 8 的倍数
             return this;
         }
 
@@ -77,8 +77,8 @@ public final class Size {
         int major = portrait ? height : width;
         int minor = portrait ? width : height;
 
-        major &= ~7; // round down to not exceed the initial size
-        minor = (minor + 4) & ~7; // round to the nearest to minimize aspect ratio distortion
+        major &= ~7; // 向下取整，避免超出原始尺寸
+        minor = (minor + 4) & ~7; // 四舍五入到最近值，尽量减小宽高比失真
         if (minor > major) {
             minor = major;
         }

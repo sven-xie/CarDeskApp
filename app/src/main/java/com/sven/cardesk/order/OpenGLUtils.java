@@ -3,6 +3,8 @@ package com.sven.cardesk.order;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 
+import com.sven.cardesk.core.base.CommonLogUtils;
+
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -10,7 +12,7 @@ import java.nio.FloatBuffer;
 public class OpenGLUtils {
 
     // =========================================
-    // Full Screen Vertex
+    // 全屏顶点
     // =========================================
 
     private static final float[] FULL_VERTEX = {
@@ -50,7 +52,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // create program
+    // 创建 program
     // =========================================
 
     public static int createProgram(
@@ -99,6 +101,8 @@ public class OpenGLUtils {
 
             GLES20.glDeleteProgram(program);
 
+            CommonLogUtils.logE("OpenGLUtils program 链接失败：" + error);
+
             throw new RuntimeException(
                     "link program failed : " + error
             );
@@ -111,7 +115,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // load shader
+    // 加载 shader
     // =========================================
 
     public static int loadShader(
@@ -145,6 +149,8 @@ public class OpenGLUtils {
 
             GLES20.glDeleteShader(shader);
 
+            CommonLogUtils.logE("OpenGLUtils shader 编译失败：" + error);
+
             throw new RuntimeException(
                     "compile shader failed : " + error
             );
@@ -154,7 +160,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // draw full screen
+    // 绘制全屏
     // =========================================
 
     public static void drawFullScreen() {
@@ -213,7 +219,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // current program
+    // 当前 program
     // =========================================
 
     private static int getCurrentProgram() {
@@ -230,7 +236,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // create oes texture
+    // 创建 OES 纹理
     // =========================================
 
     public static int createOesTexture() {
@@ -276,7 +282,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // check gl error
+    // 检查 GL 错误
     // =========================================
 
     public static void checkGlError(String tag) {
@@ -293,7 +299,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // create texture2d
+    // 创建 2D 纹理
     // =========================================
 
     public static int createTexture2D(
@@ -354,7 +360,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // create framebuffer
+    // 创建帧缓冲
     // =========================================
 
     public static int createFrameBuffer(
@@ -388,6 +394,8 @@ public class OpenGLUtils {
 
         if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
 
+            CommonLogUtils.logE("OpenGLUtils 帧缓冲创建失败，status=" + status);
+
             throw new RuntimeException(
                     "Framebuffer incomplete : " + status
             );
@@ -402,7 +410,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // delete texture
+    // 删除纹理
     // =========================================
 
     public static void deleteTexture(
@@ -417,7 +425,7 @@ public class OpenGLUtils {
     }
 
     // =========================================
-    // delete framebuffer
+    // 删除帧缓冲
     // =========================================
 
     public static void deleteFrameBuffer(

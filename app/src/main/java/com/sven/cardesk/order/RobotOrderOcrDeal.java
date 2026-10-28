@@ -8,10 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Faithful port of CarPhoneExtention's {@code PhoneRobotOrderHelper.dealWithOcrText}.
+ * 从 CarPhoneExtention 的 {@code PhoneRobotOrderHelper.dealWithOcrText} 忠实移植而来。
  *
- * <p>Classifies the OCR text lines of an order page into a {@link MyRobotOrderBean} using the
- * shared {@link MyRobotOrderRuleBean} rules and {@link MyRobotOrderHelper#isKeywordsInOrder}.</p>
+ * <p>使用共享的 {@link MyRobotOrderRuleBean} 规则和 {@link MyRobotOrderHelper#isKeywordsInOrder}，
+ * 将订单页面的 OCR 文本行归类为 {@link MyRobotOrderBean}。</p>
  */
 public class RobotOrderOcrDeal {
 
@@ -22,6 +22,8 @@ public class RobotOrderOcrDeal {
                                        List<NodeTextLineInfo> linTextList,
                                        ArrayList<MyRobotOrderRuleBean> myRobotOrderRuleBeans) {
         int fromType = robotOrderOcrBean.getFromType();
+        CommonLogUtils.i("RobotOrderOcrDeal 开始 OCR 文本分类，fromType=" + fromType
+                + ";文本行数=" + (linTextList == null ? 0 : linTextList.size()));
         int videoPushWidth = robotOrderOcrBean.getVideoPushWidth();
         int videoPushHeight = robotOrderOcrBean.getVideoPushHeight();
         float captureHeightScale = robotOrderOcrBean.getCaptureHeightScale();

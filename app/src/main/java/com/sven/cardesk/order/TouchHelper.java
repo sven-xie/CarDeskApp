@@ -2,11 +2,13 @@ package com.sven.cardesk.order;
 
 import android.view.MotionEvent;
 
+import com.sven.cardesk.core.base.CommonLogUtils;
+
 import java.util.concurrent.ConcurrentHashMap;
 
 public class TouchHelper {
 
-    /** Desktop bridge: injects a synthesized pointer event into the window's virtual display. */
+    /** 桌面端桥接：向窗口的虚拟 display 注入合成 pointer 事件。 */
     public interface TouchInjector {
         void inject(MotionEvent event);
     }
@@ -15,6 +17,7 @@ public class TouchHelper {
             new ConcurrentHashMap<>();
 
     public static void setTouchInjector(int windowUUID, TouchInjector injector) {
+        CommonLogUtils.i("TouchHelper 设置触控注入器，windowUUID=" + windowUUID + ";injector=" + injector);
         if (injector == null) {
             sInjectors.remove(windowUUID);
         } else {

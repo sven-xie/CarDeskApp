@@ -13,6 +13,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.log.AppLog
 
 object LocationProvider {
 
@@ -52,30 +53,39 @@ object LocationProvider {
     }
 
     /**
-     * Requests a fresh single location update and also reports the last known location immediately.
-     * The callback may be invoked more than once.
+     * 请求一次最新的定位结果，同时立即回调上一次已知位置。
+     * 回调可能被多次触发。
      */
     @SuppressLint("MissingPermission")
     fun requestCurrent(context: Context, callback: (Coordinates?) -> Unit) {
         if (!hasPermission(context)) {
+            AppLog.w("LocationProvider 缺少定位权限，跳过定位请求")
             callback(null)
             return
         }
         val manager = context.getSystemService(LocationManager::class.java)
         if (manager == null) {
+            AppLog.w("LocationProvider 定位服务不可用")
             callback(null)
             return
         }
 
-        getLastKnown(context)?.let(callback)
+        getLastKnown(context)?.let { last ->
+            AppLog.i("LocationProvider 使用上一次已知位置")
+            callback(last)
+        }
 
         val provider = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER
         ).firstOrNull { candidate ->
             runCatching { manager.isProviderEnabled(candidate) }.getOrDefault(false)
-        } ?: return
+        } ?: run {
+            AppLog.w("LocationProvider 没有可用的定位提供者")
+            return
+        }
 
+        AppLog.i("LocationProvider 开始请求最新定位：$provider")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val cancellationSignal = CancellationSignal()
             runCatching {
@@ -84,8 +94,15 @@ object LocationProvider {
                     cancellationSignal,
                     ContextCompat.getMainExecutor(context)
                 ) { location ->
-                    location?.toCoordinates()?.let(callback)
+                    if (location != null) {
+                        AppLog.i("LocationProvider 定位请求成功")
+                        callback(location.toCoordinates())
+                    } else {
+                        AppLog.w("LocationProvider 定位请求返回空结果")
+                    }
                 }
+            }.onFailure {
+                AppLog.w("LocationProvider 定位请求失败：${it.message}")
             }
             Handler(Looper.getMainLooper()).postDelayed(
                 { cancellationSignal.cancel() },
@@ -95,6 +112,7 @@ object LocationProvider {
             @Suppress("DEPRECATION")
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
+                    AppLog.i("LocationProvider 定位更新成功")
                     location.toCoordinates().let(callback)
                 }
 
@@ -106,6 +124,8 @@ object LocationProvider {
             }
             runCatching {
                 manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+            }.onFailure {
+                AppLog.w("LocationProvider 单次定位注册失败：${it.message}")
             }
         }
     }

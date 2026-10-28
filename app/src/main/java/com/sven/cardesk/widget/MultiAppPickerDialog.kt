@@ -14,6 +14,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.MultiAppAdapter
 import com.sven.cardesk.databinding.DialogMultiAppPickerBinding
@@ -31,8 +32,8 @@ class MultiAppPickerDialog(
     private lateinit var adapter: MultiAppAdapter
 
     /**
-     * Replaces the list after a background refresh while preserving the current search and
-     * selected packages.
+     * 后台刷新后替换列表，同时保留当前的搜索条件与
+     * 已选中的应用包名。
      */
     fun submitApps(newApps: List<AppInfo>) {
         if (newApps.isEmpty() || !::adapter.isInitialized) return
@@ -95,7 +96,9 @@ class MultiAppPickerDialog(
         binding.multiPickerCancel.setOnClickListener { dismiss() }
         binding.multiPickerClear.setOnClickListener { adapter.clear() }
         binding.multiPickerConfirm.setOnClickListener {
-            onConfirm(adapter.selectedApps().map { it.packageName })
+            val selectedPackages = adapter.selectedApps().map { it.packageName }
+            AppLog.i("MultiAppPickerDialog 用户确认选择 ${selectedPackages.size} 个应用：$selectedPackages")
+            onConfirm(selectedPackages)
             dismiss()
         }
         binding.multiPickerSearch.doAfterTextChanged { query ->

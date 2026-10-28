@@ -2,6 +2,7 @@ package com.sven.cardesk.account
 
 import android.content.Context
 import android.provider.Settings
+import com.sven.cardesk.core.log.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -10,17 +11,28 @@ object LoginRepository {
     private val api: LoginApi by lazy { LoginApi.create() }
 
     suspend fun getTicket(): TicketData? = withContext(Dispatchers.IO) {
-        runCatching {
+        AppLog.i("LoginRepository 开始获取微信扫码 ticket")
+        val envelope = runCatching {
             api.getTicket(TicketRequest(AppConfig.WECHAT_APP_ID))
-        }.getOrNull()?.takeIf { it.code == 200 }?.data
+        }.onFailure {
+            AppLog.w("LoginRepository 获取 ticket 请求失败：${it.message}")
+        }.getOrNull()
+        val data = envelope?.takeIf { it.code == 200 }?.data
+        if (data == null) {
+            AppLog.w("LoginRepository 获取 ticket 失败：code=${envelope?.code}")
+        } else {
+            AppLog.i("LoginRepository 获取 ticket 成功")
+        }
+        data
     }
 
     suspend fun login(context: Context, code: String): LoginData? = withContext(Dispatchers.IO) {
+        AppLog.i("LoginRepository 开始微信登录")
         val phoneId = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID
         ).orEmpty()
-        runCatching {
+        val envelope = runCatching {
             api.login(
                 LoginRequest(
                     code = code,
@@ -28,6 +40,15 @@ object LoginRepository {
                     phoneId = phoneId
                 )
             )
-        }.getOrNull()?.takeIf { it.code == 200 }?.data
+        }.onFailure {
+            AppLog.w("LoginRepository 登录请求失败：${it.message}")
+        }.getOrNull()
+        val data = envelope?.takeIf { it.code == 200 }?.data
+        if (data == null) {
+            AppLog.w("LoginRepository 登录失败：code=${envelope?.code}")
+        } else {
+            AppLog.i("LoginRepository 登录成功")
+        }
+        data
     }
 }

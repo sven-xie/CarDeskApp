@@ -14,8 +14,8 @@ import com.sven.cardesk.utils.DisplayUtils
 import kotlin.math.min
 
 /**
- * A compact vertical cylinder gauge used in the bottom operation bar.
- * The fill height represents 0..100 percent; the label/value are drawn to the right.
+ * 底部操作栏中使用的紧凑型垂直圆柱仪表。
+ * 填充高度表示 0..100 百分比；标签/数值绘制在右侧。
  */
 class CylinderGaugeView @JvmOverloads constructor(
     context: Context,
@@ -92,10 +92,9 @@ class CylinderGaugeView @JvmOverloads constructor(
         val fillHeight = (bottom - top) * percent / 100f
         if (fillHeight > 0f) {
             fillRect.set(left, bottom - fillHeight, left + cylinderWidth, bottom)
-            // Clip the fill against the track instead of relying on drawRoundRect's
-            // radius clamping. At small values (e.g. 1%) the old code turned the
-            // bottom of the fill into a square; clipping keeps the track's rounded
-            // arc at every percentage.
+            // 用轨道裁剪填充区域，而不是依赖 drawRoundRect 的圆角钳制。
+            // 在小数值（例如 1%）时，旧代码会把填充底部变成直角；
+            // 裁剪可以在任意百分比下保持轨道的圆角弧线。
             val saveCount = canvas.save()
             canvas.clipPath(trackPath)
             canvas.drawRect(fillRect, fillPaint)

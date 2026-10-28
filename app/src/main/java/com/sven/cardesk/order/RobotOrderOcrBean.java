@@ -106,7 +106,7 @@ public class RobotOrderOcrBean extends BaseBean implements Parcelable {
         }
     };
 
-    // ==================== Getters & Setters ====================
+    // ==================== 取值与赋值方法 ====================
 
     public String getPackageName() {
         return packageName == null ? "" : packageName;

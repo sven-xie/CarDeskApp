@@ -18,24 +18,29 @@ object AppInitializer {
 
     fun initialize(context: Context) {
         if (!initialized.compareAndSet(false, true)) return
+        AppLog.i("AppInitializer 开始初始化")
         val appContext = context.applicationContext
         HiddenApiAccess.allow()
         AnalyticsTracker.init(appContext)
-        // Warm the installed-app cache in the background so the quick launch row can be
-        // rendered from disk on the next launch.
+        // 在后台预热已安装应用缓存，使下次启动时快捷启动栏可以直接从磁盘渲染。
         AppRepository.get(appContext).warmUp()
         initBugly(appContext)
         initUmeng(appContext)
         AppUpdateManager.start(appContext)
-        AppLog.i("App initialized after privacy consent")
+        AppLog.i("AppInitializer 初始化完成（用户已同意隐私协议）")
     }
 
     private fun initBugly(context: Context) {
-        if (BuildConfig.DEBUG) return
+        if (BuildConfig.DEBUG) {
+            AppLog.i("AppInitializer 调试包跳过 Bugly 初始化")
+            return
+        }
         runCatching {
             CrashReport.initCrashReport(context, "6e2599c461", false)
+        }.onSuccess {
+            AppLog.i("AppInitializer Bugly 初始化成功")
         }.onFailure {
-            AppLog.w("Bugly init failed: ${it.message}")
+            AppLog.w("AppInitializer Bugly 初始化失败：${it.message}")
         }
     }
 
@@ -58,12 +63,12 @@ object AppInitializer {
                         ""
                     )
                 }.onFailure {
-                    AppLog.w("Umeng init failed: ${it.message}")
+                    AppLog.w("AppInitializer 友盟初始化失败：${it.message}")
                 }
                 AnalyticsTracker.track("app_start")
             }.start()
         }.onFailure {
-            AppLog.w("Umeng setup failed: ${it.message}")
+            AppLog.w("AppInitializer 友盟预初始化失败：${it.message}")
         }
     }
 }

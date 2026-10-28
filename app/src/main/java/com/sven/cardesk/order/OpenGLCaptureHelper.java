@@ -45,6 +45,8 @@ public class OpenGLCaptureHelper {
 
 
     public void init(PhonePushVideoInfo phonePushVideoInfo, Size inputSize, float bottomHeightScale) {
+        CommonLogUtils.logI("OpenGLCaptureHelper init 开始 inputSize=" + inputSize.getWidth() + "x" + inputSize.getHeight()
+                + ";bottomHeightScale=" + bottomHeightScale);
         this.phonePushVideoInfo = phonePushVideoInfo;
         this.inputSize = inputSize;
         this.captureHeightScale = bottomHeightScale;
@@ -58,6 +60,7 @@ public class OpenGLCaptureHelper {
 //        roiTopFilter.init();
 
         initFboData(inputSize);
+        CommonLogUtils.logI("OpenGLCaptureHelper init 完成");
     }
 
     public void initFboData(Size inputSize) {
@@ -477,6 +480,7 @@ public class OpenGLCaptureHelper {
 
 
     public void release() {
+        CommonLogUtils.logI("OpenGLCaptureHelper release 释放滤镜资源");
         wholeFilter.release();
         roiBottomFilter.release();
 //        roiTopFilter.release();

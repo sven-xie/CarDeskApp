@@ -6,10 +6,9 @@ import com.sven.cardesk.BuildConfig
 import java.nio.ByteBuffer
 
 /**
- * Shared model for the ride-hailing order assistant.
+ * 网约车订单助手共用的数据模型。
  *
- * The state values intentionally match MyCar/CarPhoneExtention so the behaviour of the
- * original assistant can be reproduced one-to-one.
+ * 状态取值刻意与 MyCar/CarPhoneExtention 保持一致，以便一比一还原原助手的行为。
  */
 object OrderTypes {
 
@@ -103,7 +102,7 @@ object OrderTypes {
         "com.tengfei.driver"
     )
 
-    /** Mirrors the package detection used by CarPhoneExtention. */
+    /** 与 CarPhoneExtention 使用的包名判定保持一致。 */
     fun isDriverApp(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         if (BuildConfig.DEBUG) {
@@ -174,12 +173,11 @@ interface OrderAssistantWindow {
 }
 
 /**
- * A captured OCR frame backed by the renderer's reusable RGBA [ByteBuffer].
+ * 由渲染器可复用的 RGBA [ByteBuffer] 支撑的一帧 OCR 截图。
  *
- * [bitmap] is materialised lazily on first access so frames that are discarded early
- * (black page, no OCR needed) never allocate a Bitmap. The buffer is owned and reused by the
- * GL renderer and stays valid only while the next capture is blocked; callers must consume it
- * before requesting another frame.
+ * [bitmap] 在首次访问时才惰性创建，因此很早就被丢弃的帧（黑屏、无需 OCR）不会分配
+ * Bitmap。该缓冲区由 GL 渲染器持有并复用，仅在下次截帧被阻塞期间有效；调用方必须在
+ * 请求下一帧之前消费完它。
  */
 class OcrFrame(
     val pixels: ByteBuffer,

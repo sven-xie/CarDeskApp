@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.utils.DisplayUtils
@@ -119,7 +120,7 @@ class WindowBoardView @JvmOverloads constructor(
         val offsets = mutableListOf(0)
         var offset = 0
         while (offset < maxOffset) {
-            // Snap each page to the next window so the left edge is never cut in half.
+            // 将每页吸附到下一个窗口，避免左边缘被截掉一半。
             val next = pageStarts.firstOrNull { it >= offset + availableWidth } ?: maxOffset
             val target = next.coerceAtMost(maxOffset)
             if (target <= offset) break
@@ -228,7 +229,10 @@ class WindowBoardView @JvmOverloads constructor(
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    if (pageSnapAnimator === animation) pageSnapAnimator = null
+                    if (pageSnapAnimator === animation) {
+                        pageSnapAnimator = null
+                        AppLog.i("WindowBoardView 翻页吸附完成 offset=$scrollOffset")
+                    }
                 }
             })
             start()
@@ -312,6 +316,7 @@ class WindowBoardView @JvmOverloads constructor(
         items.add(item)
         if (items.size > maxWindows) maxWindows = items.size
         windowAdapter.notifyItemInserted(items.lastIndex)
+        AppLog.i("WindowBoardView 添加窗口 index=${items.lastIndex} packageName=$packageName 窗口总数=${items.size}")
     }
 
     fun ensureEmptyWindow() {
@@ -410,6 +415,7 @@ class WindowBoardView @JvmOverloads constructor(
             ratios = ratios.filterIndexed { ratioIndex, _ -> ratioIndex != index }.toFloatArray()
         }
         windowAdapter.notifyItemRemoved(index)
+        AppLog.i("WindowBoardView 移除窗口 index=$index packageName=${item.packageName} 剩余窗口数=${items.size}")
     }
 
     fun setRatios(values: FloatArray, notify: Boolean = false) {
@@ -438,6 +444,7 @@ class WindowBoardView @JvmOverloads constructor(
         pageSnapAnimator = null
         pageGestureActive = false
         fullscreenIndex = index?.takeIf { it in items.indices }
+        AppLog.i("WindowBoardView 设置全屏窗口 index=$fullscreenIndex")
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -447,8 +454,8 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     /**
-     * Scrolls the board so the requested window is fully visible. The actual offset is
-     * resolved during the next layout pass, after new windows have been measured.
+     * 滚动面板，使目标窗口完整可见。实际偏移量会在下一次布局
+     * 过程中、新窗口完成测量之后再确定。
      */
     fun scrollToWindow(index: Int) {
         if (index !in items.indices || fullscreenIndex != null) return
@@ -506,6 +513,7 @@ class WindowBoardView @JvmOverloads constructor(
         resizeStartRatios = ratios.copyOf()
         items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(true)
         setResizeHighlight(true)
+        AppLog.i("WindowBoardView 窗口尺寸调整开始 index=$index vertical=$orientationVertical")
         recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         recycler.invalidateItemDecorations()
     }
@@ -520,6 +528,9 @@ class WindowBoardView @JvmOverloads constructor(
             applyRatios()
             items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
             onRatiosChanged?.invoke(ratios.copyOf(), true)
+            AppLog.i(
+                "WindowBoardView 窗口尺寸调整结束 index=$index ratios=${ratios.joinToString()}"
+            )
             recycler.invalidateItemDecorations()
         }
         resizePendingIndex = -1
@@ -545,6 +556,7 @@ class WindowBoardView @JvmOverloads constructor(
         }
         updateDragHandleVisibility(item)
         binding.windowDragHandle.setOnClickListener {
+            AppLog.i("WindowBoardView 选中窗口 index=${items.indexOf(item)} packageName=${binding.appWindowHost.currentPackageName}")
             onWindowClick?.invoke(items.indexOf(item), binding)
         }
         binding.windowDragHandle.setOnLongClickListener {

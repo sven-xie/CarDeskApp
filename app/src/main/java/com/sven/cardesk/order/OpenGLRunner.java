@@ -95,6 +95,7 @@ public class OpenGLRunner {
             if (quit) {
                 throw new IllegalStateException("Could not init OpenGLRunner after it is quit");
             }
+            CommonLogUtils.logI("OpenGLRunner initOnce 创建渲染线程");
             handlerThread = new HandlerThread("OpenGLRunner");
             handlerThread.start();
             handler = new Handler(handlerThread.getLooper());
@@ -102,6 +103,7 @@ public class OpenGLRunner {
     }
 
     public void quit() {
+        CommonLogUtils.logI("OpenGLRunner quit 请求退出渲染线程");
         HandlerThread thread;
         synchronized (OpenGLRunner.class) {
             thread = handlerThread;
@@ -122,7 +124,7 @@ public class OpenGLRunner {
         }
     }
 
-    // Desktop adaptation: the window size can change; keep the SurfaceTexture buffer in sync.
+    // 桌面端适配：窗口尺寸可能发生变化，需要保持 SurfaceTexture 的缓冲区同步。
     public void resize(int width, int height) {
         Handler h = handler;
         if (h == null) {
@@ -139,12 +141,12 @@ public class OpenGLRunner {
         CommonLogUtils.logI("OpenGLRunner start packageName=" + phonePushVideoInfo.getPkgActName());
         initOnce();
         isWindowLand = inputSize.getWidth() > inputSize.getHeight();
-        // Simulate CompletableFuture, but working for all Android versions
+        // 模拟 CompletableFuture，但兼容所有 Android 版本
         final Semaphore sem = new Semaphore(0);
         Throwable[] throwableRef = new Throwable[1];
 
-        // The whole OpenGL execution must be performed on a Handler, so that SurfaceTexture.setOnFrameAvailableListener() works correctly.
-        // See <https://github.com/Genymobile/scrcpy/issues/5444>
+        // 整个 OpenGL 执行过程必须在 Handler 上完成，这样 SurfaceTexture.setOnFrameAvailableListener() 才能正常工作。
+        // 参考 <https://github.com/Genymobile/scrcpy/issues/5444>
         handler.post(() -> {
             try {
                 run(inputSize, outputSize, outputSurface);
@@ -158,7 +160,7 @@ public class OpenGLRunner {
         try {
             sem.acquire();
         } catch (InterruptedException e) {
-            // Behave as if this method call was synchronous
+            // 保证行为与该方法是同步调用时一致
             Thread.currentThread().interrupt();
         }
 
@@ -170,7 +172,7 @@ public class OpenGLRunner {
             throw new OpenGLException("Asynchronous OpenGL runner init failed", throwable);
         }
 
-        // Synchronization is ok: inputSurface is written before sem.release() and read after sem.acquire()
+        // 同步是安全的：inputSurface 在 sem.release() 之前写入，在 sem.acquire() 之后读取
         return inputSurface;
     }
 
@@ -309,12 +311,15 @@ public class OpenGLRunner {
 
         surfaceTexture.setOnFrameAvailableListener(surfaceTexture -> {
             if (stopped) {
-                // Make sure to never render after resources have been released
+                // 确保资源释放后绝不再渲染
                 return;
             }
 
             render(outputSize);
         }, handler);
+        CommonLogUtils.logI("OpenGLRunner run GL 初始化完成 inputSize=" + inputSize.getWidth() + "x" + inputSize.getHeight()
+                + ";outputSize=" + outputSize.getWidth() + "x" + outputSize.getHeight()
+                + ";packageName=" + phonePushVideoInfo.getPkgActName());
     }
 
     private void render(Size outputSize) {
@@ -373,10 +378,11 @@ public class OpenGLRunner {
         try {
             sem.acquire();
         } catch (InterruptedException e) {
-            // Behave as if this method call was synchronous
+            // 保证行为与该方法是同步调用时一致
             Thread.currentThread().interrupt();
         }
         quit();
+        CommonLogUtils.logI("OpenGLRunner stopAndRelease 释放完成");
     }
 
 
@@ -622,6 +628,8 @@ public class OpenGLRunner {
         if (curRobotOrderBean == null) {
             return;
         }
+        CommonLogUtils.logI("OpenGLRunner checkAndCaptureOrderPageInfo 收到 OCR 结果 type=" + curRobotOrderBean.type
+                + ";fromType=" + curRobotOrderBean.fromType);
         int lastRobotOrderType = phonePushVideoInfo.getCurRobotOrderBean().type;
         String taxiPackageName = curRobotOrderBean.taxiPackageName;
         if (curRobotOrderBean.type > 0) {
@@ -1060,6 +1068,8 @@ public class OpenGLRunner {
 
 
     public void resetRobotOrderStatus(boolean isRobotOrderOpen){
+        CommonLogUtils.logI("OpenGLRunner resetRobotOrderStatus isRobotOrderOpen=" + isRobotOrderOpen
+                + ";packageName=" + phonePushVideoInfo.getPkgActName());
         this.isRobotOrderOpen = isRobotOrderOpen;
         checkAndResetDriverAppStatus();
         if (!isRobotOrderOpen){

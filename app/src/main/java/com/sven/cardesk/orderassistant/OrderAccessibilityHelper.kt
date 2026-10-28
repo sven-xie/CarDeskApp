@@ -8,8 +8,8 @@ import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
 
 /**
- * Enables the assistant accessibility service automatically on system builds. On regular builds
- * (no WRITE_SECURE_SETTINGS) the service is optional and OCR keeps the feature fully working.
+ * 在系统版本上自动开启助手无障碍服务。普通版本没有 WRITE_SECURE_SETTINGS 权限时，
+ * 该服务为可选能力，OCR 仍可保证功能完整可用。
  */
 object OrderAccessibilityHelper {
 
@@ -45,6 +45,7 @@ object OrderAccessibilityHelper {
                 android.Manifest.permission.WRITE_SECURE_SETTINGS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            AppLog.i("OrderAccessibilityHelper 缺少 WRITE_SECURE_SETTINGS 权限，跳过自动开启无障碍服务")
             return
         }
         runCatching {

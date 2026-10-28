@@ -4,20 +4,21 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.input.InputClient
 
 /**
- * Compatibility launcher for apps that reject `startActivity(...setLaunchDisplayId())`.
+ * 面向拒绝 `startActivity(...setLaunchDisplayId())` 的应用的兼容启动器。
  *
- * Mirrors CarPhoneExtention:
- * 1. Prefer the privileged app_process server (started through su), where
- *    IActivityManager.startActivityAsUser is called with a calling package matching that
- *    process UID (null/shell) and ActivityOptions that only carries launchDisplayId.
- * 2. Fall back to an in-process binder call with this app's own package/UID. This is the path
- *    used by a platform-signed build and avoids the `am` CLI package/UID mismatch.
+ * 对应 CarPhoneExtention 的实现：
+ * 1. 优先使用特权 app_process server（通过 su 启动），在该进程中以与
+ *    UID 匹配的调用包名（null/shell）调用 IActivityManager.startActivityAsUser，
+ *    且 ActivityOptions 只携带 launchDisplayId。
+ * 2. 回退到进程内 binder 调用，使用本应用自身的包名/UID。这是平台签名构建
+ *    使用的路径，可避免 `am` CLI 的包名/UID 不匹配问题。
  *
- * Deliberately no extra ActivityOptions windowing/display flags are used: several ROMs reject
- * them and throw from startActivityAsUser.
+ * 刻意不额外使用 ActivityOptions 的窗口/显示标记：部分 ROM 会拒绝这些标记，
+ * 并在 startActivityAsUser 中抛出异常。
  */
 object ScrcpyAppLauncher {
 
@@ -34,17 +35,20 @@ object ScrcpyAppLauncher {
         inputClient: InputClient? = null
     ): Outcome {
         if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            AppLog.w("ScrcpyAppLauncher 前置检查失败：displayId 无效（默认屏幕），packageName=$packageName")
             return Outcome(false, false, "invalid display")
         }
 
-        // A previous startActivity may have succeeded despite throwing, or the app may have
-        // been started on the default display. Reuse it before creating another instance.
+        // 上一次 startActivity 可能已成功但抛出异常，或应用可能已在默认屏幕上启动。
+        // 在创建新实例之前先复用它。
         if (SecondaryDisplayManager.hasTaskOnDisplay(packageName, displayId)) {
+            AppLog.i("ScrcpyAppLauncher $packageName 已存在于 displayId=$displayId，直接复用")
             return Outcome(true, false)
         }
         if (SecondaryDisplayManager.pinTasksToDisplay(packageName, displayId) > 0 &&
             waitForTaskOnDisplay(packageName, displayId, 1_200L)
         ) {
+            AppLog.i("ScrcpyAppLauncher 已把 $packageName 的任务迁移到 displayId=$displayId")
             return Outcome(true, false)
         }
         if (SecondaryDisplayManager.hasTaskForPackage(packageName)) {
@@ -55,10 +59,13 @@ object ScrcpyAppLauncher {
         }
 
         val launchIntent = resolveLaunchIntent(context, packageName)
-            ?: return Outcome(false, false, "no launch intent")
+            ?: run {
+                AppLog.w("ScrcpyAppLauncher 前置检查失败：未找到 $packageName 的启动 Intent")
+                return Outcome(false, false, "no launch intent")
+            }
 
-        // 0) Retry the normal public API but with launchDisplayId only. The primary launch also
-        // sets launchBounds, which some non-resizable apps/ROMs reject.
+        // 0) 重试公开 API，但只带 launchDisplayId。主启动流程还会设置
+        // launchBounds，部分不可调整大小的应用/ROM 会拒绝该参数。
         val displayOnlyStarted = runCatching {
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
             context.startActivity(launchIntent, options.toBundle())
@@ -76,7 +83,7 @@ object ScrcpyAppLauncher {
             }
         }
 
-        // 1) CarPhoneExtention/shizuku-style privileged app_process server.
+        // 1) CarPhoneExtention/shizuku 风格的特权 app_process server。
         if (inputClient != null) {
             val connected = inputClient.isConnected() ||
                     runCatching { inputClient.start() }.getOrDefault(false)
@@ -108,8 +115,8 @@ object ScrcpyAppLauncher {
             }
         }
 
-        // 2) In-process binder call. Works on platform-signed/priv-app builds; callingPackage
-        // matches this process UID, unlike the `am` shell command.
+        // 2) 进程内 binder 调用。在平台签名/priv-app 构建上可用；其 callingPackage
+        // 与本进程 UID 匹配，而 `am` shell 命令则不然。
         val inAppStarted = InAppLauncher.start(context, launchIntent, displayId)
         if (inAppStarted) {
             if (waitForTaskOnDisplay(packageName, displayId, 3_000L)) {
@@ -123,6 +130,7 @@ object ScrcpyAppLauncher {
         if (moveExistingTask(packageName, displayId)) {
             return Outcome(true, false)
         }
+        AppLog.w("ScrcpyAppLauncher 启动 $packageName 到 displayId=$displayId 失败：无法放置任务")
         return Outcome(false, false, "unable to place task on display $displayId")
     }
 

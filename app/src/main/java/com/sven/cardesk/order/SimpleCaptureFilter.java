@@ -3,6 +3,8 @@ package com.sven.cardesk.order;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 
+import com.sven.cardesk.core.base.CommonLogUtils;
+
 import java.nio.FloatBuffer;
 
 public class SimpleCaptureFilter {
@@ -21,6 +23,8 @@ public class SimpleCaptureFilter {
     private float contrast = 2.0f;
 
     public void init() {
+
+        CommonLogUtils.i("SimpleCaptureFilter 开始初始化滤镜");
 
         String vs =
                 "attribute vec4 aPosition;\n" +
@@ -126,6 +130,7 @@ public class SimpleCaptureFilter {
     }
 
     public void release() {
+        CommonLogUtils.i("SimpleCaptureFilter 释放滤镜资源");
         GLES20.glDeleteProgram(program);
         GLUtils.checkGlError();
     }

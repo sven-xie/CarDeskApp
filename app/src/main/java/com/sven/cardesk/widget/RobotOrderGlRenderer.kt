@@ -13,10 +13,10 @@ import com.sven.cardesk.order.TouchHelper
 import com.sven.cardesk.orderassistant.OcrFrame
 
 /**
- * [OrderWindowRenderer] backed by the copied CarPhoneExtention [OpenGLRunner].
+ * 基于复制而来的 CarPhoneExtention [OpenGLRunner] 实现的 [OrderWindowRenderer]。
  *
- * The virtual display renders into the surface returned by [start]; [OpenGLRunner] displays it and
- * runs the bottom-ROI change detector which drives `RemoteRobotOrderHelper` capture + OCR.
+ * 虚拟屏渲染到 [start] 返回的 surface；[OpenGLRunner] 负责显示该内容，
+ * 并运行底部 ROI 变化检测，用于驱动 `RemoteRobotOrderHelper` 截图 + OCR。
  */
 class RobotOrderGlRenderer(
     private val windowUUID: Int,
@@ -34,11 +34,11 @@ class RobotOrderGlRenderer(
     override fun isRunning(): Boolean = running
 
     override fun setListener(value: WindowGlRenderer.Listener?) {
-        // Detection/OCR/decision are driven internally by RemoteRobotOrderHelper.
+        // 检测/OCR/决策由 RemoteRobotOrderHelper 内部驱动。
     }
 
     override fun setRoi(left: Float, top: Float, right: Float, bottom: Float) {
-        // The copied pipeline calibrates its own bottom ROI.
+        // 复制而来的处理管线会自行校准底部 ROI。
     }
 
     override fun start(

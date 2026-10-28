@@ -95,8 +95,8 @@ public class Utils {
 
 
     /**
-     * The {@code fragment} is added to the container view with id {@code frameId}. The operation is
-     * performed by the {@code fragmentManager}.
+     * 将 {@code fragment} 添加到 id 为 {@code frameId} 的容器视图中。
+     * 该操作由 {@code fragmentManager} 执行。
      */
     public static void addFragmentToActivity(@NonNull FragmentManager fragmentManager,
                                              @NonNull Fragment fragment, int frameId) {

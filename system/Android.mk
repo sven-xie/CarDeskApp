@@ -16,8 +16,8 @@
 
 LOCAL_PATH := $(call my-dir)
 
-# CarDesk is a platform-signed privileged system app.  The APK is built
-# from G:\workspace\MyCar\CarDeskApp and copied here before the AOSP build.
+# CarDesk 是以 platform 签名的特权系统应用。APK 由
+# G:\workspace\MyCar\CarDeskApp 构建，并在 AOSP 构建前复制到此目录。
 include $(CLEAR_VARS)
 LOCAL_MODULE := MyCarDesk
 LOCAL_MODULE_TAGS := optional
@@ -31,7 +31,7 @@ LOCAL_OVERRIDES_PACKAGES := Launcher3 Launcher3QuickStep
 LOCAL_DEX_PREOPT := false
 include $(BUILD_PREBUILT)
 
-# Privileged permission allow-list for the prebuilt CarDesk APK.
+# 为预编译的 CarDesk APK 提供特权权限白名单。
 include $(CLEAR_VARS)
 LOCAL_MODULE := MyCarDeskPrivappPermissions
 LOCAL_MODULE_TAGS := optional
@@ -41,7 +41,7 @@ LOCAL_MODULE_STEM := privapp-permissions-mycardesk.xml
 LOCAL_SRC_FILES := privapp-permissions-mycardesk.xml
 include $(BUILD_PREBUILT)
 
-# Auto-grant the runtime location permissions used by the weather widgets.
+# 自动授予天气组件使用的运行时定位权限。
 include $(CLEAR_VARS)
 LOCAL_MODULE := MyCarDeskDefaultPermissions
 LOCAL_MODULE_TAGS := optional

@@ -15,9 +15,8 @@ import com.sven.cardesk.R
 import com.sven.cardesk.utils.DisplayUtils
 
 /**
- * A localized frosted-glass backdrop. The owner supplies a screenshot of the
- * desktop background; this view renders the matching crop behind its bounds and
- * applies a hardware blur effect.
+ * 局部毛玻璃背景。由宿主提供桌面背景截图；
+ * 该 View 会在自身边界后方渲染对应的裁剪区域，并应用硬件模糊效果。
  */
 class GlassView @JvmOverloads constructor(
     context: Context,

@@ -13,6 +13,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityLoginBinding
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
@@ -46,6 +47,7 @@ class LoginActivity : AppCompatActivity() {
         }
         binding.loginQrButton.setOnClickListener {
             ensureAgreement {
+                AppLog.i("LoginActivity 打开扫码登录页")
                 qrLauncher.launch(Intent(this, LoginQrActivity::class.java))
             }
         }
@@ -55,6 +57,7 @@ class LoginActivity : AppCompatActivity() {
                 if (!code.isNullOrBlank()) {
                     loginWithCode(code)
                 } else {
+                    AppLog.w("LoginActivity 微信授权未返回授权码，登录取消")
                     ToastUtils.show(this, R.string.login_failed)
                 }
             }
@@ -148,7 +151,9 @@ class LoginActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
 
     private fun performWechatLogin() {
+        AppLog.i("LoginActivity 用户选择微信客户端登录")
         if (!WeChatAuthManager.sendAuth()) {
+            AppLog.w("LoginActivity 微信客户端登录不可用")
             ToastUtils.show(this, R.string.login_wechat_not_installed)
             return
         }
@@ -156,11 +161,13 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun loginWithCode(code: String) {
+        AppLog.i("LoginActivity 使用微信授权码登录")
         showLoading(getString(R.string.login_loading))
         lifecycleScope.launch {
             val data = LoginRepository.login(this@LoginActivity, code)
             hideLoading()
             if (data?.token.isNullOrBlank()) {
+                AppLog.w("LoginActivity 登录失败：未获取到登录凭证")
                 ToastUtils.show(this@LoginActivity, R.string.login_failed)
                 return@launch
             }
@@ -173,6 +180,7 @@ class LoginActivity : AppCompatActivity() {
                 avatar = data.headimgurl
             )
             ToastUtils.show(this@LoginActivity, R.string.login_success)
+            AppLog.i("LoginActivity 登录成功，返回设置页")
             setResult(RESULT_OK)
             finish()
         }

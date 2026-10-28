@@ -71,10 +71,11 @@ public class NewPixelHashDetector {
     }
 
     // =========================================
-    // INIT
+    // 初始化
     // =========================================
 
     public void init(float bottomHeightScale) {
+        CommonLogUtils.i("NewPixelHashDetector 开始初始化，bottomHeightScale=" + bottomHeightScale);
         roiTop = 1.0f - bottomHeightScale;
         roiBottom = 1.0f;
 
@@ -256,7 +257,7 @@ public class NewPixelHashDetector {
     }
 
     // =========================================
-    // DETECT
+    // 检测
     // =========================================
 
     private long lastDetectTime = 0;
@@ -367,7 +368,7 @@ public class NewPixelHashDetector {
     }
 
     // =========================================
-    // CONFIG
+    // 配置
     // =========================================
 
     public void setListener(Listener listener) {
@@ -407,10 +408,11 @@ public class NewPixelHashDetector {
     }
 
     // =========================================
-    // RELEASE
+    // 释放
     // =========================================
 
     public void release() {
+        CommonLogUtils.i("NewPixelHashDetector 开始释放 GL 资源");
         if (program != 0) {
             GLES20.glDeleteProgram(program);
             program = 0;

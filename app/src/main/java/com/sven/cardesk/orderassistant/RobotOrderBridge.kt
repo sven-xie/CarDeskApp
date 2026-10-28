@@ -1,16 +1,18 @@
 package com.sven.cardesk.orderassistant
 
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.order.RemoteRobotOrderHelper
 
 /**
- * Bridges the desktop order-assistant settings to the copied CarPhoneExtention helpers.
+ * 把桌面端订单助手设置桥接到复制过来的 CarPhoneExtention 辅助类。
  *
- * `RemoteRobotOrderHelper` only runs while it is flagged open, and `OpenGLRunner` reads that flag
- * when it is attached to a window.
+ * `RemoteRobotOrderHelper` 只有在其开启标记被置位时才运行，`OpenGLRunner` 在挂载到窗口时
+ * 会读取该标记。
  */
 object RobotOrderBridge {
 
     fun syncSettings(enabled: Boolean, disabledPackages: Set<String>) {
+        AppLog.i("RobotOrderBridge 同步开关设置 enabled=$enabled，禁用包数量=${disabledPackages.size}")
         RemoteRobotOrderHelper.getInstance().dealWithCommonSettingFromCar(
             enabled,
             disabledPackages.joinToString(",")

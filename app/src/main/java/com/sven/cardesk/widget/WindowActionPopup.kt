@@ -14,6 +14,7 @@ import android.widget.PopupWindow
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.DialogWindowActionsBinding
 import com.sven.cardesk.utils.DisplayUtils
 import kotlin.math.min
@@ -26,9 +27,9 @@ data class WindowAction(
 )
 
 /**
- * A small anchored popup used by the floating window handle.
- * The current app is shown as a header and actions are rendered in a RecyclerView
- * as circular icons with labels underneath.
+ * 浮动窗口手柄使用的小型锚定弹窗。
+ * 当前应用显示为头部，操作项在 RecyclerView 中渲染为
+ * 圆形图标，下方带文字标签。
  */
 class WindowActionPopup(
     private val context: Context,
@@ -68,6 +69,7 @@ class WindowActionPopup(
         binding.windowMenuActions.layoutManager = GridLayoutManager(context, columns)
         binding.windowMenuActions.isNestedScrollingEnabled = false
         binding.windowMenuActions.adapter = WindowActionAdapter(actions) { action ->
+            AppLog.i("WindowActionPopup 触发窗口操作 ${action.label}")
             popup.dismiss()
             action.onClick()
         }
@@ -78,6 +80,7 @@ class WindowActionPopup(
             offsetX,
             DisplayUtils.dip2px(6f)
         )
+        AppLog.i("WindowActionPopup 显示窗口操作菜单，应用=$appLabel，操作数=${actions.size}")
     }
 
     private fun bindAppHeader(iconView: ImageView, labelView: android.widget.TextView) {

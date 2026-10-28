@@ -443,8 +443,11 @@ public class RemoteRobotOrderHelper {
                             new TypeToken<MyRobotOrderBean>() {
                             }.getType());
             if (myRobotOrderBean == null) {
+                CommonLogUtils.logI("RemoteRobotOrderHelper dealWithOcrResultFromPhone 解析结果为空，忽略处理");
                 return;
             }
+            CommonLogUtils.logI("RemoteRobotOrderHelper dealWithOcrResultFromPhone 收到 OCR 结果 type=" + myRobotOrderBean.type
+                    + ";fromType=" + myRobotOrderBean.fromType);
             dealWithMyRobotOrderBean(myRobotOrderBean);
         } catch (Throwable t) {
             CommonLogUtils.logI("RemoteRobotOrderHelper dealWithOcrResultFromPhone error=" + t);
@@ -624,6 +627,7 @@ public class RemoteRobotOrderHelper {
         // 被禁用的窗口不自动确认；
         String pkgActName = phonePushVideoInfo.getPkgActName();
         if (robotOrderDisablePackageNames.contains(pkgActName)) {
+            CommonLogUtils.logI("RemoteRobotOrderHelper addAutoClickTask 跳过：该窗口已被禁用 pkgActName=" + pkgActName);
             return;
         }
 
@@ -638,10 +642,13 @@ public class RemoteRobotOrderHelper {
                     && curRobotOrderBean.mainTextStr.equals(curRobotOrderBean1.mainTextStr)
             ) {
                 // 已经添加进去了；
+                CommonLogUtils.logI("RemoteRobotOrderHelper addAutoClickTask 跳过：队列中已存在相同任务 pkgActName=" + pkgActName);
                 return;
             }
         }
         robotOrderQueue.offer(phonePushVideoInfo);
+        CommonLogUtils.logI("RemoteRobotOrderHelper addAutoClickTask 已加入自动点击队列 pkgActName=" + pkgActName
+                + ";queueSize=" + robotOrderQueue.size());
     }
 
 
@@ -700,6 +707,7 @@ public class RemoteRobotOrderHelper {
             robotOrderQueue.offer(phonePushVideoInfo);
             robotOrderTaskThread.interrupt();
             robotOrderTaskThread = null;
+            CommonLogUtils.logI("RemoteRobotOrderHelper stopRobotOrderTaskThread 完成");
         }
     }
 
@@ -862,6 +870,7 @@ public class RemoteRobotOrderHelper {
 
             if (curType == CommonConstants.ORDER_ROBOT_TYPE_START_NEW_ORDER) {
                 // 接到了新的订单；
+                CommonLogUtils.logI("RemoteRobotOrderHelper dealWithMyRobotOrderBean 状态迁移：接到新订单 packageName=" + packageName);
                 phonePushVideoInfo.setCurRobotOrderBean(myRobotOrderBean);
                 boolean isNeedStopListenOrder = curRobotOrderPhonePushVideoInfo == null;
                 curRobotOrderPhonePushVideoInfo = phonePushVideoInfo;

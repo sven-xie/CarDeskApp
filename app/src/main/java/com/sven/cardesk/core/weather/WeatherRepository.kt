@@ -2,6 +2,7 @@ package com.sven.cardesk.core.weather
 
 import android.content.Context
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import kotlin.math.roundToInt
 
 data class WeatherInfo(
@@ -22,9 +23,17 @@ object WeatherRepository {
         longitude: Double
     ): WeatherInfo? = runCatching {
         val current = api.getCurrentWeather(latitude, longitude).current
-            ?: return@runCatching null
-        val temperature = current.temperature2m ?: return@runCatching null
+            ?: run {
+                AppLog.w("WeatherRepository 天气接口返回空数据")
+                return@runCatching null
+            }
+        val temperature = current.temperature2m
+            ?: run {
+                AppLog.w("WeatherRepository 天气数据缺少温度字段")
+                return@runCatching null
+            }
         val visual = weatherVisual(context, current.weatherCode)
+        AppLog.i("WeatherRepository 天气请求成功：${temperature.roundToInt()}℃ ${visual.first}")
         WeatherInfo(
             temperatureC = temperature.roundToInt(),
             description = visual.first,
@@ -32,6 +41,8 @@ object WeatherRepository {
             humidityPercent = current.relativeHumidity2m,
             windSpeedKmh = current.windSpeed10m
         )
+    }.onFailure {
+        AppLog.w("WeatherRepository 天气请求失败：${it.message}")
     }.getOrNull()
 
     private fun weatherVisual(context: Context, code: Int?): Pair<String, Int> {

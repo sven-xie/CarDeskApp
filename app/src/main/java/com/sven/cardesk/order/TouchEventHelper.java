@@ -24,6 +24,7 @@ public class TouchEventHelper {
 
 
     public static void initPointers() {
+        CommonLogUtils.i("TouchEventHelper 初始化指针属性数组");
         for (int i = 0; i < PointersState.MAX_POINTERS; ++i) {
             MotionEvent.PointerProperties props = new MotionEvent.PointerProperties();
             props.toolType = MotionEvent.TOOL_TYPE_FINGER;
@@ -237,10 +238,10 @@ public class TouchEventHelper {
         pointer.setPressure(1F);
 
 
-        // POINTER_ID_GENERIC_FINGER, POINTER_ID_VIRTUAL_FINGER or real touch from device
+        // POINTER_ID_GENERIC_FINGER、POINTER_ID_VIRTUAL_FINGER 或来自设备的真实触摸
         pointerProperties[pointerIndex].toolType = MotionEvent.TOOL_TYPE_FINGER;
         int source = InputDevice.SOURCE_TOUCHSCREEN;
-        // Buttons must not be set for touch events
+        // 触摸事件不能设置 buttons
         int buttons = 0;
         pointer.setUp(action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP);
 
@@ -250,7 +251,7 @@ public class TouchEventHelper {
                 lastTouchDown = now;
             }
         } else {
-            // secondary pointers must use ACTION_POINTER_* ORed with the pointerIndex
+            // 次要指针必须使用 ACTION_POINTER_* 并与 pointerIndex 做或运算
             if (action == MotionEvent.ACTION_POINTER_UP) {
                 action = MotionEvent.ACTION_POINTER_UP | (pointerIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
             } else if (action == MotionEvent.ACTION_POINTER_DOWN) {

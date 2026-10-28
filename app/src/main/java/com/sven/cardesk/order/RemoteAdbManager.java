@@ -100,8 +100,8 @@ public class RemoteAdbManager {
     }
 
 
-    // Runs the OCR + classification that CarPhoneExtention performs on the phone side, then feeds
-    // the recognised bean into the car-side orchestrator (RemoteRobotOrderHelper).
+    // 执行 CarPhoneExtention 在手机端所做的 OCR + 分类逻辑，然后把识别出的 bean
+    // 交给车机端的编排器（RemoteRobotOrderHelper）。
     public void checkAndSyncOCRResultToCar(RobotOrderOcrBean robotOrderOcrBean) {
         try {
             if (robotOrderOcrBean == null) {
@@ -111,6 +111,7 @@ public class RemoteAdbManager {
             if (sharedMemory == null) {
                 return;
             }
+            CommonLogUtils.i("RemoteAdbManager 开始处理 OCR 同步结果");
 
             MyRobotOrderBean myRobotOrderBean = new MyRobotOrderBean();
             myRobotOrderBean.packageName = robotOrderOcrBean.getPackageName();
@@ -123,6 +124,7 @@ public class RemoteAdbManager {
 
             if (System.currentTimeMillis() - captureTime > 3000) {
                 // 时间间隔太久，没有实时性，忽略不处理；
+                CommonLogUtils.i("RemoteAdbManager OCR 结果已超时，忽略处理");
                 myRobotOrderBean.type = -3;
                 RemoteRobotOrderHelper.getInstance().dealWithMyRobotOrderBean(myRobotOrderBean);
                 return;
@@ -134,6 +136,7 @@ public class RemoteAdbManager {
                     robotOrderOcrBean.getBitmapHeight()
             );
             if (bitmap == null) {
+                CommonLogUtils.i("RemoteAdbManager 解码 OCR 位图失败，忽略处理");
                 return;
             }
             List<OrderTextGroup> groups;
@@ -145,10 +148,13 @@ public class RemoteAdbManager {
                 }
             }
             if (groups == null || groups.isEmpty()) {
+                CommonLogUtils.i("RemoteAdbManager OCR 识别结果为空");
                 myRobotOrderBean.type = -4;
                 RemoteRobotOrderHelper.getInstance().dealWithMyRobotOrderBean(myRobotOrderBean);
                 return;
             }
+
+            CommonLogUtils.i("RemoteAdbManager OCR 识别完成，文本组数量=" + groups.size());
 
             List<NodeTextLineInfo> lines = toNodeTextLines(groups);
             RobotOrderOcrDeal.dealWithOcrText(
@@ -212,6 +218,7 @@ public class RemoteAdbManager {
     private volatile RobotOrderStatusListener sStatusListener;
 
     public void setRobotOrderStatusListener(RobotOrderStatusListener listener) {
+        CommonLogUtils.i("RemoteAdbManager 注册机器人订单状态监听");
         sStatusListener = listener;
     }
 

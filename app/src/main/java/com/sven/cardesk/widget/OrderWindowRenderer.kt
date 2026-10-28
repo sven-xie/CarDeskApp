@@ -4,11 +4,11 @@ import android.view.Surface
 import com.sven.cardesk.orderassistant.OcrFrame
 
 /**
- * Minimal renderer contract used by [AppWindowHostView].
+ * [AppWindowHostView] 使用的最小渲染器契约。
  *
- * Two implementations exist:
- *  - [WindowGlRenderer]: the original self-contained GL renderer (roiHash + OCR capture).
- *  - [RobotOrderGlRenderer]: drives the copied CarPhoneExtention `OpenGLRunner` + detection.
+ * 存在两种实现：
+ *  - [WindowGlRenderer]：原有的自包含 GL 渲染器（roiHash + OCR 截图）。
+ *  - [RobotOrderGlRenderer]：驱动复制而来的 CarPhoneExtention `OpenGLRunner` + 检测。
  */
 interface OrderWindowRenderer {
 
@@ -19,8 +19,8 @@ interface OrderWindowRenderer {
     fun setRoi(left: Float, top: Float, right: Float, bottom: Float)
 
     /**
-     * Starts rendering [output] and returns the surface the virtual display must draw into,
-     * or null if GL is unavailable.
+     * 开始渲染 [output]，并返回虚拟屏必须绘制到的 surface；
+     * 若 GL 不可用则返回 null。
      */
     fun start(
         output: Surface,

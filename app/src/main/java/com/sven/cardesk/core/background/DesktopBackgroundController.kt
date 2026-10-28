@@ -5,10 +5,10 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
-import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.widget.VideoBackgroundView
 
@@ -22,14 +22,24 @@ class DesktopBackgroundController(
     fun apply(preferences: DesktopPreferences) {
         val uri = preferences.backgroundUri?.toUriOrNull()
         when {
-            uri == null -> showDefault()
-            preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO -> showVideo(uri)
-            else -> showImage(uri)
+            uri == null -> {
+                AppLog.i("DesktopBackgroundController 未设置自定义背景，使用默认背景")
+                showDefault()
+            }
+            preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO -> {
+                AppLog.i("DesktopBackgroundController 切换为视频背景")
+                showVideo(uri)
+            }
+            else -> {
+                AppLog.i("DesktopBackgroundController 切换为图片背景")
+                showImage(uri)
+            }
         }
         scrim.visibility = View.VISIBLE
     }
 
     fun showDefault() {
+        AppLog.i("DesktopBackgroundController 恢复默认背景")
         stopVideo()
         stopAnimatedImage()
         imageView.setImageResource(R.drawable.main_default_bg_1)
@@ -38,6 +48,7 @@ class DesktopBackgroundController(
     }
 
     fun release() {
+        AppLog.i("DesktopBackgroundController 释放背景资源")
         stopVideo()
         stopAnimatedImage()
     }
@@ -51,8 +62,8 @@ class DesktopBackgroundController(
             val drawable: Drawable = ImageDecoder.decodeDrawable(
                 ImageDecoder.createSource(context.contentResolver, uri)
             ) { decoder, _, _ ->
-                // GlassView captures the background into a software Bitmap.
-                // Hardware bitmaps cannot be drawn into that canvas.
+                // GlassView 会把背景捕获成软件 Bitmap，
+                // 硬件 Bitmap 无法绘制到该 Canvas 上。
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
             imageView.setImageDrawable(drawable)
@@ -60,8 +71,9 @@ class DesktopBackgroundController(
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                 imageView.post { drawable.start() }
             }
+            AppLog.i("DesktopBackgroundController 图片背景加载成功")
         } catch (error: Exception) {
-            Log.w(TAG, "Unable to decode background image", error)
+            AppLog.w("DesktopBackgroundController 图片背景解码失败：${error.message}")
             showDefault()
         }
     }
@@ -73,8 +85,9 @@ class DesktopBackgroundController(
         videoView.visibility = View.VISIBLE
         try {
             videoView.setVideoUri(uri)
+            AppLog.i("DesktopBackgroundController 视频背景加载成功")
         } catch (error: Exception) {
-            Log.w(TAG, "Unable to play background video", error)
+            AppLog.w("DesktopBackgroundController 视频背景播放失败：${error.message}")
             videoView.visibility = View.GONE
         }
     }
@@ -89,8 +102,4 @@ class DesktopBackgroundController(
     }
 
     private fun String.toUriOrNull(): Uri? = runCatching { Uri.parse(this) }.getOrNull()
-
-    private companion object {
-        const val TAG = "DesktopBackground"
-    }
 }

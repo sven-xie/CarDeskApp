@@ -3,19 +3,19 @@ package com.sven.cardesk.order;
 public interface OpenGLFilter {
 
     /**
-     * Initialize the OpenGL filter (typically compile the shaders and create the program).
+     * 初始化 OpenGL 滤镜（通常用于编译 shader 并创建 program）。
      *
-     * @throws OpenGLException if an initialization error occurs
+     * @throws OpenGLException 初始化发生错误时抛出
      */
     void init() throws OpenGLException;
 
     /**
-     * Render a frame (call for each frame).
+     * 渲染一帧（每帧调用）。
      */
     void draw(int textureId, float[] texMatrix);
 
     /**
-     * Release resources.
+     * 释放资源。
      */
     void release();
 }

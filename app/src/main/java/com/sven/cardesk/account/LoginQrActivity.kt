@@ -9,6 +9,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityLoginQrBinding
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
@@ -61,6 +62,7 @@ class LoginQrActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
 
     private fun loadTicket() {
+        AppLog.i("LoginQrActivity 开始加载扫码登录 ticket")
         showLoading()
         lifecycleScope.launch {
             val ticket = LoginRepository.getTicket()
@@ -68,6 +70,7 @@ class LoginQrActivity : AppCompatActivity() {
                 ticket?.nonceStr.isNullOrBlank() ||
                 ticket?.timestamp == null
             ) {
+                AppLog.w("LoginQrActivity ticket 数据不完整，展示重试")
                 showError()
                 return@launch
             }
@@ -90,9 +93,11 @@ class LoginQrActivity : AppCompatActivity() {
             object : OAuthListener {
                 override fun onAuthGotQrcode(s: String?, bytes: ByteArray?) {
                     if (bytes == null) {
+                        AppLog.w("LoginQrActivity 未获取到二维码图片数据")
                         runOnUiThread { showError() }
                         return
                     }
+                    AppLog.i("LoginQrActivity 二维码加载成功")
                     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -108,8 +113,10 @@ class LoginQrActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         if (errCode == OAuthErrCode.WechatAuth_Err_OK && !code.isNullOrBlank()) {
+                            AppLog.i("LoginQrActivity 扫码授权成功")
                             loginWithCode(code)
                         } else {
+                            AppLog.w("LoginQrActivity 扫码授权失败：$errCode")
                             showError()
                         }
                     }
@@ -119,10 +126,12 @@ class LoginQrActivity : AppCompatActivity() {
     }
 
     private fun loginWithCode(code: String) {
+        AppLog.i("LoginQrActivity 使用扫码授权码登录")
         showLoading()
         lifecycleScope.launch {
             val data = LoginRepository.login(this@LoginQrActivity, code)
             if (data?.token.isNullOrBlank()) {
+                AppLog.w("LoginQrActivity 登录失败：未获取到登录凭证")
                 showError()
                 ToastUtils.show(this@LoginQrActivity, R.string.login_failed)
                 return@launch
@@ -135,6 +144,7 @@ class LoginQrActivity : AppCompatActivity() {
                 nickname = data.nickname,
                 avatar = data.headimgurl
             )
+            AppLog.i("LoginQrActivity 扫码登录成功，返回上一页")
             setResult(RESULT_OK)
             finish()
         }

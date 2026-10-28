@@ -13,11 +13,11 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.order.AccessibilityServiceHelper
 
 /**
- * Optional accelerator for the order assistant.
+ * 订单助手的可选加速器。
  *
- * OCR remains the fallback and source of truth because several driver apps hide their bottom
- * controls from the accessibility tree. When nodes are available they provide exact text and
- * bounds, so dialog/phone-tail detection becomes instant and avoids one OCR pass.
+ * OCR 仍是兜底手段和事实来源，因为部分司机 App 的底部控件不会出现在无障碍树中。
+ * 当节点可用时，它们能提供精确的文本和边界，使弹窗/手机尾号识别可以立即完成，并省去
+ * 一次 OCR。
  */
 class OrderAccessibilityService : AccessibilityService() {
 
@@ -50,10 +50,10 @@ class OrderAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        // Hand our service-bound UiAutomation to the copied pipeline so its accessibility window
-        // queries work (a normal app cannot connect a UiAutomationConnection by itself).
+        // 把绑定在本服务上的 UiAutomation 交给复制过来的管线，使其无障碍窗口查询可用
+        // （普通 App 无法自行连接 UiAutomationConnection）。
         runCatching {
-            // getUiAutomation(int) is not part of the public SDK; obtain it reflectively.
+            // getUiAutomation(int) 不属于公开 SDK，需通过反射获取。
             val method = AccessibilityService::class.java
                 .getMethod("getUiAutomation", Int::class.javaPrimitiveType)
             val automation = method.invoke(
@@ -67,6 +67,7 @@ class OrderAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        AppLog.i("OrderAccessibilityService 服务销毁，解绑 UiAutomation")
         runCatching { AccessibilityServiceHelper.getInstance().detachUiAutomation() }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -88,7 +89,7 @@ class OrderAccessibilityService : AccessibilityService() {
         handler.postDelayed(flushRunnable, DEBOUNCE_MS)
     }
 
-    /** Tries to fill an editable field directly (more reliable than key injection). */
+    /** 尝试直接填充可编辑控件（比注入按键更可靠）。 */
     fun setTextForPackage(packageName: String, text: String): Boolean {
         return runCatching {
             val targetWindow = allWindows()
@@ -122,8 +123,7 @@ class OrderAccessibilityService : AccessibilityService() {
     private fun scanPackage(packageName: String) {
         val window = OrderAssistantEngine.findWindow(packageName) ?: return
         try {
-            // Only the top-most window of the app is relevant. Mixing a confirmation dialog
-            // with the underlying page can produce contradictory bounds.
+            // 只关心该 App 最上层的窗口。把确认弹窗和底层页面混在一起会产生互相矛盾的边界。
             val targetWindow = allWindows()
                 .filter { it.root?.packageName?.toString() == packageName }
                 .maxByOrNull { it.layer }
@@ -191,7 +191,7 @@ class OrderAccessibilityService : AccessibilityService() {
                 collect(node.getChild(index), output, depth + 1)
             }
         } catch (_: Throwable) {
-            // The tree can change while it is being traversed.
+            // 遍历过程中无障碍树可能发生变化。
         }
     }
 

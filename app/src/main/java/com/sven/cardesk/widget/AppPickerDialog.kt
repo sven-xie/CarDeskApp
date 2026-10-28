@@ -15,13 +15,14 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppAdapter
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.DialogAppPickerBinding
 
 /**
- * Searchable, alphabetically sorted app picker shared by the window and dock entries.
- * It reuses the same AppAdapter / item layout as the full app drawer.
+ * 窗口入口与 Dock 入口共用的可搜索、按字母排序的应用选择器。
+ * 它复用与应用抽屉相同的 AppAdapter / 列表项布局。
  */
 class AppPickerDialog(
     context: Context,
@@ -32,12 +33,13 @@ class AppPickerDialog(
     private var apps: List<AppInfo> = initialApps
     private val binding = DialogAppPickerBinding.inflate(LayoutInflater.from(context))
     private val adapter = AppAdapter { app ->
+        AppLog.i("AppPickerDialog 用户选择应用 ${app.packageName}")
         if (onSelected(app)) dismiss()
     }
 
     /**
-     * Replaces the list after a background refresh so apps installed while the dialog is open
-     * become selectable without closing / reopening it.
+     * 后台刷新完成后替换列表，使对话框打开期间新安装的应用
+     * 无需关闭再重新打开即可被选择。
      */
     fun submitApps(newApps: List<AppInfo>) {
         if (newApps.isEmpty()) return
