@@ -16,6 +16,7 @@ class StartActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityStartBinding
     private lateinit var preferences: DesktopPreferences
+    private var proceeding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +39,16 @@ class StartActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppLog.i("StartActivity onNewIntent 复用已有入口")
+        // 应用已在后台时，从桌面图标再次进入不应重建页面。
+        if (preferences.privacyAgreed) {
+            proceed()
+        }
+    }
+
     private fun showPrivacyDialog() {
         if (isFinishing || isDestroyed) return
         PrivacyDialog(
@@ -55,8 +66,11 @@ class StartActivity : AppCompatActivity() {
     }
 
     private fun proceed() {
+        if (proceeding) return
+        proceeding = true
         AppLog.i("StartActivity 开始初始化并跳转主页")
         AppInitializer.initialize(this)
+        // MainActivity 使用 singleTask：已存在时会被复用到前台，不会重建页面。
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }

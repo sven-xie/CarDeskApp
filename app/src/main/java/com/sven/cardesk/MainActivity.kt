@@ -232,6 +232,13 @@ class MainActivity : AppCompatActivity() {
         }, 800L)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // singleTask 复用已有实例：只恢复前台，不重建窗口和虚拟屏。
+        AppLog.i("MainActivity onNewIntent 复用已有页面")
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {

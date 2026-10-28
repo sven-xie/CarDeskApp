@@ -1,6 +1,7 @@
 // 将 CarDesk（com.sven.cardesk）作为特权、platform 签名的系统应用。
+// 不作为系统 Launcher，也不覆盖 Launcher3。
 // 构建产物：来自 G:\workspace\MyCar\CarDeskApp 的 app-release-unsigned.apk，
-// 针对该 Android 14 系统镜像使用 compileSdk 37 / targetSdk 34 编译。
+// 针对该 Android 14 系统镜像使用 compileSdk 37 / targetSdk 29 编译。
 
 prebuilt_etc {
     name: "privapp-permissions-mycardesk",
@@ -21,13 +22,6 @@ android_app_import {
     apk: "MyCarDesk.apk",
     certificate: "platform",
     privileged: true,
-    // CarDesk 是平板产品中唯一的 HOME 应用。
-    overrides: [
-        "Launcher3QuickStep",
-        "Launcher3",
-        "Launcher3Go",
-        "Launcher3QuickStepGo",
-    ],
     required: [
         "privapp-permissions-mycardesk",
         "default-permissions-mycardesk",

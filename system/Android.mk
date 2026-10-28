@@ -16,7 +16,7 @@
 
 LOCAL_PATH := $(call my-dir)
 
-# CarDesk 是以 platform 签名的特权系统应用。APK 由
+# CarDesk 是以 platform 签名的特权系统应用，不作为系统 Launcher。APK 由
 # G:\workspace\MyCar\CarDeskApp 构建，并在 AOSP 构建前复制到此目录。
 include $(CLEAR_VARS)
 LOCAL_MODULE := MyCarDesk
@@ -27,7 +27,6 @@ LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
 LOCAL_CERTIFICATE := platform
 LOCAL_PRIVILEGED_MODULE := true
 LOCAL_MODULE_PATH := $(TARGET_OUT_APPS_PRIVILEGED)
-LOCAL_OVERRIDES_PACKAGES := Launcher3 Launcher3QuickStep
 LOCAL_DEX_PREOPT := false
 include $(BUILD_PREBUILT)
 
