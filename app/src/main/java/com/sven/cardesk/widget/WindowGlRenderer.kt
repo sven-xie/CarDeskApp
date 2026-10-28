@@ -331,6 +331,7 @@ class WindowGlRenderer : OrderWindowRenderer {
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
             uniform samplerExternalOES tex;
+            uniform mat4 uMatrix;
             uniform float roiLeft;
             uniform float roiRight;
             uniform float roiTop;
@@ -340,6 +341,10 @@ class WindowGlRenderer : OrderWindowRenderer {
             uniform float uFlipY;
             float lum(vec3 c) {
                 return dot(c, vec3(0.299, 0.587, 0.114));
+            }
+            vec3 samplePage(float fx, float fy) {
+                vec2 uv = vec2(fx, uFlipY > 0.5 ? 1.0 - fy : fy);
+                return texture2D(tex, (uMatrix * vec4(uv, 0.0, 1.0)).xy).rgb;
             }
             void main() {
                 float sumLum = 0.0;
@@ -359,15 +364,14 @@ class WindowGlRenderer : OrderWindowRenderer {
                         if (x >= sampleX) break;
                         float fx = roiLeft + (float(x) / float(sampleX - 1)) * (roiRight - roiLeft);
                         float fy = roiTop + (float(y) / float(sampleY - 1)) * (roiBottom - roiTop);
-                        float fySample = uFlipY > 0.5 ? 1.0 - fy : fy;
-                        vec3 color = texture2D(tex, vec2(fx, fySample)).rgb;
+                        vec3 color = samplePage(fx, fy);
                         float l = lum(color);
                         sumLum += l;
                         sumR += color.r;
                         sumG += color.g;
                         sumB += color.b;
-                        vec3 colorRight = texture2D(tex, vec2(fx + 0.001, fySample)).rgb;
-                        vec3 colorDown = texture2D(tex, vec2(fx, fySample - 0.001)).rgb;
+                        vec3 colorRight = samplePage(fx + 0.001, fy);
+                        vec3 colorDown = samplePage(fx, fy + 0.001);
                         sumHighFreq += abs(l - lum(colorRight)) + abs(l - lum(colorDown));
                         if (x == 0) leftHash += l;
                         if (x == sampleX - 1) rightHash += l;
@@ -678,8 +682,9 @@ class WindowGlRenderer : OrderWindowRenderer {
             0,
             vertices
         )
-        val identity = IDENTITY_MATRIX
-        GLES20.glUniformMatrix4fv(hashMatrixLoc, 1, false, identity, 0)
+        // Use the same SurfaceTexture transform as the display shader so ROI sampling maps to
+        // exactly the same page region that is shown/captured.
+        GLES20.glUniformMatrix4fv(hashMatrixLoc, 1, false, transformMatrix, 0)
         GLES20.glUniform1f(hashRoiLeftLoc, left)
         GLES20.glUniform1f(hashRoiRightLoc, right)
         GLES20.glUniform1f(hashRoiTopLoc, top)
@@ -1033,11 +1038,5 @@ class WindowGlRenderer : OrderWindowRenderer {
         const val SAMPLE_X = 19
         const val SAMPLE_Y = 11
         const val BLACK_THRESHOLD = 0.06f
-        val IDENTITY_MATRIX = floatArrayOf(
-            1f, 0f, 0f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, 0f, 0f, 1f
-        )
     }
 }
