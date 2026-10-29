@@ -14,6 +14,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.order.MyRobotOrderBean
 import com.sven.cardesk.order.RemoteAdbManager
+import com.sven.cardesk.orderassistant.OrderAssistantEngine.stateLock
 import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -287,7 +288,7 @@ object OrderAssistantEngine {
         if (removed != null && activeTripPackage.get() == removed.packageName) {
             activeTripPackage.compareAndSet(removed.packageName, null)
         }
-        window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, false, false)
+        window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
     }
 
     fun onWindowAppChanged(window: OrderAssistantWindow) {
@@ -304,7 +305,7 @@ object OrderAssistantEngine {
             activeTripPackage.compareAndSet(previous.packageName, null)
         }
         previous?.let { cancelPendingDetect(it) }
-        window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, false, false)
+        window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
         attachRoiHashListener(window)
         if (running) refreshStatusBars()
     }
@@ -316,7 +317,9 @@ object OrderAssistantEngine {
         if (USE_COPIED_PIPELINE) return
         if (!running || !isAssistantEnabled()) return
         val state = synchronized(stateLock) { states[window] } ?: return
-        if (!OrderTypes.isDriverApp(window.orderPackageName)) return
+        if (!state.isDriverApp) {
+            return
+        }
         handleWindowHash(window, state, result)
     }
 
@@ -496,12 +499,12 @@ object OrderAssistantEngine {
         state: OrderWindowState,
         hashResult: OrderOcrHelper.RoiHashResult
     ) {
-        if (!running || !isAssistantEnabled()) return
         val width = window.orderWidth
         val height = window.orderHeight
         if (width <= 0 || height <= 0) return
-        if (synchronized(stateLock) { states[window] !== state }) return
         val now = System.currentTimeMillis()
+
+        // 隐私Secure_Flag的页面处理
         if (hashResult.isBlack) {
             cancelPendingDetect(state)
             synchronized(state) {
@@ -511,80 +514,52 @@ object OrderAssistantEngine {
             }
             return
         }
+
         val roiHash = hashResult.hash
-        val expect = synchronized(state) { activeExpect(state) }
-        val hasExpectation = expect != OrderTypes.TYPE_NONE
-        val expectationOcr = hasExpectation && synchronized(state) {
-            now - state.lastExpectationOcrAt >= EXPECTATION_OCR_INTERVAL_MS
-        }
         val currentType = synchronized(state) { state.type }
-        val safetyInterval = when (currentType) {
-            OrderTypes.TYPE_START_NEW_ORDER,
-            OrderTypes.TYPE_ARRIVE_END,
-            OrderTypes.TYPE_PHONE_NUMBER -> CACHE_SAFETY_OCR_ACTIVE_MS
-
-            else -> CACHE_SAFETY_OCR_MS
-        }
-        val safetyOcr = synchronized(state) {
-            state.lastOcrAt != 0L && now - state.lastOcrAt >= safetyInterval
-        }
-        val fullPage = synchronized(state) { state.fullPageRequested }
-
-        // 与 checkIsAlreadyRobotOrderStatus() 一致：新 hash 已命中缓存结果时立即采用，
-        // 不再调度 OCR。
-        if (!fullPage && !safetyOcr) {
-            val hashRoi = synchronized(state) {
-                floatArrayOf(
-                    state.hashLeft,
-                    state.hashTop,
-                    state.hashRight,
-                    state.hashBottom
-                )
-            }
-            val cached = applyCachedRoiState(
-                window,
-                state,
-                roiHash,
-                width,
-                height,
-                hashRoi
-            )
-            if (cached) {
-                synchronized(state) { state.lastRoiHash = roiHash }
-                return
-            }
-        }
 
         val changed = synchronized(state) {
             state.lastRoiHash < 0f ||
-                    abs(state.lastRoiHash - roiHash) > ROI_HASH_CHANGE_TOLERANCE
-        }
-        val forced = fullPage || expectationOcr || safetyOcr
-        if (changed) {
-            AppLog.i(
-                "OrderAssistant roiHash changed pkg=${window.orderPackageName} " +
-                        "hash=$roiHash type=$currentType forced=$forced"
-            )
+                    abs(state.lastRoiHash - roiHash) > state.rioHashChangeValue
         }
 
-        if (forced) {
-            startWindowScan(window, state, fullPage, now, hasExpectation, changeDriven = false)
+        if (!changed) {
+            // 微小变化，没有变化就直接返回，不做处理；
             return
         }
-        if (!changed) return
 
-        // CarPhoneExtention：先记住该 hash，再重新挂起一次延迟底部检测。检测在 ROI
+        AppLog.i(
+            "OrderAssistant roiHash changed pkg=${window.orderPackageName} " +
+                    "hash=$roiHash type=$currentType"
+        )
+
+        // 新 hash 已命中缓存结果时立即采用， 不再调度 OCR。
+        val cached = applyCachedRoiState(
+            window,
+            state,
+            roiHash,
+        )
+        if (cached) {
+            synchronized(state) { state.lastRoiHash = roiHash }
+            return
+        }
+
+        // 先记住该 hash，再重新挂起一次延迟底部检测。检测在 ROI
         // 停止变化后只执行一次，hash 稳定期间不会重复调度。
         synchronized(state) { state.lastRoiHash = roiHash }
-        scheduleBottomDetect(window, state)
+        scheduleBottomDetect(window, state, BOTTOM_DETECT_DELAY_MS)
     }
 
     /**
-     * 对应 CarPhoneExtention 的 startCheckOrderBottomUtilStatusChanged()：用 postDelayed 对
+     *  startCheckOrderBottomUtilStatusChanged()：用 postDelayed 对
      * 每次页面变化做防抖，并移除上一个回调。`firstBottomStatusChangeTime` 限制防抖可被延长的
      * 时长，保证长时间动画也至少有一次 OCR。
      */
-    private fun scheduleBottomDetect(window: OrderAssistantWindow, state: OrderWindowState) {
+    fun scheduleBottomDetect(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        delayTime: Long
+    ) {
         if (!running || !isAssistantEnabled()) return
         val now = System.currentTimeMillis()
         synchronized(state) {
@@ -594,43 +569,48 @@ object OrderAssistantEngine {
                 // 变化持续时间过长：保留已经挂起的定时器，不再继续延长。
                 return
             }
-            state.detectRunnable?.let { mainHandler.removeCallbacks(it) }
-            val runnable = Runnable { runBottomDetect(window, state) }
-            state.detectRunnable = runnable
-            val delay = if (state.type == OrderTypes.TYPE_ARRIVE_END) {
-                BOTTOM_DETECT_ARRIVE_DELAY_MS
-            } else {
-                BOTTOM_DETECT_DELAY_MS
+            val detectHandler = state.detectHandler
+            var detectRunnable = state.detectRunnable
+            if (detectRunnable == null) {
+                detectRunnable = Runnable { runBottomDetect(window, state) }
+                state.detectRunnable = detectRunnable
             }
-            mainHandler.postDelayed(runnable, delay)
+
+            val finalDelayTime = if (state.type == OrderTypes.TYPE_ARRIVE_END) {
+                // 已经在行程中，检测是否需要出车，要求速度不要太快，但是为了连环单时候，会短暂出现听单按钮，所以这个时候需要延迟稍微久一点，防止误判；
+                max(1200, delayTime)
+            } else {
+                delayTime
+            }
+            detectHandler.removeCallbacks(detectRunnable)
+            detectHandler.postDelayed(detectRunnable, finalDelayTime)
+            AppLog.i(
+                "OrderAssistant scheduleBottomDetect " +
+                        "hash=${state.lastRoiHash} type=${state.type}"
+            )
         }
     }
 
     private fun runBottomDetect(window: OrderAssistantWindow, state: OrderWindowState) {
         synchronized(state) {
             state.firstBottomStatusChangeTime = 0L
-            state.detectRunnable = null
         }
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
-        // 需在主线程之外执行，因为 captureOcrFrame 会阻塞等待 GL 产出帧。
-        runCatching {
-            ocrExecutor.execute {
-                startWindowScan(
-                    window,
-                    state,
-                    fullPage = false,
-                    now = System.currentTimeMillis(),
-                    hasExpectation = false,
-                    changeDriven = true
-                )
-            }
-        }
+        startWindowScan(
+            window,
+            state,
+            fullPage = false,
+            hasExpectation = false,
+            changeDriven = true
+        )
     }
 
     private fun cancelPendingDetect(state: OrderWindowState) {
         synchronized(state) {
-            state.detectRunnable?.let { mainHandler.removeCallbacks(it) }
+            val detectRunnable = state.detectRunnable
+            val detectHandler = state.detectHandler
+            detectRunnable?.let { detectHandler.removeCallbacks(it) }
             state.detectRunnable = null
             state.firstBottomStatusChangeTime = 0L
         }
@@ -644,12 +624,12 @@ object OrderAssistantEngine {
         window: OrderAssistantWindow,
         state: OrderWindowState,
         fullPage: Boolean,
-        now: Long,
-        hasExpectation: Boolean,
-        changeDriven: Boolean
+        hasExpectation: Boolean = false,
+        changeDriven: Boolean = false
     ) {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
+        val now = System.currentTimeMillis()
         if (changeDriven &&
             now - synchronized(state) { state.lastOcrAt } < MIN_CHANGE_OCR_INTERVAL_MS
         ) {
@@ -667,11 +647,14 @@ object OrderAssistantEngine {
             state.ocrPending = true
         }
 
+        AppLog.i("OrderAssistantEngine startWindowScan pkg=${window.orderPackageName}")
+
         if (fullPage) {
             AppLog.i("OrderAssistantEngine 调度整页 OCR pkg=${window.orderPackageName}")
         }
+
         val frame = window.orderCaptureOcrFrame(fullPage)
-        if (frame == null) {
+        if (frame?.bitmap == null) {
             AppLog.w("OrderAssistantEngine 截帧失败，跳过本次 OCR pkg=${window.orderPackageName}")
             synchronized(state) {
                 state.ocrPending = false
@@ -680,47 +663,38 @@ object OrderAssistantEngine {
             }
             return
         }
-        if (frame.hash.isBlack) {
-            // 不执行 OCR，因此惰性 bitmap 永远不会被真正创建。
-            synchronized(state) {
-                state.ocrPending = false
-                state.lastOcrAt = now
-                state.lastRoiHash = -1f
-            }
-            return
-        }
+
         synchronized(state) {
             state.lastRoiHash = frame.hash.hash
+            state.ocrPending = false
         }
-        val frameRoi = floatArrayOf(
-            frame.roiLeft,
-            frame.roiTop,
-            frame.roiRight,
-            frame.roiBottom
-        )
-        val widthAt = window.orderWidth
-        val heightAt = window.orderHeight
-        val expectedType = synchronized(state) { state.type }
-        try {
-            ocrExecutor.execute {
-                try {
-                    performOcr(
-                        window,
-                        state,
-                        frame.bitmap,
-                        frame.hash,
-                        frameRoi,
-                        fullPage,
-                        widthAt,
-                        heightAt,
-                        expectedType
-                    )
-                } finally {
-                    synchronized(state) { state.ocrPending = false }
-                }
+
+        // 需在主线程之外执行，因为 captureOcrFrame 会阻塞等待 GL 产出帧。
+        // 一个一个的执行；
+        ocrExecutor.execute {
+            try {
+                val frameRoi = floatArrayOf(
+                    frame.roiLeft,
+                    frame.roiTop,
+                    frame.roiRight,
+                    frame.roiBottom
+                )
+                val widthAt = window.orderWidth
+                val heightAt = window.orderHeight
+
+                performOcr(
+                    window,
+                    state,
+                    frame.bitmap,
+                    frame.hash,
+                    frameRoi,
+                    fullPage,
+                    widthAt,
+                    heightAt
+                )
+            } finally {
+                synchronized(state) { state.ocrPending = false }
             }
-        } catch (_: Throwable) {
-            synchronized(state) { state.ocrPending = false }
         }
     }
 
@@ -733,23 +707,18 @@ object OrderAssistantEngine {
         fullPage: Boolean,
         width: Int,
         height: Int,
-        expectedType: Int
     ) {
-        var roi: Bitmap? = source
         try {
             if (!running || !isAssistantEnabled()) return
             if (hashResult.isBlack) return
             if (synchronized(stateLock) { states[window] !== state }) return
-            val now = System.currentTimeMillis()
-
-            if (roi == null || roi.isRecycled) return
-            if (!window.orderHasGlHash() && OrderOcrHelper.isMostlyBlack(roi)) {
-                synchronized(state) { state.lastOcrAt = now }
-                return
-            }
+            val expectedType = synchronized(state) { state.type }
+            if (source.isRecycled) return
 
             synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
-            val groups = OrderOcrHelper.recognize(roi) ?: return
+
+            val groups = OrderOcrHelper.recognize(source) ?: return
+
             // source/roi 已经是截取后的区域（fullPage 时为整帧，否则为 roiLeft..roiBottom 区域）。
             // 把 OCR 坐标从该裁剪位图重映射回整帧像素空间，保证分类和点击坐标映射仍然有效。
             val regionLeft = (hashRoi[0] * width).roundToInt()
@@ -767,32 +736,11 @@ object OrderAssistantEngine {
                 1f
             }
             val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
+
+
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
 
-            val confirmExpectation = synchronized(state) {
-                state.expectType == OrderTypes.TYPE_PHONE_NUMBER &&
-                        System.currentTimeMillis() - state.expectAt <= EXPECT_TIMEOUT_MS
-            }
-            if (confirmExpectation) {
-                val confirm = OrderTextRules.classifyPhoneConfirm(
-                    mapped,
-                    width,
-                    height,
-                    width,
-                    height
-                )
-                if (confirm != null) {
-                    clickPoint(window, state, confirm.rect)
-                    synchronized(state) {
-                        state.expectType = OrderTypes.TYPE_NONE
-                        state.expectClicked = false
-                    }
-                    window.showOrderAssistantTip("接单助手 · 已确认手机尾号", false)
-                    requestScan(window, fullPage = false, delayMs = 900L)
-                    return
-                }
-            }
 
             val allowPhonePrompt = synchronized(state) {
                 activeTripPackage.get() == window.orderPackageName ||
@@ -846,13 +794,10 @@ object OrderAssistantEngine {
                     hashRoi
                 )
             }
-            if (!running || !isAssistantEnabled()) return
-            if (synchronized(stateLock) { states[window] !== state }) return
             handleClassification(window, state, finalResult)
         } catch (t: Throwable) {
             AppLog.i("OrderAssistantEngine ocr error: $t")
         } finally {
-            if (roi != null && roi !== source && !roi.isRecycled) roi.recycle()
             if (!source.isRecycled) source.recycle()
         }
     }
@@ -892,9 +837,7 @@ object OrderAssistantEngine {
         window: OrderAssistantWindow,
         state: OrderWindowState,
         roiHash: Float,
-        width: Int,
-        height: Int,
-        hashRoi: FloatArray
+        isCheckListening: Boolean = true,
     ): Boolean {
         val currentType = synchronized(state) { state.type }
         if (currentType <= 0) return false
@@ -920,15 +863,10 @@ object OrderAssistantEngine {
         }
 
         for (type in targetTypes) {
-            if (type == OrderTypes.TYPE_LISTENING) continue
-            val entry = findCachedRoiHash(
-                state,
-                type,
-                roiHash,
-                width,
-                height,
-                hashRoi
-            ) ?: continue
+            if (type == OrderTypes.TYPE_LISTENING) {
+                continue
+            }
+            val entry = state.findCachedRoiHash(state, type, roiHash) ?: continue
             AppLog.i(
                 "OrderAssistant roiHash hit pkg=${window.orderPackageName} " +
                         "hash=$roiHash type=${entry.type} current=$currentType"
@@ -946,49 +884,26 @@ object OrderAssistantEngine {
             return true
         }
 
-        // onPixelChanged 路径下 isCheckListening 为 true。
-        if (currentType == OrderTypes.TYPE_LISTENING) {
-            val own = findCachedRoiHash(
-                state,
-                OrderTypes.TYPE_LISTENING,
-                roiHash,
-                width,
-                height,
-                hashRoi
-            )
-            if (own != null) {
-                AppLog.i(
-                    "OrderAssistant listening animation hit pkg=${window.orderPackageName} " +
-                            "hash=$roiHash"
+        if (isCheckListening) {
+            if (currentType == OrderTypes.TYPE_LISTENING) {
+                val own = state.findCachedRoiHash(
+                    state,
+                    OrderTypes.TYPE_LISTENING,
+                    roiHash,
                 )
-                return true
+                if (own != null) {
+                    AppLog.i(
+                        "OrderAssistant listening animation hit pkg=${window.orderPackageName} " +
+                                "hash=$roiHash"
+                    )
+                    return true
+                }
+                synchronized(state) { state.listeningRioHashSet.add(roiHash) }
+            } else {
+                synchronized(state) { state.listeningRioHashSet.clear() }
             }
-            synchronized(state) { state.listeningRioHashSet.add(roiHash) }
-        } else {
-            synchronized(state) { state.listeningRioHashSet.clear() }
         }
         return false
-    }
-
-    private fun findCachedRoiHash(
-        state: OrderWindowState,
-        type: Int,
-        roiHash: Float,
-        width: Int,
-        height: Int,
-        hashRoi: FloatArray
-    ): RioHashEntry? {
-        synchronized(state) {
-            val entries = state.rioHashCache[type] ?: return null
-            val gap = hashGap(type)
-            for (index in entries.indices.reversed()) {
-                val entry = entries[index]
-                if (entry.width != width || entry.height != height) continue
-                if (!sameHashRoi(entry, hashRoi)) continue
-                if (abs(entry.hash - roiHash) <= gap) return entry
-            }
-        }
-        return null
     }
 
     private fun makeCacheEntry(
@@ -1433,7 +1348,7 @@ object OrderAssistantEngine {
             OrderTextGroup(
                 group.text,
                 group.lines.map { line ->
-                    val rect = Rect(line.rect)
+                    val rect = line.rect
                     val left = offsetX + (rect.left * scaleX).roundToInt()
                     val top = offsetY + (rect.top * scaleY).roundToInt()
                     val right = offsetX + (rect.right * scaleX).roundToInt()

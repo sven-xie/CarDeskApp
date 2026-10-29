@@ -2,8 +2,11 @@ package com.sven.cardesk.orderassistant
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import com.sven.cardesk.BuildConfig
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * 网约车订单助手共用的数据模型。
@@ -224,6 +227,7 @@ data class OrderWindowState(
     var lastRoiHash: Float = -1f,
     var firstBottomStatusChangeTime: Long = 0L,
     var detectRunnable: Runnable? = null,
+    var detectHandler: Handler = Handler(Looper.getMainLooper()),
     var hashLeft: Float = 0f,
     var hashTop: Float = 0.80f,
     var hashRight: Float = 1f,
@@ -250,5 +254,48 @@ data class OrderWindowState(
     var welcomePending: Boolean = false,
     var pendingEndType: Int = OrderTypes.TYPE_NONE,
     var pendingEndAt: Long = 0L,
-    var lastTipAt: Long = 0L
-)
+    var lastTipAt: Long = 0L,
+    var isDriverApp: Boolean = false,
+    var rioHashChangeValue: Float = 0.01F,
+) {
+
+    companion object {
+        private const val LISTENING_HASH_TOLERANCE = 0.0025f
+        private const val ROI_HASH_TOLERANCE = 0f
+        private const val ROI_HASH_CHANGE_TOLERANCE = 0.01f
+    }
+
+
+    init {
+        isDriverApp = OrderTypes.isDriverApp(packageName)
+        rioHashChangeValue = if (packageName == "com.szzc.ucar.ptdriver") {
+            0.003f
+        } else {
+            0.01f
+        }
+    }
+
+
+    fun findCachedRoiHash(
+        state: OrderWindowState,
+        type: Int,
+        roiHash: Float,
+    ): RioHashEntry? {
+        synchronized(state) {
+            val entries = state.rioHashCache[type] ?: return null
+            val gap = hashGap(type)
+            for (index in entries.indices.reversed()) {
+                val entry = entries[index]
+                if (abs(entry.hash - roiHash) <= gap) return entry
+            }
+        }
+        return null
+    }
+
+    private fun hashGap(type: Int): Float =
+        if (type == OrderTypes.TYPE_LISTENING) {
+            LISTENING_HASH_TOLERANCE
+        } else {
+            ROI_HASH_TOLERANCE
+        }
+}
