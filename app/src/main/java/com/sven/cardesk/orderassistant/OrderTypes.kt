@@ -118,6 +118,12 @@ object OrderTypes {
 
     fun isCaptureBottom(fromType: Int): Boolean = fromType % 10 == FROM_BOTTOM
 
+    fun isCaptureWhole(fromType: Int): Boolean = fromType % 10 == FROM_WHOLE_PAGE
+
+    fun isCapturePhoneNum(fromType: Int): Boolean = fromType % 10 == FROM_PHONE_NUMBER
+
+    fun isAgainCheck(fromType: Int): Boolean = fromType % 10 == FROM_CHECK_AGAIN
+
     fun isCaptureBottomRioHash(fromType: Int): Boolean =
         fromType % 10 == FROM_BOTTOM_FOR_RIO_HASH
 
@@ -214,6 +220,28 @@ data class RioHashEntry(
     val hashBottom: Float
 )
 
+/**
+ * 所有窗口共享的 OCR 队列中的一次识别请求（对应 CarPhoneExtention 的 RobotOrderOcrBean）。
+ *
+ * 截图动作发生在 OCR 线程出队之后，所以这里只记录“对哪个窗口、按哪种类型处理”：
+ * - [type] 与参考实现的 fromType 一致；
+ * - 同窗口同类型的事件在入队时会被覆盖，避免页面高频变化时堆积识别任务。
+ */
+data class OcrEventEntry(
+    val packageName: String,
+    val type: Int,
+    val window: OrderAssistantWindow? = null,
+    val state: OrderWindowState? = null,
+    val expectType: Int = OrderTypes.TYPE_NONE,
+    val requestAt: Long = System.currentTimeMillis(),
+) {
+    /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
+    val fullPage: Boolean
+        get() = OrderTypes.isCaptureWhole(type) ||
+                OrderTypes.isCapturePhoneNum(type) ||
+                OrderTypes.isAgainCheck(type)
+}
+
 data class OrderWindowState(
     val packageName: String,
     var type: Int = OrderTypes.TYPE_NONE,
@@ -223,7 +251,6 @@ data class OrderWindowState(
     var captureAt: Long = 0L,
     var lastScanAt: Long = 0L,
     var lastOcrAt: Long = 0L,
-    var lastExpectationOcrAt: Long = 0L,
     var lastRoiHash: Float = -1f,
     var firstBottomStatusChangeTime: Long = 0L,
     var detectRunnable: Runnable? = null,
@@ -238,7 +265,6 @@ data class OrderWindowState(
     var listeningRioHashSet: MutableSet<Float> = HashSet(),
     var bottomCaptureCenterY: Int = 0,
     var bottomCalibrationCount: Int = 0,
-    var ocrPending: Boolean = false,
     var roiRefreshCount: Int = 0,
     var roiRefreshRunnable: Runnable? = null,
     var lastTypeChangeAt: Long = 0L,
@@ -248,8 +274,6 @@ data class OrderWindowState(
     var expectType: Int = OrderTypes.TYPE_NONE,
     var expectAt: Long = 0L,
     var expectClicked: Boolean = false,
-    var fullPageRequested: Boolean = false,
-    var scanRequestedAt: Long = 0L,
     var phonePromptAt: Long = 0L,
     var welcomePending: Boolean = false,
     var pendingEndType: Int = OrderTypes.TYPE_NONE,
@@ -258,7 +282,6 @@ data class OrderWindowState(
     var isDriverApp: Boolean = false,
     var rioHashChangeValue: Float = 0.01F,
 ) {
-
     companion object {
         private const val LISTENING_HASH_TOLERANCE = 0.0025f
         private const val ROI_HASH_TOLERANCE = 0f

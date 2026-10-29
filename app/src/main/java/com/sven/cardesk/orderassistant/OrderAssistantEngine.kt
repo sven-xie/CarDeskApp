@@ -3,7 +3,6 @@ package com.sven.cardesk.orderassistant
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -18,8 +17,7 @@ import com.sven.cardesk.orderassistant.OrderAssistantEngine.stateLock
 import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.max
@@ -49,7 +47,6 @@ object OrderAssistantEngine {
     private const val AUTO_CLICK_COOLDOWN_MS = 1_000L
     private const val MANAGE_COOLDOWN_MS = 10_000L
     private const val EXPECT_TIMEOUT_MS = 8_000L
-    private const val EXPECTATION_OCR_INTERVAL_MS = 800L
     private const val MIN_CHANGE_OCR_INTERVAL_MS = 350L
     private const val VOICE_COOLDOWN_MS = 12_000L
     private const val NEW_ORDER_TTS_COOLDOWN_MS = 10_000L
@@ -74,9 +71,11 @@ object OrderAssistantEngine {
     private val windows = CopyOnWriteArrayList<OrderAssistantWindow>()
     private val states = ConcurrentHashMap<OrderAssistantWindow, OrderWindowState>()
     private val stateLock = Any()
-    private val ocrExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "OrderAssistant-OCR").apply { isDaemon = true }
-    }
+
+    // 所有窗口共用一个 OCR 队列 + 一个 OCR 线程（参考 PhoneRobotOrderHelper）：
+    // 入队只记录要识别哪个窗口，出队后先截图再 OCR，最后按 type 分发处理结果。
+    private val ocrEventQueue: LinkedBlockingDeque<OcrEventEntry> = LinkedBlockingDeque()
+    private var ocrThread: Thread? = null
 
     @Volatile
     private var running = false
@@ -170,6 +169,7 @@ object OrderAssistantEngine {
             RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
         }
+        stopOcrThread()
         voiceManager?.stop()
         hideStatusBars()
         AppLog.i("OrderAssistantEngine stopped")
@@ -236,13 +236,13 @@ object OrderAssistantEngine {
             RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
         }
+        stopOcrThread()
         voiceManager?.stop()
         synchronized(stateLock) {
             states.values.forEach { state ->
                 synchronized(state) {
                     state.expectType = OrderTypes.TYPE_NONE
                     state.expectClicked = false
-                    state.fullPageRequested = false
                 }
             }
         }
@@ -491,8 +491,7 @@ object OrderAssistantEngine {
 
     /**
      * 在窗口的 GL 线程上针对每个 roiHash 采样调用。状态/缓存判断在这里同步完成；
-     * 需要 OCR 时由 GL 线程截取该帧及其最新的 roiHash，然后把两者一起交给唯一的共享
-     * OCR 线程。
+     * 需要 OCR 时只把请求放进共享队列，由唯一的 OCR 线程完成截图和识别。
      */
     private fun handleWindowHash(
         window: OrderAssistantWindow,
@@ -510,7 +509,6 @@ object OrderAssistantEngine {
             synchronized(state) {
                 state.lastRoiHash = -1f
                 state.lastOcrAt = now
-                state.fullPageRequested = false
             }
             return
         }
@@ -597,13 +595,7 @@ object OrderAssistantEngine {
         }
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
-        startWindowScan(
-            window,
-            state,
-            fullPage = false,
-            hasExpectation = false,
-            changeDriven = true
-        )
+        enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM, changeDriven = true)
     }
 
     private fun cancelPendingDetect(state: OrderWindowState) {
@@ -617,15 +609,40 @@ object OrderAssistantEngine {
     }
 
     /**
-     * 截取一帧并交给 OCR 线程。[changeDriven] 表示这是由 hash 变化触发的扫描，
-     * 需要遵守最小 OCR 间隔；显式/周期性扫描不受该限制。
+     * 所有窗口共享一个 OCR 队列（参考 PhoneRobotOrderHelper.recognizer）：
+     * 这里只负责把识别请求放进 [ocrEventQueue]，真正的截图 + OCR 由唯一的 OCR 线程串行执行。
+     *
+     * [type] 使用 fromType 常量：
+     * - [OrderTypes.FROM_BOTTOM]：底部状态 ROI；
+     * - [OrderTypes.FROM_WHOLE_PAGE]：整页识别；
+     * - [OrderTypes.FROM_PHONE_NUMBER]：手机尾号；
+     * - [OrderTypes.FROM_CHECK_AGAIN]：点击后的二次确认。
      */
-    private fun startWindowScan(
+    private fun enqueueOcrEvent(
         window: OrderAssistantWindow,
         state: OrderWindowState,
-        fullPage: Boolean,
-        hasExpectation: Boolean = false,
+        type: Int,
+        delayMs: Long = 0L,
         changeDriven: Boolean = false
+    ) {
+        if (!running || !isAssistantEnabled()) return
+        if (synchronized(stateLock) { states[window] !== state }) return
+        val packageName = window.orderPackageName ?: return
+        if (delayMs > 0L) {
+            mainHandler.postDelayed({
+                enqueueOcrEventNow(window, state, packageName, type, changeDriven)
+            }, delayMs)
+        } else {
+            enqueueOcrEventNow(window, state, packageName, type, changeDriven)
+        }
+    }
+
+    private fun enqueueOcrEventNow(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        packageName: String,
+        type: Int,
+        changeDriven: Boolean
     ) {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
@@ -635,171 +652,310 @@ object OrderAssistantEngine {
         ) {
             return
         }
-        if (synchronized(state) { state.ocrPending }) return
+        val expectType = synchronized(state) { activeExpect(state) }
+        val scanType = resolveScanType(type, expectType)
 
-        synchronized(state) {
-            if (state.fullPageRequested == fullPage) {
-                state.fullPageRequested = false
-            }
-            if (hasExpectation) {
-                state.lastExpectationOcrAt = now
-            }
-            state.ocrPending = true
+        // 同一窗口同一类型只保留最新一次请求：截图在出队时才执行，旧请求已经没有意义。
+        ocrEventQueue.removeAll {
+            it.packageName == packageName && it.type == scanType
         }
-
-        AppLog.i("OrderAssistantEngine startWindowScan pkg=${window.orderPackageName}")
-
-        if (fullPage) {
-            AppLog.i("OrderAssistantEngine 调度整页 OCR pkg=${window.orderPackageName}")
+        val entry = OcrEventEntry(packageName, scanType, window, state, expectType)
+        if (OrderTypes.isCaptureBottom(scanType)) {
+            // 底部状态轮询优先级最低，排队等待。
+            ocrEventQueue.offerLast(entry)
+        } else {
+            // 整页 / 手机尾号 / 二次确认由用户动作触发，优先处理。
+            ocrEventQueue.offerFirst(entry)
         }
+        AppLog.i(
+            "OrderAssistantEngine enqueueOcrEvent pkg=$packageName " +
+                    "type=$scanType expect=$expectType size=${ocrEventQueue.size}"
+        )
+        startOcrThread()
+    }
 
-        val frame = window.orderCaptureOcrFrame(fullPage)
-        if (frame?.bitmap == null) {
-            AppLog.w("OrderAssistantEngine 截帧失败，跳过本次 OCR pkg=${window.orderPackageName}")
-            synchronized(state) {
-                state.ocrPending = false
-                state.lastRoiHash = -1f
-                if (fullPage) state.fullPageRequested = true
-            }
-            return
+    /** 有明确的点击期望时，下一帧按二次确认处理（与参考实现的 CHECK_AGAIN 一致）。 */
+    private fun resolveScanType(type: Int, expectType: Int): Int {
+        if (!OrderTypes.isCaptureBottom(type) && !OrderTypes.isCaptureWhole(type)) {
+            return type
         }
+        return when (expectType) {
+            OrderTypes.TYPE_LISTENING,
+            OrderTypes.TYPE_NEED_START_LISTEN -> OrderTypes.FROM_CHECK_AGAIN
 
-        synchronized(state) {
-            state.lastRoiHash = frame.hash.hash
-            state.ocrPending = false
-        }
-
-        // 需在主线程之外执行，因为 captureOcrFrame 会阻塞等待 GL 产出帧。
-        // 一个一个的执行；
-        ocrExecutor.execute {
-            try {
-                val frameRoi = floatArrayOf(
-                    frame.roiLeft,
-                    frame.roiTop,
-                    frame.roiRight,
-                    frame.roiBottom
-                )
-                val widthAt = window.orderWidth
-                val heightAt = window.orderHeight
-
-                performOcr(
-                    window,
-                    state,
-                    frame.bitmap,
-                    frame.hash,
-                    frameRoi,
-                    fullPage,
-                    widthAt,
-                    heightAt
-                )
-            } finally {
-                synchronized(state) { state.ocrPending = false }
-            }
+            else -> type
         }
     }
 
-    private fun performOcr(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        source: Bitmap,
-        hashResult: OrderOcrHelper.RoiHashResult,
-        hashRoi: FloatArray,
-        fullPage: Boolean,
-        width: Int,
-        height: Int,
-    ) {
+    /** 唯一的 OCR 线程：出队 -> 截图 -> OCR -> 按 type 处理结果。 */
+    private fun startOcrThread() {
+        if (ocrThread != null) return
+        val thread = Thread({
+            while (!Thread.currentThread().isInterrupted) {
+                val entry = try {
+                    ocrEventQueue.take()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                } catch (t: Throwable) {
+                    AppLog.w("OrderAssistantEngine OCR 队列读取失败：$t")
+                    continue
+                }
+                try {
+                    handleOcrEvent(entry)
+                } catch (t: Throwable) {
+                    AppLog.e("OrderAssistantEngine OCR 处理失败", t)
+                }
+            }
+        }, "OrderAssistant-OCR")
+        thread.isDaemon = true
+        ocrThread = thread
+        thread.start()
+    }
+
+    private fun stopOcrThread() {
+        ocrEventQueue.clear()
+        val thread = ocrThread
+        ocrThread = null
+        thread?.interrupt()
+    }
+
+    private fun handleOcrEvent(entry: OcrEventEntry) {
+        if (!running || !isAssistantEnabled()) return
+        val window = entry.window ?: findWindow(entry.packageName) ?: return
+        val state = entry.state ?: synchronized(stateLock) { states[window] } ?: return
+        if (synchronized(stateLock) { states[window] !== state }) return
+        if (window.orderWidth <= 0 || window.orderHeight <= 0) return
+        AppLog.i(
+            "OrderAssistantEngine OCR start pkg=${entry.packageName} type=${entry.type} " +
+                    "fullPage=${entry.fullPage} waitMs=${System.currentTimeMillis() - entry.requestAt}"
+        )
+
+        // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
+        val frame = window.orderCaptureOcrFrame(entry.fullPage)
+        val bitmap = frame?.bitmap
+        if (frame == null || bitmap == null) {
+            AppLog.w("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} type=${entry.type}")
+            synchronized(state) { state.lastRoiHash = -1f }
+            return
+        }
+        val curRoiHash = frame.hash.hash
         try {
-            if (!running || !isAssistantEnabled()) return
-            if (hashResult.isBlack) return
-            if (synchronized(stateLock) { states[window] !== state }) return
-            val expectedType = synchronized(state) { state.type }
-            if (source.isRecycled) return
+            AppLog.w("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
+            val curType = state.type
+            if (curType != OrderTypes.TYPE_LISTENING) {
+                val entry = state.findCachedRoiHash(state, curType, curRoiHash)
+                if (entry != null) {
+                    synchronized(state) { state.lastRoiHash = curRoiHash }
+                    return
+                }
+            }
 
-            synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
+            if (frame.hash.isBlack) {
+                // FLAG_SECURE / 黑屏页面不做识别。
+                synchronized(state) {
+                    state.lastRoiHash = -1f
+                    state.lastOcrAt = System.currentTimeMillis()
+                }
+                return
+            }
+            val width = window.orderWidth
+            val height = window.orderHeight
+            synchronized(state) {
+                val now = System.currentTimeMillis()
+                state.lastRoiHash = curRoiHash
+                state.lastOcrAt = now
+                state.lastScanAt = now
+            }
 
-            val groups = OrderOcrHelper.recognize(source) ?: return
+            // 2. OCR 识别。
+            val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
-            // source/roi 已经是截取后的区域（fullPage 时为整帧，否则为 roiLeft..roiBottom 区域）。
-            // 把 OCR 坐标从该裁剪位图重映射回整帧像素空间，保证分类和点击坐标映射仍然有效。
-            val regionLeft = (hashRoi[0] * width).roundToInt()
-            val regionTop = (hashRoi[1] * height).roundToInt()
-            val regionRight = (hashRoi[2] * width).roundToInt()
-            val regionBottom = (hashRoi[3] * height).roundToInt()
-            val scaleX = if (source.width > 0) {
-                (regionRight - regionLeft).toFloat() / source.width
+            // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
+            val regionLeft = (frame.roiLeft * width).roundToInt()
+            val regionTop = (frame.roiTop * height).roundToInt()
+            val regionRight = (frame.roiRight * width).roundToInt()
+            val regionBottom = (frame.roiBottom * height).roundToInt()
+            val scaleX = if (frame.width > 0) {
+                (regionRight - regionLeft).toFloat() / frame.width
             } else {
                 1f
             }
-            val scaleY = if (source.height > 0) {
-                (regionBottom - regionTop).toFloat() / source.height
+            val scaleY = if (frame.height > 0) {
+                (regionBottom - regionTop).toFloat() / frame.height
             } else {
                 1f
             }
+            val hashRoi = floatArrayOf(
+                frame.roiLeft,
+                frame.roiTop,
+                frame.roiRight,
+                frame.roiBottom
+            )
             val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
 
-
             if (!running || !isAssistantEnabled()) return
+
             if (synchronized(stateLock) { states[window] !== state }) return
 
-
-            val allowPhonePrompt = synchronized(state) {
-                activeTripPackage.get() == window.orderPackageName ||
-                        state.type == OrderTypes.TYPE_START_NEW_ORDER ||
-                        state.type == OrderTypes.TYPE_ARRIVE_END
-            }
-            val expect = synchronized(state) { activeExpect(state) }
-            val result = OrderTextRules.classify(
-                window.orderPackageName ?: return,
-                mapped,
-                width,
-                height,
-                width,
-                height,
-                expect,
-                allowPhonePrompt
-            )
-            // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
-            // 这种情况下本次 OCR 结果已经过期。
-            if (synchronized(state) { state.type } != expectedType) {
-                return
-            }
-            if (result == null) {
-                maybeHandleDidiIncomingOrder(
-                    window,
-                    state,
-                    mapped.joinToString("") { it.text },
-                    hashResult
-                )
-                return
-            }
-            val finalResult = result
-            AppLog.i(
-                "OrderAssistant OCR pkg=${window.orderPackageName} " +
-                        "hash=${hashResult.hash} type=${finalResult.type} " +
-                        "textLength=${finalResult.text.length} from=${finalResult.fromType}"
-            )
-            if (!fullPage &&
-                finalResult.fromType != OrderTypes.FROM_CHECK_AGAIN &&
-                (OrderTypes.isCaptureBottom(finalResult.fromType) ||
-                        OrderTypes.isCaptureBottomRioHash(finalResult.fromType))
-            ) {
-                calibrateHashRoi(window, state, finalResult, height)
-                updateRoiHashCache(
-                    window,
-                    state,
-                    finalResult,
-                    hashResult,
-                    width,
-                    height,
-                    hashRoi
-                )
-            }
-            handleClassification(window, state, finalResult)
+            AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")
+            // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
+            dealWithOcrText(entry, window, state, mapped, frame.hash, hashRoi, width, height)
         } catch (t: Throwable) {
-            AppLog.i("OrderAssistantEngine ocr error: $t")
+            AppLog.e("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
-            if (!source.isRecycled) source.recycle()
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
+    }
+
+    /**
+     * 参考 PhoneRobotOrderHelper.dealWithOcrText：按 fromType 分成三条处理路径。
+     * - 手机尾号：只处理手机尾号提示；
+     * - 二次确认：按期望类型查找确认按钮并点击；
+     * - 底部 / 整页：走底部行程状态规则。
+     */
+    private fun dealWithOcrText(
+        entry: OcrEventEntry,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        hashResult: OrderOcrHelper.RoiHashResult,
+        hashRoi: FloatArray,
+        width: Int,
+        height: Int
+    ) {
+        if (groups.isEmpty()) return
+        val packageName = window.orderPackageName ?: return
+        val expectedType = synchronized(state) { state.type }
+        AppLog.i(
+            "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
+                    "type=${entry.type} groups=${groups.size}"
+        )
+        when {
+            OrderTypes.isCapturePhoneNum(entry.type) -> dealWithPhoneNumberOcr(
+                packageName, window, state, groups, width, height
+            )
+
+            OrderTypes.isAgainCheck(entry.type) -> dealWithAgainCheckOcr(
+                packageName, window, state, groups, width, height,
+                entry.expectType, expectedType
+            )
+
+            else -> dealWithBottomOcr(
+                packageName, window, state, groups, hashResult, hashRoi,
+                width, height, entry.type, expectedType
+            )
+        }
+    }
+
+    private fun dealWithPhoneNumberOcr(
+        packageName: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int
+    ) {
+        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return
+        AppLog.i(
+            "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
+                    "textLength=${result.text.length}"
+        )
+        handleClassification(window, state, result)
+    }
+
+    private fun dealWithAgainCheckOcr(
+        packageName: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int,
+        expectType: Int,
+        expectedType: Int
+    ) {
+        val expect = if (expectType != OrderTypes.TYPE_NONE) {
+            expectType
+        } else {
+            synchronized(state) { activeExpect(state) }
+        }
+        if (expect == OrderTypes.TYPE_NONE) return
+        val result =
+            OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return
+        // OCR 期间状态可能已经变化，本次结果作废。
+        if (synchronized(state) { state.type } != expectedType) return
+        AppLog.i(
+            "OrderAssistant OCR checkAgain pkg=$packageName expect=$expect " +
+                    "type=${result.type} textLength=${result.text.length}"
+        )
+        handleClassification(window, state, result)
+    }
+
+    private fun dealWithBottomOcr(
+        packageName: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        hashResult: OrderOcrHelper.RoiHashResult,
+        hashRoi: FloatArray,
+        width: Int,
+        height: Int,
+        fromType: Int,
+        expectedType: Int
+    ) {
+        val allowPhonePrompt = synchronized(state) {
+            activeTripPackage.get() == packageName ||
+                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
+                    state.type == OrderTypes.TYPE_ARRIVE_END
+        }
+        val expect = synchronized(state) { activeExpect(state) }
+        val result = OrderTextRules.classify(
+            packageName,
+            groups,
+            width,
+            height,
+            width,
+            height,
+            expect,
+            allowPhonePrompt
+        )
+        // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
+        // 这种情况下本次 OCR 结果已经过期。
+        if (synchronized(state) { state.type } != expectedType) {
+            return
+        }
+        if (result == null) {
+            maybeHandleDidiIncomingOrder(
+                window,
+                state,
+                groups.joinToString("") { it.text },
+                hashResult
+            )
+            return
+        }
+        val fullPage = OrderTypes.isCaptureWhole(fromType)
+        AppLog.i(
+            "OrderAssistant OCR pkg=$packageName " +
+                    "hash=${hashResult.hash} type=${result.type} " +
+                    "textLength=${result.text.length} from=${result.fromType}"
+        )
+        if (!fullPage &&
+            result.fromType != OrderTypes.FROM_CHECK_AGAIN &&
+            (OrderTypes.isCaptureBottom(result.fromType) ||
+                    OrderTypes.isCaptureBottomRioHash(result.fromType))
+        ) {
+            calibrateHashRoi(window, state, result, height)
+            updateRoiHashCache(
+                window,
+                state,
+                result,
+                hashResult,
+                width,
+                height,
+                hashRoi
+            )
+        }
+        handleClassification(window, state, result)
     }
 
     /**
@@ -1226,7 +1382,6 @@ object OrderAssistantEngine {
             state.tempCacheEntry = null
             state.bottomCaptureCenterY = 0
             state.bottomCalibrationCount = 0
-            state.ocrPending = false
         }
     }
 
@@ -1306,6 +1461,7 @@ object OrderAssistantEngine {
     }
 
     private fun scheduleEndConfirm(
+        window: OrderAssistantWindow,
         state: OrderWindowState,
         expectedType: Int,
         delayMs: Long
@@ -1317,10 +1473,8 @@ object OrderAssistantEngine {
                         System.currentTimeMillis() - state.pendingEndAt >= delayMs
             }
             if (!stillPending) return@postDelayed
-            synchronized(state) {
-                state.fullPageRequested = true
-                state.scanRequestedAt = System.currentTimeMillis()
-            }
+            // 约 0.7s 后再次识别底部状态，确认行程确实结束，避免瞬时误识别。
+            enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM)
         }, delayMs)
     }
 
@@ -1508,7 +1662,7 @@ object OrderAssistantEngine {
                             } else if (state.pendingEndType != result.type) {
                                 state.pendingEndType = result.type
                                 state.pendingEndAt = now
-                                scheduleEndConfirm(state, result.type, END_CONFIRM_DELAY_MS)
+                                scheduleEndConfirm(window, state, result.type, END_CONFIRM_DELAY_MS)
                             }
                         } else {
                             state.pendingEndType = OrderTypes.TYPE_NONE
@@ -1712,7 +1866,8 @@ object OrderAssistantEngine {
             state.expectAt = System.currentTimeMillis()
             state.expectClicked = alreadyClicked
         }
-        markScan(state, fullPage = true)
+        // 期望类型是听单/出车时，入队的事件会自动升级为二次确认（整页识别）。
+        enqueueOcrEvent(window, state, OrderTypes.FROM_WHOLE_PAGE)
     }
 
     private fun scheduleManageRetries(packageName: String, expectType: Int, stop: Boolean) {
@@ -1847,7 +2002,7 @@ object OrderAssistantEngine {
             }
         }
         // AutoClickHelper.checkAndAutoClick 结束时同样会调用 startCheckOrderBottomUtilStatusChanged(500)。
-        markScan(state, fullPage = false, delayMs = 500L)
+        enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM, delayMs = 500L)
     }
 
     private fun autoConfirmCurrentOrder() {
@@ -1912,27 +2067,8 @@ object OrderAssistantEngine {
         delayMs: Long = 0L
     ) {
         val state = synchronized(stateLock) { states[window] } ?: return
-        markScan(state, fullPage, delayMs)
-    }
-
-    /** 不会获取 [stateLock]，因此在持有窗口状态锁时也可以安全调用。 */
-    private fun markScan(
-        state: OrderWindowState,
-        fullPage: Boolean,
-        delayMs: Long = 0L
-    ) {
-        synchronized(state) {
-            state.scanRequestedAt = System.currentTimeMillis()
-            state.fullPageRequested = state.fullPageRequested || fullPage
-        }
-        if (delayMs > 0L) {
-            mainHandler.postDelayed({
-                synchronized(state) {
-                    state.scanRequestedAt = System.currentTimeMillis()
-                    state.fullPageRequested = state.fullPageRequested || fullPage
-                }
-            }, delayMs)
-        }
+        val type = if (fullPage) OrderTypes.FROM_WHOLE_PAGE else OrderTypes.FROM_BOTTOM
+        enqueueOcrEvent(window, state, type, delayMs)
     }
 
     private fun activeExpect(state: OrderWindowState): Int {

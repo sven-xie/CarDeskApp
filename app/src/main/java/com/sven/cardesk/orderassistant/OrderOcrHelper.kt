@@ -2,10 +2,12 @@ package com.sven.cardesk.orderassistant
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.google.android.gms.common.internal.service.Common
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.sven.cardesk.core.base.CommonLogUtils
 import com.sven.cardesk.core.log.AppLog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -97,6 +99,7 @@ object OrderOcrHelper {
                 if (text.isEmpty()) continue
                 textLines.add(OrderTextLine(text, Rect(rect), line.confidence))
                 total.append(text)
+                CommonLogUtils.i("OrderOcrHelper text=$text;rect=$rect;confidence=${line.confidence}")
             }
             OrderTextGroup(total.toString(), textLines)
         }

@@ -220,7 +220,11 @@ object OrderTextRules {
         return classifyBottom(packageName, scaled, width, height)
     }
 
-    private fun classifyPhonePrompt(
+    /**
+     * 手机尾号识别。参考 PhoneRobotOrderHelper 的 isCapturePhoneNum 分支。
+     * [groups] 必须已经映射到目标（整帧显示）坐标系。
+     */
+    fun classifyPhonePrompt(
         groups: List<OrderTextGroup>,
         width: Int,
         height: Int
@@ -253,7 +257,11 @@ object OrderTextRules {
         return null
     }
 
-    private fun classifyAgain(
+    /**
+     * 点击后的二次确认识别。参考 PhoneRobotOrderHelper 的 isAgainCheck 分支。
+     * [groups] 必须已经映射到目标（整帧显示）坐标系。
+     */
+    fun classifyAgain(
         packageName: String,
         groups: List<OrderTextGroup>,
         width: Int,
@@ -337,7 +345,11 @@ object OrderTextRules {
         return null
     }
 
-    private fun classifyBottom(
+    /**
+     * 底部行程状态识别（整页识别也走这里）。参考 PhoneRobotOrderHelper 的底部状态分支。
+     * [groups] 必须已经映射到目标（整帧显示）坐标系。
+     */
+    fun classifyBottom(
         packageName: String,
         groups: List<OrderTextGroup>,
         width: Int,
