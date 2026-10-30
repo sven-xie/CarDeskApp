@@ -327,8 +327,13 @@ class OrderRoiHashManager(
         }
     }
 
-    /** 重置单个窗口的校准状态，并取消正在进行的 ROI 刷新。 */
-    fun reset(state: OrderWindowState) {
+    /**
+     * 重置单个窗口的校准状态，并取消正在进行的 ROI 刷新。
+     *
+     * @param resetRoiRegion 为 true 时同时清空已学习的 hash 缓存，并把 ROI 区域恢复为默认值
+     * （窗口尺寸变化后必须重新学习）。
+     */
+    fun reset(state: OrderWindowState, resetRoiRegion: Boolean = false) {
         synchronized(state) {
             cancelRefresh(state)
             state.curCalType = OrderTypes.TYPE_NONE
@@ -336,6 +341,15 @@ class OrderRoiHashManager(
             state.tempCacheEntry = null
             state.bottomCaptureCenterY = 0
             state.bottomCalibrationCount = 0
+            if (resetRoiRegion) {
+                state.rioHashCache.clear()
+                state.listeningRioHashSet.clear()
+                state.hashLeft = 0f
+                state.hashTop = 0.8f
+                state.hashRight = 1f
+                state.hashBottom = 1f
+                state.lastRoiHash = -1f
+            }
         }
     }
 

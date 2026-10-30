@@ -325,6 +325,36 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (running) refreshStatusBars()
     }
 
+    /**
+     * 窗口尺寸变化（拖动调整宽度 / 全屏切换）后，重置该窗口的接单助手逻辑并重新走一遍：
+     * - 丢弃旧尺寸下排队中的截图 / OCR 任务；
+     * - 清空 ROI hash 学习结果与校准区域；
+     * - 重置订单状态、二次确认、手机尾号等流程状态；
+     * - 立即安排一次底部识别，同时下一帧 hash 也会重新触发检测。
+     */
+    fun onWindowSizeChanged(window: OrderAssistantWindow) {
+        if (USE_COPIED_PIPELINE) return
+        val state = stateOf(window) ?: return
+        if (!state.isDriverApp) return
+        AppLog.i(
+            "OrderAssistantEngine 窗口尺寸变化，重置接单助手 pkg=${window.orderPackageName} " +
+                    "size=${window.orderWidth}x${window.orderHeight}"
+        )
+        cancelPendingDetect(state)
+        synchronized(state) {
+            // 让旧尺寸下已经入队 / 正在识别的结果失效。
+            state.layoutGeneration++
+            state.lastRoiHash = -1f
+            state.lastOcrAt = 0L
+            state.lastScanAt = 0L
+        }
+        ocrEventQueue.removeAll { it.window === window }
+        roiHashManager.reset(state, resetRoiRegion = true)
+        resultManager.onWindowSizeChanged(window, state)
+        roiHashManager.applyRoiHashRegion(window, state)
+        enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM, delayMs = 300L)
+    }
+
     fun onWindowRoiHash(
         window: OrderAssistantWindow,
         result: OrderOcrHelper.RoiHashResult
@@ -663,13 +693,22 @@ object OrderAssistantEngine : OrderAssistantHost {
         ) {
             return
         }
-        val expectType = synchronized(state) { resultManager.activeExpect(state) }
+        val (expectType, layoutGeneration) = synchronized(state) {
+            resultManager.activeExpect(state) to state.layoutGeneration
+        }
 
         // 同一窗口同一类型只保留最新一次请求：截图在出队时才执行，旧请求已经没有意义。
         ocrEventQueue.removeAll {
             it.packageName == packageName && it.fromType == fromType
         }
-        val entry = OcrEventEntry(packageName, fromType, window, state, expectType)
+        val entry = OcrEventEntry(
+            packageName = packageName,
+            fromType = fromType,
+            window = window,
+            state = state,
+            expectType = expectType,
+            layoutGeneration = layoutGeneration
+        )
         if (OrderTypes.isCaptureBottom(fromType)) {
             // 底部状态轮询优先级最低，排队等待。
             ocrEventQueue.offerLast(entry)
@@ -734,6 +773,13 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (!running || !isAssistantEnabled()) return
         val window = entry.window ?: findWindow(entry.packageName) ?: return
         val state = entry.state ?: synchronized(stateLock) { states[window] } ?: return
+        if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) {
+            AppLog.i(
+                "OrderAssistantEngine 窗口布局已变化，丢弃旧 OCR 事件 " +
+                        "pkg=${entry.packageName} fromType=${entry.fromType}"
+            )
+            return
+        }
         val recheckKeepType = synchronized(state) {
             state.type
         }
@@ -806,6 +852,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
+            if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) return
             if (synchronized(state) { state.type } != recheckKeepType) return
 
             AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")

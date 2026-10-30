@@ -84,6 +84,35 @@ internal class OrderResultManager(
         activeTripPackage.compareAndSet(packageName, null)
     }
 
+    /**
+     * 窗口尺寸变化后重置该窗口的订单状态。
+     *
+     * 行程引用 [activeTripPackage] 故意保留：如果尺寸变化发生在行程中，重新识别后
+     * 仍能按 START / LISTENING 结果继续原有流程（含行程结束恢复其它平台）。
+     */
+    fun onWindowSizeChanged(window: OrderAssistantWindow, state: OrderWindowState) {
+        AppLog.i(
+            "OrderResultManager 窗口尺寸变化，重置订单状态 pkg=${window.orderPackageName}"
+        )
+        synchronized(state) {
+            state.type = OrderTypes.TYPE_NONE
+            state.fromType = OrderTypes.FROM_BOTTOM
+            state.mainText = ""
+            state.mainRect = Rect()
+            state.captureAt = 0L
+            state.lastTypeChangeAt = 0L
+            state.expectType = OrderTypes.TYPE_NONE
+            state.expectClicked = false
+            state.pendingEndType = OrderTypes.TYPE_NONE
+            state.pendingEndAt = 0L
+            state.phonePromptAt = 0L
+            state.welcomePending = false
+            state.lastAutoClickKey = ""
+            state.lastAutoClickAt = 0L
+        }
+        updateStatusBar(window, state)
+    }
+
     /** 助手停止 / 关闭时清理内部状态。 */
     fun reset() {
         activeTripPackage.set(null)

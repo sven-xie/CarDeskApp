@@ -41,6 +41,7 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.input.InputClient
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
@@ -412,6 +413,8 @@ class AppWindowHostView @JvmOverloads constructor(
         val targetWidth = if (hostWidth > 0) hostWidth else width
         val targetHeight = if (hostHeight > 0) hostHeight else height
         if (targetWidth <= 0 || targetHeight <= 0) return
+        val oldWidth = displayWidth
+        val oldHeight = displayHeight
         displayWidth = targetWidth
         displayHeight = targetHeight
         updateSurfaceBufferSize()
@@ -490,6 +493,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
                         "displayId=${virtualDisplay?.display?.displayId}"
             )
+            notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
         }
 
         val phonePushVideoInfo =
@@ -621,6 +625,8 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun resizeVirtualDisplay(width: Int, height: Int) {
         if (resizeDeferred || width <= 0 || height <= 0) return
         val display = virtualDisplay ?: return
+        val oldWidth = displayWidth
+        val oldHeight = displayHeight
         displayWidth = width
         displayHeight = height
         updateSurfaceBufferSize()
@@ -631,6 +637,19 @@ class AppWindowHostView @JvmOverloads constructor(
         if (currentAppResizeable) {
             scheduleTaskResize(display.display.displayId, width, height)
         }
+        notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
+    }
+
+    /** 虚拟屏尺寸真正变化后，通知接单助手重置该窗口的识别逻辑。 */
+    private fun notifyOrderAssistantSizeChanged(
+        oldWidth: Int,
+        oldHeight: Int,
+        width: Int,
+        height: Int
+    ) {
+        if (oldWidth <= 0 || oldHeight <= 0) return
+        if (oldWidth == width && oldHeight == height) return
+        OrderAssistantEngine.onWindowSizeChanged(this)
     }
 
     private fun updateSurfaceBufferSize() {

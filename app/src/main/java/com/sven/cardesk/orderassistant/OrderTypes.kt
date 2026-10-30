@@ -230,6 +230,8 @@ data class OcrEventEntry(
     val window: OrderAssistantWindow? = null,
     val state: OrderWindowState? = null,
     val expectType: Int = OrderTypes.TYPE_NONE,
+    /** 入队时的窗口布局版本；窗口尺寸变化后旧事件会失效。 */
+    val layoutGeneration: Int = 0,
     val requestAt: Long = System.currentTimeMillis(),
 ) {
     /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
@@ -278,6 +280,8 @@ data class OrderWindowState(
     var lastTipAt: Long = 0L,
     var isDriverApp: Boolean = false,
     var rioHashChangeValue: Float = 0.01F,
+    /** 窗口尺寸 / 布局版本；变化后需要丢弃旧尺寸下的识别结果并重新识别。 */
+    var layoutGeneration: Int = 0,
 ) {
     init {
         isDriverApp = OrderTypes.isDriverApp(packageName)
@@ -286,5 +290,10 @@ data class OrderWindowState(
         } else {
             0.01f
         }
+    }
+
+
+    fun reset() {
+
     }
 }
