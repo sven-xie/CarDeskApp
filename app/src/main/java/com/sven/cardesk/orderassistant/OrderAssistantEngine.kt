@@ -734,7 +734,9 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (!running || !isAssistantEnabled()) return
         val window = entry.window ?: findWindow(entry.packageName) ?: return
         val state = entry.state ?: synchronized(stateLock) { states[window] } ?: return
-        if (synchronized(stateLock) { states[window] !== state }) return
+        val recheckKeepType = synchronized(state) {
+            state.type
+        }
         if (window.orderWidth <= 0 || window.orderHeight <= 0) return
         AppLog.i(
             "OrderAssistantEngine OCR start pkg=${entry.packageName} fromType=${entry.fromType} " +
@@ -749,10 +751,10 @@ object OrderAssistantEngine : OrderAssistantHost {
             return
         }
         val curRoiHash = frame.hash.hash
-        val curType = state.type
-        if (curType != OrderTypes.TYPE_LISTENING) {
+        if (synchronized(state) { state.type } != recheckKeepType) return
+        if (recheckKeepType != OrderTypes.TYPE_LISTENING) {
             // 如果前面已经更新了curType和curRoiHash；的情况下；已经判断好了，就不再需要去OCR；
-            val cachedEntry = roiHashManager.findCachedRoiHash(state, curType, curRoiHash)
+            val cachedEntry = roiHashManager.findCachedRoiHash(state, recheckKeepType, curRoiHash)
             if (cachedEntry != null) {
                 synchronized(state) { state.lastRoiHash = curRoiHash }
                 return
@@ -782,6 +784,8 @@ object OrderAssistantEngine : OrderAssistantHost {
             // 2. OCR 识别。
             val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
+            if (synchronized(state) { state.type } != recheckKeepType) return
+
             // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
             val regionLeft = (frame.ocrRect.left * width).roundToInt()
             val regionTop = (frame.ocrRect.top * height).roundToInt()
@@ -801,8 +805,8 @@ object OrderAssistantEngine : OrderAssistantHost {
             val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
 
             if (!running || !isAssistantEnabled()) return
-
             if (synchronized(stateLock) { states[window] !== state }) return
+            if (synchronized(state) { state.type } != recheckKeepType) return
 
             AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")
             // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。

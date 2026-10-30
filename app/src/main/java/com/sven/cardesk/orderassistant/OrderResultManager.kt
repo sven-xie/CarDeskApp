@@ -123,7 +123,7 @@ internal class OrderResultManager(
     ) {
         if (groups.isEmpty()) return
         val packageName = window.orderPackageName ?: return
-        val expectedType = synchronized(state) { state.type }
+        val recheckKeepType = synchronized(state) { state.type }
         AppLog.i(
             "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
                     "fromType=${entry.fromType} groups=${groups.size}"
@@ -135,12 +135,12 @@ internal class OrderResultManager(
 
             OrderTypes.isAgainCheck(entry.fromType) -> dealWithAgainCheckOcr(
                 packageName, window, state, groups, width, height,
-                entry.expectType, expectedType
+                entry.expectType, recheckKeepType
             )
 
             else -> dealWithBottomOcr(
                 packageName, window, state, groups, hashResult, ocrRect,
-                width, height, entry.fromType, expectedType
+                width, height, entry.fromType, recheckKeepType
             )
         }
     }
@@ -169,7 +169,7 @@ internal class OrderResultManager(
         width: Int,
         height: Int,
         expectType: Int,
-        expectedType: Int
+        recheckKeepType: Int
     ) {
         val expect = if (expectType != OrderTypes.TYPE_NONE) {
             expectType
@@ -180,7 +180,7 @@ internal class OrderResultManager(
         val result =
             OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return
         // OCR 期间状态可能已经变化，本次结果作废。
-        if (synchronized(state) { state.type } != expectedType) return
+        if (synchronized(state) { state.type } != recheckKeepType) return
         AppLog.i(
             "OrderAssistant OCR checkAgain pkg=$packageName expect=$expect " +
                     "type=${result.type} textLength=${result.text.length}"
@@ -198,7 +198,7 @@ internal class OrderResultManager(
         width: Int,
         height: Int,
         fromType: Int,
-        expectedType: Int
+        recheckKeepType: Int
     ) {
         val allowPhonePrompt = synchronized(state) {
             activeTripPackage.get() == packageName ||
@@ -219,7 +219,7 @@ internal class OrderResultManager(
         )
         // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
         // 这种情况下本次 OCR 结果已经过期。
-        if (synchronized(state) { state.type } != expectedType) {
+        if (synchronized(state) { state.type } != recheckKeepType) {
             return
         }
         if (result == null) {
