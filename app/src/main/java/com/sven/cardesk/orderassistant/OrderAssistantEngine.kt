@@ -14,7 +14,6 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.order.MyRobotOrderBean
 import com.sven.cardesk.order.RemoteAdbManager
-import com.sven.cardesk.orderassistant.OrderAssistantEngine.stateLock
 import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -55,18 +54,11 @@ object OrderAssistantEngine {
     // 与 MyRobotOrderBean.isCaptureTimeOk() 一致：超过 3s 的识别结果不再可操作。
     private const val STALE_CLICK_INTERVAL_MS = 3_000L
     private const val END_CONFIRM_DELAY_MS = 700L
-    private const val ROI_HASH_TOLERANCE = 0f
-    private const val LISTENING_HASH_TOLERANCE = 0.0025f
-    private const val ROI_HASH_CHANGE_TOLERANCE = 0.01f
 
     // CarPhoneExtention 会对底部检测做防抖：每次 hash 变化都重新挂一个延迟检测，
     // 同时限制检测窗口，让持续动画也至少得到一次 OCR。
     private const val BOTTOM_DETECT_DELAY_MS = 500L
-    private const val BOTTOM_DETECT_ARRIVE_DELAY_MS = 1_200L
     private const val DETECT_WINDOW_MS = 2_000L
-    private const val CACHE_SAFETY_OCR_MS = 8_000L
-    private const val CACHE_SAFETY_OCR_ACTIVE_MS = 5_000L
-    private const val MAX_CACHE_ENTRIES = 50
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val windows = CopyOnWriteArrayList<OrderAssistantWindow>()
@@ -77,6 +69,14 @@ object OrderAssistantEngine {
     // 入队只记录要识别哪个窗口，出队后先截图再 OCR，最后按 type 分发处理结果。
     private val ocrEventQueue: LinkedBlockingDeque<OcrEventEntry> = LinkedBlockingDeque()
     private var ocrThread: Thread? = null
+
+    /** ROI hash 缓存、校准和刷新等基础能力统一交给管理器。 */
+    private val roiHashManager = OrderRoiHashManager(
+        isActive = { running && isAssistantEnabled() },
+        onClassification = { window, state, result ->
+            handleClassification(window, state, result)
+        }
+    )
 
     @Volatile
     private var running = false
@@ -139,7 +139,7 @@ object OrderAssistantEngine {
                 state.type = bean.type
                 state.fromType = bean.fromType
                 state.mainText = bean.mainTextStr ?: ""
-                state.mainRect = android.graphics.Rect(bean.mainTextRect)
+                state.mainRect = Rect(bean.mainTextRect)
                 state.captureAt = System.currentTimeMillis()
             }
             updateStatusBar(window, state)
@@ -148,10 +148,10 @@ object OrderAssistantEngine {
                     window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
 
                 OrderTypes.TYPE_START_NEW_ORDER ->
-                    window.showOrderAssistantTip("接单助手 · 行程中", false)
+                    window.showOrderAssistantTip("接单助手 · 新订单来了", false)
 
                 OrderTypes.TYPE_ARRIVE_END ->
-                    window.showOrderAssistantTip("接单助手 · 即将/已到达终点", false)
+                    window.showOrderAssistantTip("接单助手 · 开始行程", false)
             }
         }
     }
@@ -159,9 +159,9 @@ object OrderAssistantEngine {
     fun stop() {
         running = false
         val stateSnapshot = synchronized(stateLock) { states.values.toList() }
-        stateSnapshot.forEach {
-            resetRoiHashCalibration(it)
-            cancelPendingDetect(it)
+        stateSnapshot.forEach { state ->
+            roiHashManager.reset(state)
+            cancelPendingDetect(state)
         }
         for (window in windows) {
             window.orderSetRoiHashListener(null)
@@ -225,7 +225,7 @@ object OrderAssistantEngine {
     fun onAssistantDisabled() {
         running = false
         val stateSnapshot = synchronized(stateLock) { states.values.toList() }
-        stateSnapshot.forEach { resetRoiHashCalibration(it) }
+        roiHashManager.resetAll(stateSnapshot)
         for (window in windows) {
             window.orderSetRoiHashListener(null)
         }
@@ -269,12 +269,7 @@ object OrderAssistantEngine {
         if (isAssistantEnabled() && OrderTypes.isDriverApp(window.orderPackageName)) {
             window.orderSetRoiHashListener { result -> onWindowRoiHash(window, result) }
             val state = synchronized(stateLock) { states[window] }
-            window.orderSetRoiHashRegion(
-                state?.hashLeft ?: 0f,
-                state?.hashTop ?: 0.8f,
-                state?.hashRight ?: 1f,
-                state?.hashBottom ?: 1f
-            )
+            roiHashManager.applyRoiHashRegion(window, state)
         } else {
             window.orderSetRoiHashListener(null)
         }
@@ -285,7 +280,10 @@ object OrderAssistantEngine {
         windows.remove(window)
         AppLog.i("OrderAssistantEngine 注销窗口 pkg=${window.orderPackageName}")
         val removed = synchronized(stateLock) { states.remove(window) }
-        removed?.let { cancelPendingDetect(it) }
+        removed?.let {
+            roiHashManager.reset(it)
+            cancelPendingDetect(it)
+        }
         if (removed != null && activeTripPackage.get() == removed.packageName) {
             activeTripPackage.compareAndSet(removed.packageName, null)
         }
@@ -305,7 +303,10 @@ object OrderAssistantEngine {
         if (previous != null && activeTripPackage.get() == previous.packageName) {
             activeTripPackage.compareAndSet(previous.packageName, null)
         }
-        previous?.let { cancelPendingDetect(it) }
+        previous?.let {
+            roiHashManager.reset(it)
+            cancelPendingDetect(it)
+        }
         window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
         attachRoiHashListener(window)
         if (running) refreshStatusBars()
@@ -517,10 +518,7 @@ object OrderAssistantEngine {
         val roiHash = hashResult.hash
         val currentType = synchronized(state) { state.type }
 
-        val changed = synchronized(state) {
-            state.lastRoiHash < 0f ||
-                    abs(state.lastRoiHash - roiHash) > state.rioHashChangeValue
-        }
+        val changed = roiHashManager.isRoiHashChanged(state, roiHash)
 
         if (!changed) {
             // 微小变化，没有变化就直接返回，不做处理；
@@ -533,7 +531,7 @@ object OrderAssistantEngine {
         )
 
         // 新 hash 已命中缓存结果时立即采用， 不再调度 OCR。
-        val cached = applyCachedRoiState(
+        val cached = roiHashManager.applyCachedRoiState(
             window,
             state,
             roiHash,
@@ -743,8 +741,8 @@ object OrderAssistantEngine {
         val curType = state.type
         if (curType != OrderTypes.TYPE_LISTENING) {
             // 如果前面已经更新了curType和curRoiHash；的情况下；已经判断好了，就不再需要去OCR；
-            val entry = state.findCachedRoiHash(state, curType, curRoiHash)
-            if (entry != null) {
+            val cachedEntry = roiHashManager.findCachedRoiHash(state, curType, curRoiHash)
+            if (cachedEntry != null) {
                 synchronized(state) { state.lastRoiHash = curRoiHash }
                 return
             }
@@ -942,8 +940,9 @@ object OrderAssistantEngine {
             (OrderTypes.isCaptureBottom(result.fromType) ||
                     OrderTypes.isCaptureBottomRioHash(result.fromType))
         ) {
-            calibrateHashRoi(window, state, result, height)
-            updateRoiHashCache(
+            // 交给 ROI hash 管理器：先校准 ROI 区域，再学习 hash 缓存。
+            roiHashManager.calibrateHashRoi(window, state, result, height)
+            roiHashManager.updateRoiHashCache(
                 window,
                 state,
                 result,
@@ -981,483 +980,6 @@ object OrderAssistantEngine {
         stopOtherListeningInternal(packageName, requireActiveTrip = false)
     }
 
-    /**
-     * 移植自 CarPhoneExtention 的 checkIsAlreadyRobotOrderStatus(curRioHash, isCheckListening=true)。
-     *
-     * 原实现只探测当前类型的迁移目标（外加听单动画的快捷判断）。其他页面在这里不会被当作
-     * 已知状态，因此会继续走一次全新的 OCR。
-     */
-    private fun applyCachedRoiState(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        roiHash: Float,
-        isCheckListening: Boolean = true,
-    ): Boolean {
-        val currentType = synchronized(state) { state.type }
-        if (currentType <= 0) return false
-
-        val targetTypes = when (currentType) {
-            OrderTypes.TYPE_LISTENING -> intArrayOf(
-                OrderTypes.TYPE_START_NEW_ORDER,
-                OrderTypes.TYPE_NEED_START_LISTEN
-            )
-
-            OrderTypes.TYPE_ARRIVE_END -> intArrayOf(
-                OrderTypes.TYPE_NEED_START_LISTEN
-            )
-
-            OrderTypes.TYPE_START_NEW_ORDER -> intArrayOf(
-                OrderTypes.TYPE_ARRIVE_END,
-                OrderTypes.TYPE_NEED_START_LISTEN
-            )
-
-            OrderTypes.TYPE_NEED_START_LISTEN -> intArrayOf()
-
-            else -> intArrayOf()
-        }
-
-        for (type in targetTypes) {
-            if (type == OrderTypes.TYPE_LISTENING) {
-                continue
-            }
-            val entry = state.findCachedRoiHash(state, type, roiHash) ?: continue
-            AppLog.i(
-                "OrderAssistant roiHash hit pkg=${window.orderPackageName} " +
-                        "hash=$roiHash type=${entry.type} current=$currentType"
-            )
-            handleClassification(
-                window,
-                state,
-                OrderClassification(
-                    entry.type,
-                    entry.text,
-                    Rect(entry.rect),
-                    OrderTypes.FROM_BOTTOM
-                )
-            )
-            return true
-        }
-
-        if (isCheckListening) {
-            if (currentType == OrderTypes.TYPE_LISTENING) {
-                val own = state.findCachedRoiHash(
-                    state,
-                    OrderTypes.TYPE_LISTENING,
-                    roiHash,
-                )
-                if (own != null) {
-                    AppLog.i(
-                        "OrderAssistant listening animation hit pkg=${window.orderPackageName} " +
-                                "hash=$roiHash"
-                    )
-                    return true
-                }
-                synchronized(state) { state.listeningRioHashSet.add(roiHash) }
-            } else {
-                synchronized(state) { state.listeningRioHashSet.clear() }
-            }
-        }
-        return false
-    }
-
-    private fun makeCacheEntry(
-        result: OrderClassification,
-        hash: Float,
-        width: Int,
-        height: Int,
-        ocrRect: RectF,
-    ): RioHashEntry = RioHashEntry(
-        result.type,
-        hash,
-        result.text,
-        Rect(result.rect),
-        result.fromType,
-        width,
-        height,
-        ocrRect.left,
-        ocrRect.top,
-        ocrRect.right,
-        ocrRect.bottom
-    )
-
-    private fun sameCacheHash(entry: RioHashEntry, hash: Float, type: Int): Boolean =
-        abs(entry.hash - hash) <= hashGap(type)
-
-    private fun addOrUpdateCacheEntry(
-        entries: MutableList<RioHashEntry>,
-        result: OrderClassification,
-        hash: Float,
-        width: Int,
-        height: Int,
-        ocrRect: RectF,
-    ) {
-        val existing = entries.firstOrNull { entry ->
-            entry.width == width && entry.height == height &&
-                    sameHashRoi(entry, ocrRect) &&
-                    sameCacheHash(entry, hash, result.type)
-        }
-        if (existing != null) {
-            existing.hash = hash
-            existing.text = result.text
-            existing.rect = Rect(result.rect)
-            existing.fromType = result.fromType
-            return
-        }
-        entries.add(makeCacheEntry(result, hash, width, height, ocrRect))
-        AppLog.i(
-            "OrderAssistant roiHash cache add type=${result.type} hash=$hash " +
-                    "textLength=${result.text.length}"
-        )
-    }
-
-    private fun addCacheEntry(entries: MutableList<RioHashEntry>, entry: RioHashEntry) {
-        val exists = entries.any { item ->
-            item.width == entry.width && item.height == entry.height &&
-                    item.hashLeft == entry.hashLeft &&
-                    item.hashTop == entry.hashTop &&
-                    item.hashRight == entry.hashRight &&
-                    item.hashBottom == entry.hashBottom &&
-                    sameCacheHash(item, entry.hash, entry.type)
-        }
-        if (exists) return
-        entries.add(entry)
-        AppLog.i(
-            "OrderAssistant roiHash cache add type=${entry.type} hash=${entry.hash} " +
-                    "textLength=${entry.text.length}"
-        )
-    }
-
-    private fun cacheHashRange(entries: List<RioHashEntry>): Pair<Float, Float> {
-        if (entries.isEmpty()) return 0f to 0f
-        var min = Float.MAX_VALUE
-        var max = -Float.MAX_VALUE
-        for ((_, hash) in entries) {
-            if (hash < min) min = hash
-            if (hash > max) max = hash
-        }
-        return min to max
-    }
-
-    /**
-     * 移植自 OpenGLRunner.setCurRobotOrderBean。按窗口学习每种订单类型的底部 ROI hash 集合，
-     * 之后只需 hash 帧即可解析行程状态，无需 OCR。
-     */
-    private fun updateRoiHashCache(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        result: OrderClassification,
-        hashResult: OrderOcrHelper.RoiHashResult,
-        width: Int,
-        height: Int,
-        ocrRect: RectF,
-    ) {
-        if (result.type <= 0) return
-        val fromType = result.fromType
-        if (!OrderTypes.isCaptureBottom(fromType) &&
-            !OrderTypes.isCaptureBottomRioHash(fromType)
-        ) {
-            return
-        }
-        val pixRioHash = hashResult.hash
-        if (pixRioHash < 0f) return
-
-        var scheduleType = OrderTypes.TYPE_NONE
-        synchronized(state) {
-            val entries = state.rioHashCache.getOrPut(result.type) { ArrayList() }
-            if (state.curCalType == OrderTypes.TYPE_NONE || state.curCalType != result.type) {
-                if (state.curCalType != OrderTypes.TYPE_NONE) {
-                    state.tempCacheEntry = null
-                    state.curCalType = OrderTypes.TYPE_NONE
-                    state.curCalCount = 0
-                }
-                if (result.type == OrderTypes.TYPE_LISTENING) {
-                    val first = entries.firstOrNull()
-                    if (first != null && first.text == result.text) {
-                        state.curCalType = OrderTypes.TYPE_NONE
-                        state.curCalCount = 0
-                        cancelRoiHashRefresh(state)
-                        addOrUpdateCacheEntry(
-                            entries, result, pixRioHash, width, height, ocrRect
-                        )
-                        val range = cacheHashRange(entries)
-                        val copyHashes = state.listeningRioHashSet.filter {
-                            it > range.first - 0.02f && it < range.second + 0.02f
-                        }
-                        for (hash in copyHashes) {
-                            addOrUpdateCacheEntry(
-                                entries, result, hash, width, height, ocrRect
-                            )
-                        }
-                        state.listeningRioHashSet.clear()
-                        state.tempCacheEntry = null
-                        return@synchronized
-                    }
-                    state.curCalType = result.type
-                    state.curCalCount = 0
-                    scheduleType = result.type
-                    state.tempCacheEntry = makeCacheEntry(
-                        result, pixRioHash, width, height, ocrRect
-                    )
-                } else {
-                    val same = entries.firstOrNull { entry ->
-                        entry.width == width && entry.height == height &&
-                                sameHashRoi(entry, ocrRect) &&
-                                sameCacheHash(entry, pixRioHash, result.type)
-                    }
-                    if (same == null) {
-                        state.curCalType = result.type
-                        state.curCalCount = 0
-                        state.tempCacheEntry = makeCacheEntry(
-                            result, pixRioHash, width, height, ocrRect
-                        )
-                        scheduleType = result.type
-                    } else {
-                        state.curCalType = OrderTypes.TYPE_NONE
-                        state.curCalCount = 0
-                        cancelRoiHashRefresh(state)
-                    }
-                }
-            } else {
-                if (result.type == OrderTypes.TYPE_LISTENING) {
-                    if (OrderTypes.isCaptureBottomRioHash(fromType)) {
-                        val temp = state.tempCacheEntry
-                        val lastTempHash = temp?.hash ?: 0f
-                        if (temp != null && temp.text == result.text) {
-                            state.curCalType = OrderTypes.TYPE_NONE
-                            state.curCalCount = 0
-                            cancelRoiHashRefresh(state)
-                            if (lastTempHash != 0f) {
-                                addCacheEntry(entries, temp)
-                            }
-                            addOrUpdateCacheEntry(
-                                entries, result, pixRioHash, width, height, ocrRect
-                            )
-                            state.tempCacheEntry = null
-                        } else {
-                            state.tempCacheEntry = makeCacheEntry(
-                                result, pixRioHash, width, height, ocrRect
-                            )
-                        }
-                    }
-                } else {
-                    val same = entries.firstOrNull { entry ->
-                        entry.width == width && entry.height == height &&
-                                sameHashRoi(entry, ocrRect) &&
-                                sameCacheHash(entry, pixRioHash, result.type)
-                    }
-                    if (same != null) {
-                        state.curCalType = OrderTypes.TYPE_NONE
-                        state.curCalCount = 0
-                        cancelRoiHashRefresh(state)
-                    } else if (OrderTypes.isCaptureBottomRioHash(fromType)) {
-                        val temp = state.tempCacheEntry ?: return@synchronized
-                        val ocrHash = temp.hash
-                        if (result.type == OrderTypes.TYPE_ARRIVE_END ||
-                            result.type == OrderTypes.TYPE_START_NEW_ORDER ||
-                            result.type == OrderTypes.TYPE_NEED_START_LISTEN
-                        ) {
-                            if (pixRioHash == ocrHash) {
-                                state.curCalCount++
-                                if (state.curCalCount >= 3) {
-                                    addOrUpdateCacheEntry(
-                                        entries,
-                                        result,
-                                        pixRioHash,
-                                        width,
-                                        height,
-                                        ocrRect
-                                    )
-                                    cancelRoiHashRefresh(state)
-                                    state.curCalType = OrderTypes.TYPE_NONE
-                                    state.curCalCount = 0
-                                }
-                            } else {
-                                state.curCalCount = 0
-                                state.tempCacheEntry = makeCacheEntry(
-                                    result, pixRioHash, width, height, ocrRect
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (scheduleType != OrderTypes.TYPE_NONE) {
-            scheduleRoiHashRefresh(window, state, scheduleType)
-        }
-    }
-
-    private fun scheduleRoiHashRefresh(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        type: Int
-    ) {
-        cancelRoiHashRefresh(state)
-        val runnable = object : Runnable {
-            override fun run() {
-                if (!running || !isAssistantEnabled()) return
-                val active = synchronized(state) {
-                    state.type == type && state.curCalType == type &&
-                            state.roiRefreshRunnable === this
-                }
-                if (!active) return
-                val count = synchronized(state) { ++state.roiRefreshCount }
-                if (count > 10) {
-                    synchronized(state) {
-                        state.roiRefreshRunnable = null
-                        state.curCalType = OrderTypes.TYPE_NONE
-                        state.curCalCount = 0
-                        state.tempCacheEntry = null
-                    }
-                    return
-                }
-                if (window.orderHasGlHash()) {
-                    val hash = synchronized(state) { state.lastRoiHash }
-                    if (hash >= 0f) {
-                        val text: String
-                        val rect: Rect
-                        val ocrRect: RectF
-                        synchronized(state) {
-                            text = state.mainText
-                            rect = Rect(state.mainRect)
-                            ocrRect = RectF(
-                                state.hashLeft,
-                                state.hashTop,
-                                state.hashRight,
-                                state.hashBottom
-                            )
-                        }
-                        updateRoiHashCache(
-                            window,
-                            state,
-                            OrderClassification(
-                                type,
-                                text,
-                                rect,
-                                OrderTypes.FROM_BOTTOM_FOR_RIO_HASH
-                            ),
-                            OrderOcrHelper.RoiHashResult(hash, 0f, 0f, 0f, false),
-                            window.orderWidth,
-                            window.orderHeight,
-                            ocrRect
-                        )
-                    }
-                }
-                synchronized(state) {
-                    if (state.type == type && state.curCalType == type &&
-                        state.roiRefreshRunnable === this &&
-                        state.roiRefreshCount <= 10
-                    ) {
-                        mainHandler.postDelayed(this, 1500L)
-                    }
-                }
-            }
-        }
-        synchronized(state) {
-            state.roiRefreshRunnable = runnable
-            state.roiRefreshCount = 0
-        }
-        mainHandler.postDelayed(runnable, 1500L)
-    }
-
-    private fun cancelRoiHashRefresh(state: OrderWindowState) {
-        val runnable = synchronized(state) {
-            val current = state.roiRefreshRunnable
-            state.roiRefreshRunnable = null
-            state.roiRefreshCount = 0
-            current
-        }
-        if (runnable != null) {
-            mainHandler.removeCallbacks(runnable)
-        }
-    }
-
-    private fun resetRoiHashCalibration(state: OrderWindowState) {
-        synchronized(state) {
-            cancelRoiHashRefresh(state)
-            state.curCalType = OrderTypes.TYPE_NONE
-            state.curCalCount = 0
-            state.tempCacheEntry = null
-            state.bottomCaptureCenterY = 0
-            state.bottomCalibrationCount = 0
-        }
-    }
-
-    private fun calibrateHashRoi(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        result: OrderClassification,
-        height: Int
-    ) {
-        val rect = result.rect
-        if (height <= 0 || rect.height() <= 0) return
-        if (rect.top <= height * 0.8f) return
-        val centerY = rect.centerY()
-        synchronized(state) {
-            if (state.hashTop != 0.8f || state.hashBottom != 1f) return
-            if (state.bottomCaptureCenterY == 0) {
-                state.bottomCaptureCenterY = centerY
-                state.bottomCalibrationCount = 0
-                return
-            }
-            if (abs(state.bottomCaptureCenterY - centerY) < 40) {
-                state.bottomCaptureCenterY = centerY
-                state.bottomCalibrationCount++
-                if (state.bottomCalibrationCount >= 2) {
-                    updateHashRoi(window, state, rect, height)
-                    state.bottomCalibrationCount = 0
-                }
-            } else {
-                state.bottomCaptureCenterY = centerY
-                state.bottomCalibrationCount = 0
-            }
-        }
-    }
-
-    private fun sameHashRoi(entry: RioHashEntry, ocrRect: RectF): Boolean {
-        return abs(entry.hashLeft - ocrRect.left) <= 0.0001f &&
-                abs(entry.hashTop - ocrRect.top) <= 0.0001f &&
-                abs(entry.hashRight - ocrRect.right) <= 0.0001f &&
-                abs(entry.hashBottom - ocrRect.bottom) <= 0.0001f
-    }
-
-    /**
-     * 移植自 OpenGLRunner.resetBottomHeightScale：一旦确认真实按钮矩形，就把 hash ROI 收紧到
-     * 其周围，避免周边地图/动画像素让 hash 抖动。
-     */
-    private fun updateHashRoi(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        rect: Rect,
-        height: Int
-    ) {
-        if (height <= 0 || rect.height() <= 0) return
-        if (rect.top <= height * 0.8f) return
-        val scale = maxOf(rect.height() * 3f / height, 0.07f)
-        val posY = rect.centerY() * 1f / height - scale / 2f
-        if (posY <= 0.8f || scale >= 0.2f) return
-        val bottom = minOf(1f, posY + scale)
-        val changed = synchronized(state) {
-            if (abs(state.hashLeft - 0.02f) <= 0.0001f &&
-                abs(state.hashTop - posY) <= 0.01f &&
-                abs(state.hashRight - 0.98f) <= 0.0001f &&
-                abs(state.hashBottom - bottom) <= 0.01f
-            ) {
-                false
-            } else {
-                state.hashLeft = 0.02f
-                state.hashTop = posY
-                state.hashRight = 0.98f
-                state.hashBottom = bottom
-                true
-            }
-        }
-        if (changed) {
-            AppLog.i("OrderAssistantEngine ROI hash 区域校准 top=$posY bottom=$bottom")
-            window.orderSetRoiHashRegion(0.02f, posY, 0.98f, bottom)
-        }
-    }
-
     private fun scheduleEndConfirm(
         window: OrderAssistantWindow,
         state: OrderWindowState,
@@ -1475,13 +997,6 @@ object OrderAssistantEngine {
             enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM)
         }, delayMs)
     }
-
-    private fun hashGap(type: Int): Float =
-        if (type == OrderTypes.TYPE_LISTENING) {
-            LISTENING_HASH_TOLERANCE
-        } else {
-            ROI_HASH_TOLERANCE
-        }
 
     /**
      * 把 OCR 矩形从裁剪后的截图位图映射回整帧像素空间。
@@ -1690,7 +1205,7 @@ object OrderAssistantEngine {
             window.showOrderAssistantTip("接单助手 · 新订单，已暂停其他平台听单", true)
             playNewOrderTtsIfNeeded()
         }
-        if (welcomeText != null && welcomeText.isNotBlank()) {
+        if (!welcomeText.isNullOrBlank()) {
             appContext?.let { OrderTtsHelper.speak(it, welcomeText) }
         }
         if (tripEnded) {
@@ -1706,7 +1221,7 @@ object OrderAssistantEngine {
     ) {
         val packageName = window.orderPackageName ?: return
         if (!OrderTypes.isDriverApp(packageName)) {
-            window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, false, false)
+            window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
             return
         }
         window.showOrderAssistantStatus(

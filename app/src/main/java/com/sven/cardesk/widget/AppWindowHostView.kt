@@ -49,6 +49,7 @@ import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.order.RemoteAdbManager
+import com.sven.cardesk.orderassistant.OrderTypes
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -1259,24 +1260,24 @@ class AppWindowHostView @JvmOverloads constructor(
                     background = R.drawable.bg_order_status_black
                 }
 
-                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_START_NEW_ORDER -> {
-                    label = "接单助手--开始新的行程"
+                type == OrderTypes.TYPE_START_NEW_ORDER -> {
+                    label = "接单助手-开始新的行程"
                     background = R.drawable.bg_order_status_green
                 }
 
-                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_PHONE_NUMBER ||
-                        type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_ARRIVE_END -> {
-                    label = "接单助手--行程进行中"
+                type == OrderTypes.TYPE_PHONE_NUMBER ||
+                        type == OrderTypes.TYPE_ARRIVE_END -> {
+                    label = "接单助手-行程进行中"
                     background = R.drawable.bg_order_status_green
                 }
 
-                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_LISTENING -> {
-                    label = "接单助手--正在听单中"
+                type == OrderTypes.TYPE_LISTENING -> {
+                    label = "接单助手-正在听单中"
                     background = R.drawable.bg_order_status_blue
                 }
 
-                type == com.sven.cardesk.orderassistant.OrderTypes.TYPE_NEED_START_LISTEN -> {
-                    label = "接单助手--未开启听单"
+                type == OrderTypes.TYPE_NEED_START_LISTEN -> {
+                    label = "接单助手-未开启听单"
                     background = R.drawable.bg_order_status_red
                 }
 
