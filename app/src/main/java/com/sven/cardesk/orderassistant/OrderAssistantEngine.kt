@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Rect
-import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -18,7 +17,6 @@ import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingDeque
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -32,10 +30,12 @@ import kotlin.math.roundToInt
  *   [OrderTextRules]。
  * - 每个窗口独立监控并做帧变化门控，因此静态页面完全不产生 OCR 开销。即使同时存在三个窗口，
  *   CPU 占用也能保持较低。
+ * - 识别结果处理、自动收车 / 出车统一交给 [OrderResultManager]；
+ *   ROI hash 缓存与校准交给 [OrderRoiHashManager]。
  * - 自动点击只出现在原助手同样自动化的流程中：行程开始时停止其他平台、行程结束时恢复它们、
  *   二次确认弹窗，以及显式“双击下一曲”的订单确认。
  */
-object OrderAssistantEngine {
+object OrderAssistantEngine : OrderAssistantHost {
 
     private const val TAG = "OrderAssistant"
 
@@ -43,17 +43,8 @@ object OrderAssistantEngine {
     // （OpenGLRunner + RemoteRobotOrderHelper）；引擎只保留窗口 UI、媒体键确认和语音输入。
     private const val USE_COPIED_PIPELINE = false
 
-    // AutoClickHelper.mainTextClickTimeMap 会按（包名 + mainTextStr）在 1000ms 内去重。
-    private const val AUTO_CLICK_COOLDOWN_MS = 1_000L
-    private const val MANAGE_COOLDOWN_MS = 10_000L
-    private const val EXPECT_TIMEOUT_MS = 8_000L
     private const val MIN_CHANGE_OCR_INTERVAL_MS = 350L
     private const val VOICE_COOLDOWN_MS = 12_000L
-    private const val NEW_ORDER_TTS_COOLDOWN_MS = 10_000L
-
-    // 与 MyRobotOrderBean.isCaptureTimeOk() 一致：超过 3s 的识别结果不再可操作。
-    private const val STALE_CLICK_INTERVAL_MS = 3_000L
-    private const val END_CONFIRM_DELAY_MS = 700L
 
     // CarPhoneExtention 会对底部检测做防抖：每次 hash 变化都重新挂一个延迟检测，
     // 同时限制检测窗口，让持续动画也至少得到一次 OCR。
@@ -72,10 +63,16 @@ object OrderAssistantEngine {
 
     /** ROI hash 缓存、校准和刷新等基础能力统一交给管理器。 */
     private val roiHashManager = OrderRoiHashManager(
-        isActive = { running && isAssistantEnabled() },
+        isActive = { isAssistantActive() },
         onClassification = { window, state, result ->
-            handleClassification(window, state, result)
+            onRoiHashClassification(window, state, result)
         }
+    )
+
+    /** 识别结果处理与订单自动化（自动收车 / 自动出车）。 */
+    private val resultManager = OrderResultManager(
+        host = this,
+        roiHashManager = roiHashManager
     )
 
     @Volatile
@@ -84,14 +81,32 @@ object OrderAssistantEngine {
     private var preferences: DesktopPreferences? = null
     private var voiceManager: OrderVoiceInputManager? = null
 
-    private val activeTripPackage = AtomicReference<String?>(null)
-    private var lastStopAllAt = 0L
-    private var lastStartAllAt = 0L
     private var lastVoiceAt = 0L
-    private var lastNewOrderTtsAt = 0L
     private var lastMediaNextAt = 0L
     private var mediaNextCount = 0
-    private var lastAutoConfirmAt = 0L
+
+    // ---------------------------------------------------------------- OrderAssistantHost
+
+    override val assistantContext: Context?
+        get() = appContext
+
+    override val assistantPreferences: DesktopPreferences?
+        get() = preferences
+
+    override fun isAssistantActive(): Boolean = running && isAssistantEnabled()
+
+    override fun allWindows(): List<OrderAssistantWindow> = windows
+
+    override fun stateOf(window: OrderAssistantWindow): OrderWindowState? =
+        synchronized(stateLock) { states[window] }
+
+    private fun onRoiHashClassification(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        result: OrderClassification
+    ) {
+        resultManager.handleClassification(window, state, result)
+    }
 
     fun start(context: Context) {
         val application = context.applicationContext
@@ -142,7 +157,7 @@ object OrderAssistantEngine {
                 state.mainRect = Rect(bean.mainTextRect)
                 state.captureAt = System.currentTimeMillis()
             }
-            updateStatusBar(window, state)
+            resultManager.updateStatusBar(window, state)
             when (bean.type) {
                 OrderTypes.TYPE_PHONE_NUMBER ->
                     window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
@@ -171,6 +186,7 @@ object OrderAssistantEngine {
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
         }
         stopOcrThread()
+        resultManager.reset()
         voiceManager?.stop()
         hideStatusBars()
         AppLog.i("OrderAssistantEngine stopped")
@@ -229,9 +245,7 @@ object OrderAssistantEngine {
         for (window in windows) {
             window.orderSetRoiHashListener(null)
         }
-        activeTripPackage.set(null)
-        lastStopAllAt = 0L
-        lastStartAllAt = 0L
+        resultManager.reset()
         AppLog.i("OrderAssistantEngine 助手已关闭，清理窗口状态")
         if (USE_COPIED_PIPELINE) {
             RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
@@ -284,8 +298,8 @@ object OrderAssistantEngine {
             roiHashManager.reset(it)
             cancelPendingDetect(it)
         }
-        if (removed != null && activeTripPackage.get() == removed.packageName) {
-            activeTripPackage.compareAndSet(removed.packageName, null)
+        if (removed != null) {
+            resultManager.onWindowRemoved(removed.packageName)
         }
         window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
     }
@@ -300,8 +314,8 @@ object OrderAssistantEngine {
             }
             old
         }
-        if (previous != null && activeTripPackage.get() == previous.packageName) {
-            activeTripPackage.compareAndSet(previous.packageName, null)
+        if (previous != null) {
+            resultManager.onWindowRemoved(previous.packageName)
         }
         previous?.let {
             roiHashManager.reset(it)
@@ -379,7 +393,7 @@ object OrderAssistantEngine {
 
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                val window = activeTripWindow()
+                val window = resultManager.activeTripWindow()
                 if (window == null) return false
                 if (action == KeyEvent.ACTION_DOWN) {
                     val now = System.currentTimeMillis()
@@ -393,7 +407,7 @@ object OrderAssistantEngine {
                         if (mediaNextCount >= 2) {
                             mediaNextCount = 0
                             AppLog.i("OrderAssistantEngine 媒体键双击，自动确认当前订单")
-                            autoConfirmCurrentOrder()
+                            resultManager.autoConfirmCurrentOrder()
                         }
                     }
                 }
@@ -428,7 +442,7 @@ object OrderAssistantEngine {
             if (manual) ToastUtils.show(context, "没有麦克风权限，请先在设置中授权")
             return
         }
-        val window = activeTripWindow() ?: driverWindows().firstOrNull()
+        val window = resultManager.activeTripWindow() ?: driverWindows().firstOrNull()
         if (window == null) {
             if (manual) ToastUtils.show(context, "当前没有正在运行的接单窗口")
             return
@@ -473,7 +487,7 @@ object OrderAssistantEngine {
         )
     }
 
-    private fun injectDigits(window: OrderAssistantWindow, digits: String) {
+    override fun injectDigits(window: OrderAssistantWindow, digits: String) {
         val packageName = window.orderPackageName
         val accessibility = OrderAccessibilityService.instance
         if (packageName != null && accessibility != null &&
@@ -617,12 +631,12 @@ object OrderAssistantEngine {
      * - [OrderTypes.FROM_PHONE_NUMBER]：手机尾号；
      * - [OrderTypes.FROM_CHECK_AGAIN]：点击后的二次确认。
      */
-    private fun enqueueOcrEvent(
+    override fun enqueueOcrEvent(
         window: OrderAssistantWindow,
         state: OrderWindowState,
         type: Int,
-        delayMs: Long = 0L,
-        changeDriven: Boolean = false
+        delayMs: Long,
+        changeDriven: Boolean
     ) {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
@@ -651,7 +665,7 @@ object OrderAssistantEngine {
         ) {
             return
         }
-        val expectType = synchronized(state) { activeExpect(state) }
+        val expectType = synchronized(state) { resultManager.activeExpect(state) }
         val scanType = resolveScanType(type, expectType)
 
         // 同一窗口同一类型只保留最新一次请求：截图在出队时才执行，旧请求已经没有意义。
@@ -786,6 +800,7 @@ object OrderAssistantEngine {
             } else {
                 1f
             }
+            // 计算出OCR 的文本的占据整个窗口的Rect的坐标
             val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
 
             if (!running || !isAssistantEnabled()) return
@@ -794,7 +809,9 @@ object OrderAssistantEngine {
 
             AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")
             // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
-            dealWithOcrText(entry, window, state, mapped, frame.hash, frame.ocrRect, width, height)
+            resultManager.dealWithOcrText(
+                entry, window, state, mapped, frame.hash, frame.ocrRect, width, height
+            )
         } catch (t: Throwable) {
             AppLog.e("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
@@ -802,200 +819,6 @@ object OrderAssistantEngine {
                 bitmap.recycle()
             }
         }
-    }
-
-    /**
-     * 参考 PhoneRobotOrderHelper.dealWithOcrText：按 fromType 分成三条处理路径。
-     * - 手机尾号：只处理手机尾号提示；
-     * - 二次确认：按期望类型查找确认按钮并点击；
-     * - 底部 / 整页：走底部行程状态规则。
-     */
-    private fun dealWithOcrText(
-        entry: OcrEventEntry,
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        groups: List<OrderTextGroup>,
-        hashResult: OrderOcrHelper.RoiHashResult,
-        ocrRect: RectF,
-        width: Int,
-        height: Int
-    ) {
-        if (groups.isEmpty()) return
-        val packageName = window.orderPackageName ?: return
-        val expectedType = synchronized(state) { state.type }
-        AppLog.i(
-            "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
-                    "type=${entry.type} groups=${groups.size}"
-        )
-        when {
-            OrderTypes.isCapturePhoneNum(entry.type) -> dealWithPhoneNumberOcr(
-                packageName, window, state, groups, width, height
-            )
-
-            OrderTypes.isAgainCheck(entry.type) -> dealWithAgainCheckOcr(
-                packageName, window, state, groups, width, height,
-                entry.expectType, expectedType
-            )
-
-            else -> dealWithBottomOcr(
-                packageName, window, state, groups, hashResult, ocrRect,
-                width, height, entry.type, expectedType
-            )
-        }
-    }
-
-    private fun dealWithPhoneNumberOcr(
-        packageName: String,
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        groups: List<OrderTextGroup>,
-        width: Int,
-        height: Int
-    ) {
-        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return
-        AppLog.i(
-            "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
-                    "textLength=${result.text.length}"
-        )
-        handleClassification(window, state, result)
-    }
-
-    private fun dealWithAgainCheckOcr(
-        packageName: String,
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        groups: List<OrderTextGroup>,
-        width: Int,
-        height: Int,
-        expectType: Int,
-        expectedType: Int
-    ) {
-        val expect = if (expectType != OrderTypes.TYPE_NONE) {
-            expectType
-        } else {
-            synchronized(state) { activeExpect(state) }
-        }
-        if (expect == OrderTypes.TYPE_NONE) return
-        val result =
-            OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return
-        // OCR 期间状态可能已经变化，本次结果作废。
-        if (synchronized(state) { state.type } != expectedType) return
-        AppLog.i(
-            "OrderAssistant OCR checkAgain pkg=$packageName expect=$expect " +
-                    "type=${result.type} textLength=${result.text.length}"
-        )
-        handleClassification(window, state, result)
-    }
-
-    private fun dealWithBottomOcr(
-        packageName: String,
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        groups: List<OrderTextGroup>,
-        hashResult: OrderOcrHelper.RoiHashResult,
-        ocrRect: RectF,
-        width: Int,
-        height: Int,
-        fromType: Int,
-        expectedType: Int
-    ) {
-        val allowPhonePrompt = synchronized(state) {
-            activeTripPackage.get() == packageName ||
-                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
-                    state.type == OrderTypes.TYPE_ARRIVE_END
-        }
-        val expect = synchronized(state) { activeExpect(state) }
-        val result = OrderTextRules.classify(
-            packageName,
-            groups,
-            width,
-            height,
-            width,
-            height,
-            expect,
-            allowPhonePrompt
-        )
-        // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
-        // 这种情况下本次 OCR 结果已经过期。
-        if (synchronized(state) { state.type } != expectedType) {
-            return
-        }
-        if (result == null) {
-            maybeHandleDidiIncomingOrder(
-                window,
-                state,
-                groups.joinToString("") { it.text },
-                hashResult
-            )
-            return
-        }
-        val fullPage = OrderTypes.isCaptureWhole(fromType)
-        AppLog.i(
-            "OrderAssistant OCR pkg=$packageName " +
-                    "hash=${hashResult.hash} type=${result.type} " +
-                    "textLength=${result.text.length} from=${result.fromType}"
-        )
-        if (!fullPage &&
-            result.fromType != OrderTypes.FROM_CHECK_AGAIN &&
-            (OrderTypes.isCaptureBottom(result.fromType) ||
-                    OrderTypes.isCaptureBottomRioHash(result.fromType))
-        ) {
-            // 交给 ROI hash 管理器：先校准 ROI 区域，再学习 hash 缓存。
-            roiHashManager.calibrateHashRoi(window, state, result, height)
-            roiHashManager.updateRoiHashCache(
-                window,
-                state,
-                result,
-                hashResult,
-                width,
-                height,
-                ocrRect
-            )
-        }
-        handleClassification(window, state, result)
-    }
-
-    /**
-     * CarPhoneExtention 的 DIDI 特例：新订单弹窗可以在底部状态变化之前，通过左右两侧的
-     * 深色边框 hash 判定出来。提前停止其他平台的听单以提高接单速度；如果用户拒单，
-     * 再在宽限期后恢复它们。
-     */
-    private fun maybeHandleDidiIncomingOrder(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        text: String,
-        hashResult: OrderOcrHelper.RoiHashResult
-    ) {
-        val packageName = window.orderPackageName ?: return
-        if (!packageName.startsWith(OrderTypes.PACKAGE_DIDI)) return
-        if (synchronized(state) { state.type } != OrderTypes.TYPE_LISTENING) return
-        if (activeTripPackage.get() != null) return
-        if (text.length <= 5 || text.contains("抢")) return
-        if (hashResult.left > 0.2f) return
-        if (abs(hashResult.left - hashResult.right) > 0.0001f) return
-        AppLog.i(
-            "OrderAssistant DIDI incoming popup pkg=$packageName " +
-                    "left=${hashResult.left} right=${hashResult.right}"
-        )
-        stopOtherListeningInternal(packageName, requireActiveTrip = false)
-    }
-
-    private fun scheduleEndConfirm(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        expectedType: Int,
-        delayMs: Long
-    ) {
-        mainHandler.postDelayed({
-            if (!running || !isAssistantEnabled()) return@postDelayed
-            val stillPending = synchronized(state) {
-                state.pendingEndType == expectedType &&
-                        System.currentTimeMillis() - state.pendingEndAt >= delayMs
-            }
-            if (!stillPending) return@postDelayed
-            // 约 0.7s 后再次识别底部状态，确认行程确实结束，避免瞬时误识别。
-            enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM)
-        }, delayMs)
     }
 
     /**
@@ -1027,208 +850,11 @@ object OrderAssistantEngine {
         }
     }
 
-    private fun handleClassification(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        result: OrderClassification
-    ) {
-        val packageName = window.orderPackageName ?: return
-        var typeChanged = false
-        var newOrder = false
-        var phonePrompt = false
-        var tripEnded = false
-        var shouldStopOthers = false
-        var welcomeText: String? = null
-
-        synchronized(state) {
-            val now = System.currentTimeMillis()
-            if (result.fromType == OrderTypes.FROM_CHECK_AGAIN) {
-                if (result.type == state.expectType &&
-                    now - state.expectAt <= EXPECT_TIMEOUT_MS
-                ) {
-                    clickPoint(
-                        window,
-                        state,
-                        result.rect,
-                        textOverride = result.text,
-                        typeOverride = result.type
-                    )
-                    state.expectType = OrderTypes.TYPE_NONE
-                    state.expectClicked = false
-                }
-                return
-            }
-
-            // RemoteRobotOrderHelper.dealWithMyRobotOrderBean：听单中若底部结果包含确认类词条，
-            // 说明出现了二次确认弹窗；直接用最近一次识别到的矩形点击它
-            // （原实现会把 fromType 置为 CHECK_AGAIN）。
-            if (result.type == OrderTypes.TYPE_LISTENING &&
-                result.fromType != OrderTypes.FROM_CHECK_AGAIN
-            ) {
-                val confirmText = result.text
-                if (confirmText.contains("确认") || confirmText.contains("确定") ||
-                    confirmText.contains("仍要") || confirmText.contains("继续")
-                ) {
-                    clickPoint(
-                        window,
-                        state,
-                        result.rect,
-                        textOverride = result.text,
-                        typeOverride = OrderTypes.TYPE_LISTENING
-                    )
-                    return
-                }
-            }
-
-            val previousType = state.type
-            val expectType = activeExpect(state)
-            val actionableExpectation = expectType == OrderTypes.TYPE_LISTENING ||
-                    expectType == OrderTypes.TYPE_NEED_START_LISTEN
-            if (actionableExpectation && result.type == expectType) {
-                val shouldClick = !state.expectClicked && (
-                        previousType == expectType ||
-                                previousType == OrderTypes.TYPE_NONE
-                        )
-                if (shouldClick) {
-                    clickPoint(window, state, result.rect)
-                    state.expectClicked = true
-                } else if (previousType != OrderTypes.TYPE_NONE &&
-                    previousType != expectType
-                ) {
-                    // 窗口已经到达期望状态。
-                    state.expectType = OrderTypes.TYPE_NONE
-                    state.expectClicked = false
-                }
-            }
-
-            typeChanged = result.type != previousType
-            if (typeChanged) {
-                AppLog.i(
-                    "OrderAssistant $packageName -> ${result.type} " +
-                            "textLength=${result.text.length} rect=${result.rect}"
-                )
-                state.lastTypeChangeAt = now
-                state.type = result.type
-                state.fromType = result.fromType
-                state.mainText = result.text
-                state.mainRect = Rect(result.rect)
-                state.captureAt = now
-            } else {
-                state.mainText = result.text
-                state.mainRect = Rect(result.rect)
-                state.captureAt = now
-            }
-
-            when (result.type) {
-                OrderTypes.TYPE_PHONE_NUMBER -> {
-                    state.pendingEndType = OrderTypes.TYPE_NONE
-                    state.pendingEndAt = 0L
-                    if (typeChanged || now - state.phonePromptAt > 15_000L) {
-                        state.phonePromptAt = now
-                        state.welcomePending = true
-                        phonePrompt = true
-                    }
-                }
-
-                OrderTypes.TYPE_START_NEW_ORDER,
-                OrderTypes.TYPE_ARRIVE_END -> {
-                    state.pendingEndType = OrderTypes.TYPE_NONE
-                    state.pendingEndAt = 0L
-                    val previousActive = activeTripPackage.get()
-                    activeTripPackage.set(packageName)
-                    if (previousActive != packageName) {
-                        if (previousActive == null &&
-                            result.type == OrderTypes.TYPE_START_NEW_ORDER
-                        ) {
-                            newOrder = true
-                        }
-                        if (state.welcomePending) {
-                            state.welcomePending = false
-                            welcomeText = preferences?.orderAssistantWelcomeText
-                        }
-                        if (previousActive == null) {
-                            shouldStopOthers = true
-                        }
-                    } else if (state.welcomePending) {
-                        state.welcomePending = false
-                        welcomeText = preferences?.orderAssistantWelcomeText
-                    }
-                }
-
-                OrderTypes.TYPE_LISTENING,
-                OrderTypes.TYPE_NEED_START_LISTEN -> {
-                    if (activeTripPackage.get() == packageName) {
-                        // RemoteRobotOrderHelper.dealWithMyRobotOrderBean：只有 LISTENING 结果才视为
-                        // 行程结束（并恢复其他平台）。NEED_START 结果仅重置节流计时器，并保留行程引用。
-                        lastStartAllAt = 0L
-                        lastStopAllAt = 0L
-                        if (result.type == OrderTypes.TYPE_LISTENING) {
-                            // 行程结束的 OCR 结果需要约 0.7s 后的第二次扫描确认，
-                            // 避免因为瞬时误识别而恢复其他平台。
-                            if (state.pendingEndType == result.type &&
-                                now - state.pendingEndAt >= END_CONFIRM_DELAY_MS
-                            ) {
-                                activeTripPackage.compareAndSet(packageName, null)
-                                state.pendingEndType = OrderTypes.TYPE_NONE
-                                state.pendingEndAt = 0L
-                                tripEnded = true
-                            } else if (state.pendingEndType != result.type) {
-                                state.pendingEndType = result.type
-                                state.pendingEndAt = now
-                                scheduleEndConfirm(window, state, result.type, END_CONFIRM_DELAY_MS)
-                            }
-                        } else {
-                            state.pendingEndType = OrderTypes.TYPE_NONE
-                            state.pendingEndAt = 0L
-                        }
-                    }
-                }
-            }
-
-            if (typeChanged || now - state.lastTipAt > 6_000L) {
-                state.lastTipAt = now
-            }
-        }
-
-        if (phonePrompt) {
-            window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
-            maybeStartVoiceForPhonePrompt(window, state)
-        }
-        if (shouldStopOthers) {
-            stopOtherListening(packageName)
-        }
-        if (typeChanged) {
-            updateStatusBar(window, state)
-        }
-        if (newOrder) {
-            AppLog.i("OrderAssistantEngine 检测到新订单 pkg=$packageName，暂停其他平台听单")
-            window.showOrderAssistantTip("接单助手 · 新订单，已暂停其他平台听单", true)
-            playNewOrderTtsIfNeeded()
-        }
-        if (!welcomeText.isNullOrBlank()) {
-            appContext?.let { OrderTtsHelper.speak(it, welcomeText) }
-        }
-        if (tripEnded) {
-            AppLog.i("OrderAssistantEngine 行程结束确认 pkg=$packageName，恢复其他平台听单")
-            window.showOrderAssistantTip("接单助手 · 行程结束，恢复其他平台听单", false)
-            mainHandler.postDelayed({ startOtherListening(packageName) }, 1_000L)
-        }
-    }
-
-    private fun updateStatusBar(
+    override fun onPhoneNumberPrompt(
         window: OrderAssistantWindow,
         state: OrderWindowState
     ) {
-        val packageName = window.orderPackageName ?: return
-        if (!OrderTypes.isDriverApp(packageName)) {
-            window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
-            return
-        }
-        window.showOrderAssistantStatus(
-            state.type,
-            isDisabled(window),
-            running && isAssistantEnabled()
-        )
+        maybeStartVoiceForPhonePrompt(window, state)
     }
 
     private fun maybeStartVoiceForPhonePrompt(
@@ -1249,7 +875,6 @@ object OrderAssistantEngine {
         if (manager.isListening()) return
         lastVoiceAt = now
         AppLog.i("OrderAssistantEngine 手机尾号提示触发自动语音输入")
-        window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
         manager.start(
             onPartial = { text ->
                 window.showOrderAssistantTip("接单助手 · 正在识别：$text", false)
@@ -1277,301 +902,6 @@ object OrderAssistantEngine {
         )
     }
 
-    private fun playNewOrderTtsIfNeeded() {
-        val context = appContext ?: return
-        if (preferences?.orderAssistantNewOrderTts != true) return
-        val now = System.currentTimeMillis()
-        if (now - lastNewOrderTtsAt < NEW_ORDER_TTS_COOLDOWN_MS) return
-        lastNewOrderTtsAt = now
-        OrderTtsHelper.speak(context, "老板老板！快醒醒！您有新订单来了！")
-    }
-
-    // ---------------------------------------------------------------- 自动管理平台
-
-    private fun stopOtherListening(activePackage: String) {
-        stopOtherListeningInternal(activePackage, requireActiveTrip = true)
-    }
-
-    private fun stopOtherListeningInternal(
-        sourcePackage: String,
-        requireActiveTrip: Boolean
-    ) {
-        if (preferences?.orderAssistantAutoManage != true) return
-        if (requireActiveTrip && activeTripPackage.get() != sourcePackage) return
-        val now = System.currentTimeMillis()
-        if (now - lastStopAllAt < MANAGE_COOLDOWN_MS) return
-        lastStopAllAt = now
-        val others = driverWindows()
-            .filter { it.orderPackageName != sourcePackage }
-            .filter { !isDisabled(it) }
-        for (window in others) {
-            val state = synchronized(stateLock) { states[window] } ?: continue
-            var clicked = false
-            synchronized(state) {
-                if (state.type == OrderTypes.TYPE_LISTENING &&
-                    state.mainRect.width() > 0 && state.mainRect.height() > 0 &&
-                    now - state.captureAt < STALE_CLICK_INTERVAL_MS
-                ) {
-                    clickPoint(window, state, state.mainRect)
-                    clicked = true
-                }
-            }
-            requestManageExpectation(
-                window,
-                state,
-                OrderTypes.TYPE_LISTENING,
-                alreadyClicked = clicked
-            )
-        }
-        scheduleManageRetries(sourcePackage, OrderTypes.TYPE_LISTENING, stop = true)
-        if (!requireActiveTrip) {
-            // 如果来单被拒，不要让其他所有平台一直处于收车状态。
-            mainHandler.postDelayed({
-                if (running && isAssistantEnabled() && activeTripPackage.get() == null) {
-                    lastStartAllAt = 0L
-                    startOtherListening(sourcePackage)
-                }
-            }, 30_000L)
-        }
-        AppLog.i("OrderAssistant stop other listening count=${others.size}")
-    }
-
-    private fun startOtherListening(endedPackage: String) {
-        if (preferences?.orderAssistantAutoManage != true) return
-        if (activeTripPackage.get() != null) return
-        val now = System.currentTimeMillis()
-        if (now - lastStartAllAt < MANAGE_COOLDOWN_MS) return
-        lastStartAllAt = now
-        val others = driverWindows()
-            .filter { it.orderPackageName != endedPackage }
-            .filter { !isDisabled(it) }
-        for (window in others) {
-            val state = synchronized(stateLock) { states[window] } ?: continue
-            var clicked = false
-            synchronized(state) {
-                if (state.type == OrderTypes.TYPE_NEED_START_LISTEN &&
-                    state.mainRect.width() > 0 && state.mainRect.height() > 0 &&
-                    now - state.captureAt < STALE_CLICK_INTERVAL_MS
-                ) {
-                    clickPoint(window, state, state.mainRect)
-                    clicked = true
-                }
-            }
-            requestManageExpectation(
-                window,
-                state,
-                OrderTypes.TYPE_NEED_START_LISTEN,
-                alreadyClicked = clicked
-            )
-        }
-        scheduleManageRetries(endedPackage, OrderTypes.TYPE_NEED_START_LISTEN, stop = false)
-        AppLog.i("OrderAssistant start other listening count=${others.size}")
-    }
-
-    private fun requestManageExpectation(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        expectType: Int,
-        alreadyClicked: Boolean = false
-    ) {
-        synchronized(state) {
-            state.expectType = expectType
-            state.expectAt = System.currentTimeMillis()
-            state.expectClicked = alreadyClicked
-        }
-        // 期望类型是听单/出车时，入队的事件会自动升级为二次确认（整页识别）。
-        enqueueOcrEvent(window, state, OrderTypes.FROM_WHOLE_PAGE)
-    }
-
-    private fun scheduleManageRetries(packageName: String, expectType: Int, stop: Boolean) {
-        // RemoteRobotOrderHelper.stopAllWindowToListeningOrder 会在 1s/2.5s 时发起复检，
-        // 并在 5s 时做最终检查；startAllWindowToListeningOrder 在 2.5s 复检、5s 检查。
-        val recheckDelays = if (stop) longArrayOf(1_000L, 2_500L) else longArrayOf(2_500L)
-        for (delay in recheckDelays) {
-            mainHandler.postDelayed({
-                if (!running || !isAssistantEnabled()) return@postDelayed
-                checkAndChangeAgainOrderStatus(packageName, stop)
-            }, delay)
-        }
-        mainHandler.postDelayed({
-            if (!running || !isAssistantEnabled()) return@postDelayed
-            checkManageResult(packageName, expectType, stop)
-        }, 5_000L)
-    }
-
-    // 与 RemoteRobotOrderHelper.checkAndChangeAgainOrderStatus 保持一致。
-    private fun checkAndChangeAgainOrderStatus(sourcePackage: String, stop: Boolean) {
-        val others = driverWindows()
-            .filter { it.orderPackageName != sourcePackage }
-            .filter { !isDisabled(it) }
-        for (window in others) {
-            val state = synchronized(stateLock) { states[window] } ?: continue
-            val type = synchronized(state) { state.type }
-            if (stop) {
-                // 部分 App 会弹出二次确认弹窗；任何尚未收车的窗口都需要
-                // CHECK_AGAIN 截帧并点击。
-                if (type != OrderTypes.TYPE_NEED_START_LISTEN) {
-                    requestManageExpectation(window, state, OrderTypes.TYPE_LISTENING)
-                }
-            } else {
-                // 原实现只在“开始听单”方向对神州出行做复检。
-                val pkg = window.orderPackageName ?: continue
-                if (pkg.startsWith(OrderTypes.PACKAGE_UCAR) &&
-                    type == OrderTypes.TYPE_NEED_START_LISTEN
-                ) {
-                    requestManageExpectation(window, state, OrderTypes.TYPE_NEED_START_LISTEN)
-                }
-            }
-        }
-    }
-
-    private fun checkManageResult(packageName: String, expectType: Int, stop: Boolean) {
-        val others = driverWindows()
-            .filter { it.orderPackageName != packageName }
-            .filter { !isDisabled(it) }
-        var failed = false
-        for (window in others) {
-            val state = synchronized(stateLock) { states[window] } ?: continue
-            val type = synchronized(state) { state.type }
-            if (stop && type == OrderTypes.TYPE_LISTENING) failed = true
-            if (!stop && type == OrderTypes.TYPE_NEED_START_LISTEN) failed = true
-        }
-        if (!failed) return
-        val context = appContext ?: return
-        val message = if (stop) {
-            "自动收车失败，请前往手动收车"
-        } else {
-            "自动出车失败，请前往手动出车"
-        }
-        ToastUtils.show(context, message)
-        AppLog.i("OrderAssistant manage failed expect=$expectType stop=$stop")
-    }
-
-    private fun clickPoint(
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        rect: Rect,
-        textOverride: String? = null,
-        typeOverride: Int? = null
-    ) {
-        val targetRect = Rect(rect)
-        if (targetRect.width() <= 0 || targetRect.height() <= 0) return
-        val now = System.currentTimeMillis()
-
-        val width = window.orderWidth.toFloat().coerceAtLeast(1f)
-        val height = window.orderHeight.toFloat().coerceAtLeast(1f)
-        val centerX = targetRect.centerX().toFloat().coerceIn(1f, width - 1f)
-        val centerY = targetRect.centerY().toFloat().coerceIn(1f, height - 1f)
-
-        val text: String
-        val doubleClick: Boolean
-        synchronized(state) {
-            val key = "${window.orderPackageName}:${state.mainText}"
-            if (key == state.lastAutoClickKey &&
-                now - state.lastAutoClickAt < AUTO_CLICK_COOLDOWN_MS
-            ) {
-                return
-            }
-            state.lastAutoClickKey = key
-            state.lastAutoClickAt = now
-            text = textOverride ?: state.mainText
-            val clickType = typeOverride ?: state.type
-            doubleClick = clickType == OrderTypes.TYPE_LISTENING &&
-                    (window.orderPackageName == OrderTypes.PACKAGE_WANSHUN ||
-                            window.orderPackageName == OrderTypes.PACKAGE_WANSHUN_2)
-        }
-
-        AppLog.i(
-            "OrderAssistant click pkg=${window.orderPackageName} " +
-                    "type=${typeOverride ?: state.type} textLength=${text.length} rect=$targetRect"
-        )
-        if (text.contains("滑动")) {
-            var start = 0.10f
-            var end = 0.90f
-            val xRatio = centerX / width
-            if (abs(0.5f - xRatio) < 0.05f) {
-                start = 0.14f
-                end = 0.86f
-            } else if (xRatio > 0.5f) {
-                start = (0.98f - 2 * (0.95f - xRatio)).coerceIn(0.06f, 0.9f)
-                end = 0.95f
-            } else {
-                start = 0.09f
-                end = (xRatio * 2 - 0.02f).coerceIn(0.1f, 0.9f)
-            }
-            window.orderSwipe(
-                start * width,
-                centerY,
-                end * width,
-                centerY,
-                420L
-            )
-        } else {
-            window.orderTap(centerX, centerY)
-            if (doubleClick) {
-                mainHandler.postDelayed({
-                    window.orderTap(centerX, centerY)
-                }, 160L)
-            }
-        }
-        // AutoClickHelper.checkAndAutoClick 结束时同样会调用 startCheckOrderBottomUtilStatusChanged(500)。
-        enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM, delayMs = 500L)
-    }
-
-    private fun autoConfirmCurrentOrder() {
-        if (!running || !isAssistantEnabled()) return
-        val now = System.currentTimeMillis()
-        if (now - lastAutoConfirmAt < 2_000L) return
-        lastAutoConfirmAt = now
-        val window = activeTripWindow()
-        if (window == null) {
-            appContext?.let { ToastUtils.show(it, "当前没有可确认的订单") }
-            return
-        }
-        val state = synchronized(stateLock) { states[window] } ?: return
-        val type = synchronized(state) { state.type }
-        if (type != OrderTypes.TYPE_START_NEW_ORDER &&
-            type != OrderTypes.TYPE_ARRIVE_END
-        ) {
-            AppLog.w("OrderAssistantEngine 媒体键确认失败，当前状态不可确认 type=$type")
-            requestScan(window, fullPage = true)
-            appContext?.let { ToastUtils.show(it, "订单状态识别中，请稍后重试") }
-            return
-        }
-        val rect = synchronized(state) { Rect(state.mainRect) }
-        if (rect.width() <= 0 || rect.height() <= 0) {
-            appContext?.let { ToastUtils.show(it, "订单位置尚未识别，请稍后重试") }
-            return
-        }
-        val width = window.orderWidth.toFloat().coerceAtLeast(1f)
-        val height = window.orderHeight.toFloat().coerceAtLeast(1f)
-        val centerY = rect.centerY().toFloat().coerceIn(1f, height - 1f)
-        val xRatio = (rect.centerX().toFloat() / width).coerceIn(0.1f, 0.9f)
-        val clickX = max(xRatio, 0.7f) * width
-        window.orderTap(clickX, centerY)
-        val start = if (abs(0.5f - xRatio) < 0.05f) 0.12f else {
-            if (xRatio > 0.5f) {
-                (0.98f - 2 * (0.95f - xRatio)).coerceIn(0.06f, 0.9f)
-            } else {
-                0.09f
-            }
-        }
-        val end = if (abs(0.5f - xRatio) < 0.05f) 0.89f else {
-            if (xRatio > 0.5f) 0.95f else (xRatio * 2 - 0.02f).coerceIn(0.1f, 0.9f)
-        }
-        mainHandler.postDelayed({
-            window.orderSwipe(
-                start * width,
-                centerY,
-                end * width,
-                centerY,
-                420L
-            )
-        }, 120L)
-        window.showOrderAssistantTip("接单助手 · 正在自动确认订单", true)
-        requestScan(window, fullPage = false, delayMs = 1_200L)
-    }
-
     // ---------------------------------------------------------------- 辅助方法
 
     private fun requestScan(
@@ -1584,18 +914,7 @@ object OrderAssistantEngine {
         enqueueOcrEvent(window, state, type, delayMs)
     }
 
-    private fun activeExpect(state: OrderWindowState): Int {
-        val expect = state.expectType
-        if (expect == OrderTypes.TYPE_NONE) return OrderTypes.TYPE_NONE
-        if (System.currentTimeMillis() - state.expectAt > EXPECT_TIMEOUT_MS) {
-            state.expectType = OrderTypes.TYPE_NONE
-            state.expectClicked = false
-            return OrderTypes.TYPE_NONE
-        }
-        return expect
-    }
-
-    private fun driverWindows(): List<OrderAssistantWindow> {
+    override fun driverWindows(): List<OrderAssistantWindow> {
         return windows.filter { window ->
             val name = window.orderPackageName
             name != null && OrderTypes.isDriverApp(name) &&
@@ -1603,14 +922,8 @@ object OrderAssistantEngine {
         }
     }
 
-    private fun isDisabled(window: OrderAssistantWindow): Boolean {
+    override fun isDisabled(window: OrderAssistantWindow): Boolean {
         val packageName = window.orderPackageName ?: return true
         return preferences?.orderAssistantDisabledPackages()?.contains(packageName) == true
     }
-
-    private fun activeTripWindow(): OrderAssistantWindow? {
-        val packageName = activeTripPackage.get() ?: return null
-        return windows.firstOrNull { it.orderPackageName == packageName }
-    }
-
 }

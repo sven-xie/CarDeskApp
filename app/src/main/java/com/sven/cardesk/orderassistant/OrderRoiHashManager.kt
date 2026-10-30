@@ -167,6 +167,10 @@ class OrderRoiHashManager(
         ) {
             return
         }
+        // 底部的roi范围还没标定
+        if (state.hashBottom == 1.0F) {
+            return
+        }
         val pixRioHash = hashResult.hash
         if (pixRioHash < 0f) return
 
