@@ -191,7 +191,8 @@ object OrderTextRules {
         width: Int,
         height: Int,
         expectType: Int,
-        allowPhonePrompt: Boolean
+        allowPhonePrompt: Boolean,
+        fromType: Int,
     ): OrderClassification? {
         if (lines.isEmpty() || bitmapWidth <= 0 || bitmapHeight <= 0) return null
         val scaled = lines.map { group ->
@@ -217,7 +218,7 @@ object OrderTextRules {
             classifyPhonePrompt(scaled, width, height)?.let { return it }
         }
 
-        return classifyBottom(packageName, scaled, width, height)
+        return classifyBottom(packageName, scaled, width, height, fromType)
     }
 
     /**
@@ -359,7 +360,8 @@ object OrderTextRules {
         packageName: String,
         groups: List<OrderTextGroup>,
         width: Int,
-        height: Int
+        height: Int,
+        fromType: Int,
     ): OrderClassification? {
         // 底部导航/状态文本。分组从下往上检查，因为听单状态控件通常是最靠下的可操作元素。
         val bottomGroups = groups
@@ -392,7 +394,7 @@ object OrderTextRules {
                             type,
                             textStr,
                             hit,
-                            OrderTypes.FROM_BOTTOM
+                            fromType
                         )
                     }
                 }
@@ -426,7 +428,7 @@ object OrderTextRules {
                             type,
                             textStr,
                             rect,
-                            OrderTypes.FROM_BOTTOM
+                            fromType
                         )
                     }
                 }
@@ -444,7 +446,7 @@ object OrderTextRules {
                         OrderTypes.TYPE_ARRIVE_END,
                         textStr,
                         rect,
-                        OrderTypes.FROM_BOTTOM
+                        fromType
                     )
                 }
             }

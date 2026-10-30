@@ -226,7 +226,7 @@ data class RioHashEntry(
  */
 data class OcrEventEntry(
     val packageName: String,
-    val type: Int,
+    val fromType: Int,
     val window: OrderAssistantWindow? = null,
     val state: OrderWindowState? = null,
     val expectType: Int = OrderTypes.TYPE_NONE,
@@ -234,9 +234,9 @@ data class OcrEventEntry(
 ) {
     /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
     val fullPage: Boolean
-        get() = OrderTypes.isCaptureWhole(type) ||
-                OrderTypes.isCapturePhoneNum(type) ||
-                OrderTypes.isAgainCheck(type)
+        get() = OrderTypes.isCaptureWhole(fromType) ||
+                OrderTypes.isCapturePhoneNum(fromType) ||
+                OrderTypes.isAgainCheck(fromType)
 }
 
 data class OrderWindowState(

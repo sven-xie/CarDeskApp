@@ -36,7 +36,7 @@ internal interface OrderAssistantHost {
     fun enqueueOcrEvent(
         window: OrderAssistantWindow,
         state: OrderWindowState,
-        type: Int,
+        fromType: Int,
         delayMs: Long = 0L,
         changeDriven: Boolean = false
     )
@@ -126,21 +126,21 @@ internal class OrderResultManager(
         val expectedType = synchronized(state) { state.type }
         AppLog.i(
             "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
-                    "type=${entry.type} groups=${groups.size}"
+                    "fromType=${entry.fromType} groups=${groups.size}"
         )
         when {
-            OrderTypes.isCapturePhoneNum(entry.type) -> dealWithPhoneNumberOcr(
+            OrderTypes.isCapturePhoneNum(entry.fromType) -> dealWithPhoneNumberOcr(
                 packageName, window, state, groups, width, height
             )
 
-            OrderTypes.isAgainCheck(entry.type) -> dealWithAgainCheckOcr(
+            OrderTypes.isAgainCheck(entry.fromType) -> dealWithAgainCheckOcr(
                 packageName, window, state, groups, width, height,
                 entry.expectType, expectedType
             )
 
             else -> dealWithBottomOcr(
                 packageName, window, state, groups, hashResult, ocrRect,
-                width, height, entry.type, expectedType
+                width, height, entry.fromType, expectedType
             )
         }
     }
@@ -214,7 +214,8 @@ internal class OrderResultManager(
             width,
             height,
             expect,
-            allowPhonePrompt
+            allowPhonePrompt,
+            fromType,
         )
         // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
         // 这种情况下本次 OCR 结果已经过期。

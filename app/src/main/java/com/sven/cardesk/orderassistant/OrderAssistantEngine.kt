@@ -17,7 +17,6 @@ import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingDeque
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -393,8 +392,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                val window = resultManager.activeTripWindow()
-                if (window == null) return false
+                val window = resultManager.activeTripWindow() ?: return false
                 if (action == KeyEvent.ACTION_DOWN) {
                     val now = System.currentTimeMillis()
                     if (now - lastMediaNextAt > 2_000L) {
@@ -625,7 +623,7 @@ object OrderAssistantEngine : OrderAssistantHost {
      * 所有窗口共享一个 OCR 队列（参考 PhoneRobotOrderHelper.recognizer）：
      * 这里只负责把识别请求放进 [ocrEventQueue]，真正的截图 + OCR 由唯一的 OCR 线程串行执行。
      *
-     * [type] 使用 fromType 常量：
+     * [fromType] 使用 fromType 常量：
      * - [OrderTypes.FROM_BOTTOM]：底部状态 ROI；
      * - [OrderTypes.FROM_WHOLE_PAGE]：整页识别；
      * - [OrderTypes.FROM_PHONE_NUMBER]：手机尾号；
@@ -634,7 +632,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     override fun enqueueOcrEvent(
         window: OrderAssistantWindow,
         state: OrderWindowState,
-        type: Int,
+        fromType: Int,
         delayMs: Long,
         changeDriven: Boolean
     ) {
@@ -643,10 +641,10 @@ object OrderAssistantEngine : OrderAssistantHost {
         val packageName = window.orderPackageName ?: return
         if (delayMs > 0L) {
             mainHandler.postDelayed({
-                enqueueOcrEventNow(window, state, packageName, type, changeDriven)
+                enqueueOcrEventNow(window, state, packageName, fromType, changeDriven)
             }, delayMs)
         } else {
-            enqueueOcrEventNow(window, state, packageName, type, changeDriven)
+            enqueueOcrEventNow(window, state, packageName, fromType, changeDriven)
         }
     }
 
@@ -654,7 +652,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         window: OrderAssistantWindow,
         state: OrderWindowState,
         packageName: String,
-        type: Int,
+        fromType: Int,
         changeDriven: Boolean
     ) {
         if (!running || !isAssistantEnabled()) return
@@ -666,14 +664,13 @@ object OrderAssistantEngine : OrderAssistantHost {
             return
         }
         val expectType = synchronized(state) { resultManager.activeExpect(state) }
-        val scanType = resolveScanType(type, expectType)
 
         // 同一窗口同一类型只保留最新一次请求：截图在出队时才执行，旧请求已经没有意义。
         ocrEventQueue.removeAll {
-            it.packageName == packageName && it.type == scanType
+            it.packageName == packageName && it.fromType == fromType
         }
-        val entry = OcrEventEntry(packageName, scanType, window, state, expectType)
-        if (OrderTypes.isCaptureBottom(scanType)) {
+        val entry = OcrEventEntry(packageName, fromType, window, state, expectType)
+        if (OrderTypes.isCaptureBottom(fromType)) {
             // 底部状态轮询优先级最低，排队等待。
             ocrEventQueue.offerLast(entry)
         } else {
@@ -682,21 +679,21 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         AppLog.i(
             "OrderAssistantEngine enqueueOcrEvent pkg=$packageName " +
-                    "type=$scanType expect=$expectType size=${ocrEventQueue.size}"
+                    "fromType=$fromType expect=$expectType size=${ocrEventQueue.size}"
         )
         startOcrThread()
     }
 
     /** 有明确的点击期望时，下一帧按二次确认处理（与参考实现的 CHECK_AGAIN 一致）。 */
-    private fun resolveScanType(type: Int, expectType: Int): Int {
-        if (!OrderTypes.isCaptureBottom(type) && !OrderTypes.isCaptureWhole(type)) {
-            return type
+    private fun resolveScanType(fromType: Int, expectType: Int): Int {
+        if (!OrderTypes.isCaptureBottom(fromType) && !OrderTypes.isCaptureWhole(fromType)) {
+            return fromType
         }
         return when (expectType) {
             OrderTypes.TYPE_LISTENING,
             OrderTypes.TYPE_NEED_START_LISTEN -> OrderTypes.FROM_CHECK_AGAIN
 
-            else -> type
+            else -> fromType
         }
     }
 
@@ -740,14 +737,14 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (synchronized(stateLock) { states[window] !== state }) return
         if (window.orderWidth <= 0 || window.orderHeight <= 0) return
         AppLog.i(
-            "OrderAssistantEngine OCR start pkg=${entry.packageName} type=${entry.type} " +
+            "OrderAssistantEngine OCR start pkg=${entry.packageName} fromType=${entry.fromType} " +
                     "fullPage=${entry.fullPage} waitMs=${System.currentTimeMillis() - entry.requestAt}"
         )
 
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
         val frame = window.orderCaptureOcrFrame(entry.fullPage)
         if (frame == null) {
-            AppLog.w("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} type=${entry.type}")
+            AppLog.w("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} fromType=${entry.fromType}")
             synchronized(state) { state.lastRoiHash = -1f }
             return
         }
