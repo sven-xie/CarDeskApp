@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -773,10 +774,10 @@ object OrderAssistantEngine {
             val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
             // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
-            val regionLeft = (frame.roiLeft * width).roundToInt()
-            val regionTop = (frame.roiTop * height).roundToInt()
-            val regionRight = (frame.roiRight * width).roundToInt()
-            val regionBottom = (frame.roiBottom * height).roundToInt()
+            val regionLeft = (frame.ocrRect.left * width).roundToInt()
+            val regionTop = (frame.ocrRect.top * height).roundToInt()
+            val regionRight = (frame.ocrRect.right * width).roundToInt()
+            val regionBottom = (frame.ocrRect.bottom * height).roundToInt()
             val scaleX = if (frame.width > 0) {
                 (regionRight - regionLeft).toFloat() / frame.width
             } else {
@@ -787,12 +788,6 @@ object OrderAssistantEngine {
             } else {
                 1f
             }
-            val hashRoi = floatArrayOf(
-                frame.roiLeft,
-                frame.roiTop,
-                frame.roiRight,
-                frame.roiBottom
-            )
             val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
 
             if (!running || !isAssistantEnabled()) return
@@ -801,7 +796,7 @@ object OrderAssistantEngine {
 
             AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")
             // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
-            dealWithOcrText(entry, window, state, mapped, frame.hash, hashRoi, width, height)
+            dealWithOcrText(entry, window, state, mapped, frame.hash, frame.ocrRect, width, height)
         } catch (t: Throwable) {
             AppLog.e("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
@@ -823,7 +818,7 @@ object OrderAssistantEngine {
         state: OrderWindowState,
         groups: List<OrderTextGroup>,
         hashResult: OrderOcrHelper.RoiHashResult,
-        hashRoi: FloatArray,
+        ocrRect: RectF,
         width: Int,
         height: Int
     ) {
@@ -845,7 +840,7 @@ object OrderAssistantEngine {
             )
 
             else -> dealWithBottomOcr(
-                packageName, window, state, groups, hashResult, hashRoi,
+                packageName, window, state, groups, hashResult, ocrRect,
                 width, height, entry.type, expectedType
             )
         }
@@ -900,7 +895,7 @@ object OrderAssistantEngine {
         state: OrderWindowState,
         groups: List<OrderTextGroup>,
         hashResult: OrderOcrHelper.RoiHashResult,
-        hashRoi: FloatArray,
+        ocrRect: RectF,
         width: Int,
         height: Int,
         fromType: Int,
@@ -955,7 +950,7 @@ object OrderAssistantEngine {
                 hashResult,
                 width,
                 height,
-                hashRoi
+                ocrRect
             )
         }
         handleClassification(window, state, result)
@@ -1070,7 +1065,7 @@ object OrderAssistantEngine {
         hash: Float,
         width: Int,
         height: Int,
-        hashRoi: FloatArray
+        ocrRect: RectF,
     ): RioHashEntry = RioHashEntry(
         result.type,
         hash,
@@ -1079,10 +1074,10 @@ object OrderAssistantEngine {
         result.fromType,
         width,
         height,
-        hashRoi[0],
-        hashRoi[1],
-        hashRoi[2],
-        hashRoi[3]
+        ocrRect.left,
+        ocrRect.top,
+        ocrRect.right,
+        ocrRect.bottom
     )
 
     private fun sameCacheHash(entry: RioHashEntry, hash: Float, type: Int): Boolean =
@@ -1094,11 +1089,11 @@ object OrderAssistantEngine {
         hash: Float,
         width: Int,
         height: Int,
-        hashRoi: FloatArray
+        ocrRect: RectF,
     ) {
         val existing = entries.firstOrNull { entry ->
             entry.width == width && entry.height == height &&
-                    sameHashRoi(entry, hashRoi) &&
+                    sameHashRoi(entry, ocrRect) &&
                     sameCacheHash(entry, hash, result.type)
         }
         if (existing != null) {
@@ -1108,7 +1103,7 @@ object OrderAssistantEngine {
             existing.fromType = result.fromType
             return
         }
-        entries.add(makeCacheEntry(result, hash, width, height, hashRoi))
+        entries.add(makeCacheEntry(result, hash, width, height, ocrRect))
         AppLog.i(
             "OrderAssistant roiHash cache add type=${result.type} hash=$hash " +
                     "textLength=${result.text.length}"
@@ -1136,9 +1131,9 @@ object OrderAssistantEngine {
         if (entries.isEmpty()) return 0f to 0f
         var min = Float.MAX_VALUE
         var max = -Float.MAX_VALUE
-        for (entry in entries) {
-            if (entry.hash < min) min = entry.hash
-            if (entry.hash > max) max = entry.hash
+        for ((_, hash) in entries) {
+            if (hash < min) min = hash
+            if (hash > max) max = hash
         }
         return min to max
     }
@@ -1154,7 +1149,7 @@ object OrderAssistantEngine {
         hashResult: OrderOcrHelper.RoiHashResult,
         width: Int,
         height: Int,
-        hashRoi: FloatArray
+        ocrRect: RectF,
     ) {
         if (result.type <= 0) return
         val fromType = result.fromType
@@ -1182,7 +1177,7 @@ object OrderAssistantEngine {
                         state.curCalCount = 0
                         cancelRoiHashRefresh(state)
                         addOrUpdateCacheEntry(
-                            entries, result, pixRioHash, width, height, hashRoi
+                            entries, result, pixRioHash, width, height, ocrRect
                         )
                         val range = cacheHashRange(entries)
                         val copyHashes = state.listeningRioHashSet.filter {
@@ -1190,7 +1185,7 @@ object OrderAssistantEngine {
                         }
                         for (hash in copyHashes) {
                             addOrUpdateCacheEntry(
-                                entries, result, hash, width, height, hashRoi
+                                entries, result, hash, width, height, ocrRect
                             )
                         }
                         state.listeningRioHashSet.clear()
@@ -1201,19 +1196,19 @@ object OrderAssistantEngine {
                     state.curCalCount = 0
                     scheduleType = result.type
                     state.tempCacheEntry = makeCacheEntry(
-                        result, pixRioHash, width, height, hashRoi
+                        result, pixRioHash, width, height, ocrRect
                     )
                 } else {
                     val same = entries.firstOrNull { entry ->
                         entry.width == width && entry.height == height &&
-                                sameHashRoi(entry, hashRoi) &&
+                                sameHashRoi(entry, ocrRect) &&
                                 sameCacheHash(entry, pixRioHash, result.type)
                     }
                     if (same == null) {
                         state.curCalType = result.type
                         state.curCalCount = 0
                         state.tempCacheEntry = makeCacheEntry(
-                            result, pixRioHash, width, height, hashRoi
+                            result, pixRioHash, width, height, ocrRect
                         )
                         scheduleType = result.type
                     } else {
@@ -1235,19 +1230,19 @@ object OrderAssistantEngine {
                                 addCacheEntry(entries, temp)
                             }
                             addOrUpdateCacheEntry(
-                                entries, result, pixRioHash, width, height, hashRoi
+                                entries, result, pixRioHash, width, height, ocrRect
                             )
                             state.tempCacheEntry = null
                         } else {
                             state.tempCacheEntry = makeCacheEntry(
-                                result, pixRioHash, width, height, hashRoi
+                                result, pixRioHash, width, height, ocrRect
                             )
                         }
                     }
                 } else {
                     val same = entries.firstOrNull { entry ->
                         entry.width == width && entry.height == height &&
-                                sameHashRoi(entry, hashRoi) &&
+                                sameHashRoi(entry, ocrRect) &&
                                 sameCacheHash(entry, pixRioHash, result.type)
                     }
                     if (same != null) {
@@ -1270,7 +1265,7 @@ object OrderAssistantEngine {
                                         pixRioHash,
                                         width,
                                         height,
-                                        hashRoi
+                                        ocrRect
                                     )
                                     cancelRoiHashRefresh(state)
                                     state.curCalType = OrderTypes.TYPE_NONE
@@ -1279,7 +1274,7 @@ object OrderAssistantEngine {
                             } else {
                                 state.curCalCount = 0
                                 state.tempCacheEntry = makeCacheEntry(
-                                    result, pixRioHash, width, height, hashRoi
+                                    result, pixRioHash, width, height, ocrRect
                                 )
                             }
                         }
@@ -1321,11 +1316,11 @@ object OrderAssistantEngine {
                     if (hash >= 0f) {
                         val text: String
                         val rect: Rect
-                        val roi: FloatArray
+                        val ocrRect: RectF
                         synchronized(state) {
                             text = state.mainText
                             rect = Rect(state.mainRect)
-                            roi = floatArrayOf(
+                            ocrRect = RectF(
                                 state.hashLeft,
                                 state.hashTop,
                                 state.hashRight,
@@ -1344,7 +1339,7 @@ object OrderAssistantEngine {
                             OrderOcrHelper.RoiHashResult(hash, 0f, 0f, 0f, false),
                             window.orderWidth,
                             window.orderHeight,
-                            roi
+                            ocrRect
                         )
                     }
                 }
@@ -1419,11 +1414,11 @@ object OrderAssistantEngine {
         }
     }
 
-    private fun sameHashRoi(entry: RioHashEntry, hashRoi: FloatArray): Boolean {
-        return abs(entry.hashLeft - hashRoi[0]) <= 0.0001f &&
-                abs(entry.hashTop - hashRoi[1]) <= 0.0001f &&
-                abs(entry.hashRight - hashRoi[2]) <= 0.0001f &&
-                abs(entry.hashBottom - hashRoi[3]) <= 0.0001f
+    private fun sameHashRoi(entry: RioHashEntry, ocrRect: RectF): Boolean {
+        return abs(entry.hashLeft - ocrRect.left) <= 0.0001f &&
+                abs(entry.hashTop - ocrRect.top) <= 0.0001f &&
+                abs(entry.hashRight - ocrRect.right) <= 0.0001f &&
+                abs(entry.hashBottom - ocrRect.bottom) <= 0.0001f
     }
 
     /**

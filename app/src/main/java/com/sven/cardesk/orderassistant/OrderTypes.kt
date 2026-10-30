@@ -2,6 +2,7 @@ package com.sven.cardesk.orderassistant
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import com.sven.cardesk.BuildConfig
@@ -193,10 +194,7 @@ class OcrFrame(
     val width: Int,
     val height: Int,
     val hash: OrderOcrHelper.RoiHashResult,
-    val roiLeft: Float,
-    val roiTop: Float,
-    val roiRight: Float,
-    val roiBottom: Float
+    val ocrRect: RectF,
 ) {
     val bitmap: Bitmap by lazy {
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

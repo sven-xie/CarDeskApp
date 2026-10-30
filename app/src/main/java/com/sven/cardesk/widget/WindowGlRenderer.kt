@@ -1,5 +1,6 @@
 package com.sven.cardesk.widget
 
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -112,6 +113,9 @@ class WindowGlRenderer : OrderWindowRenderer {
     private var ocrHeight = 0
     private var ocrBuffer: ByteBuffer? = null
     private var ocrFlipBuffer: ByteBuffer? = null
+
+    private var ocrBufferFull: ByteBuffer? = null
+    private var ocrFlipBufferFull: ByteBuffer? = null
     private var quadVertices: FloatBuffer? = null
     private var quadTexCoords: FloatBuffer? = null
     private val hashPixel: ByteBuffer =
@@ -830,10 +834,17 @@ class WindowGlRenderer : OrderWindowRenderer {
         val rowSize = regionWidth * 4
         val size = rowSize * regionHeight
 
-        val buffer = ocrBuffer?.takeIf { it.capacity() >= size }
-            ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
-                ocrBuffer = it
-            }
+        val buffer = if (fullPage) {
+            ocrBufferFull?.takeIf { it.capacity() >= size }
+                ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
+                    ocrBufferFull = it
+                }
+        } else {
+            ocrBuffer?.takeIf { it.capacity() >= size }
+                ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
+                    ocrBuffer = it
+                }
+        }
         buffer.clear()
         buffer.limit(size)
         GLES20.glReadPixels(
@@ -849,10 +860,17 @@ class WindowGlRenderer : OrderWindowRenderer {
 
         // 直接在两个可复用的 direct buffer 之间垂直翻转行（得到自上而下的 Bitmap），
         // 避免每次捕获都分配 ByteArray。
-        val flipBuffer = ocrFlipBuffer?.takeIf { it.capacity() >= size }
-            ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
-                ocrFlipBuffer = it
-            }
+        val flipBuffer = if (fullPage) {
+            ocrFlipBufferFull?.takeIf { it.capacity() >= size }
+                ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
+                    ocrFlipBufferFull = it
+                }
+        } else {
+            ocrFlipBuffer?.takeIf { it.capacity() >= size }
+                ?: ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder()).also {
+                    ocrFlipBuffer = it
+                }
+        }
         flipBuffer.clear()
         flipBuffer.limit(size)
         buffer.position(0)
@@ -869,8 +887,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         flipBuffer.position(0)
         flipBuffer.limit(size)
 
-        val hash = measureRoiHash(roiL, roiT, roiR, roiB)
-        if (hash == null) return null
+        val hash = measureRoiHash(roiL, roiT, roiR, roiB) ?: return null
         // 上报实际捕获的区域，便于下游的矩形映射把 OCR
         // 坐标还原到全屏空间（fullPage => 整个 0..1 帧）。
         val frameLeft = if (fullPage) 0f else roiL
@@ -883,10 +900,7 @@ class WindowGlRenderer : OrderWindowRenderer {
             regionWidth,
             regionHeight,
             hash,
-            frameLeft,
-            frameTop,
-            frameRight,
-            frameBottom
+            RectF(frameLeft, frameTop, frameRight, frameBottom)
         )
     }
 
@@ -989,6 +1003,8 @@ class WindowGlRenderer : OrderWindowRenderer {
         }
         ocrBuffer = null
         ocrFlipBuffer = null
+        ocrFlipBufferFull = null
+        ocrBufferFull = null
         ocrWidth = 0
         ocrHeight = 0
         blackPage = false
