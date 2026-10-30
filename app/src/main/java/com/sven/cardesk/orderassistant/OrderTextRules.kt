@@ -229,27 +229,31 @@ object OrderTextRules {
         width: Int,
         height: Int
     ): OrderClassification? {
-        for (group in groups) {
-            for (line in group.lines) {
-                if (line.confidence < 0.4f) continue
-                for (keyword in phoneRules) {
-                    if (containsOrdered(line.text, keyword)) {
-                        val tip = when {
-                            group.text.contains("前方") || group.text.contains("前") ->
-                                "乘客在您前方"
-
-                            group.text.contains("后方") || group.text.contains("后") ->
-                                "乘客在您后方"
-
-                            else -> ""
+        var orderClassification: OrderClassification? = null
+        for ((lineText, lines) in groups) {
+            if (orderClassification == null) {
+                for ((textStr, rect, confidence) in lines) {
+                    if (confidence < 0.4f) continue
+                    for (keyword in phoneRules) {
+                        if (containsOrdered(textStr, keyword)) {
+                            orderClassification = OrderClassification(
+                                OrderTypes.TYPE_PHONE_NUMBER,
+                                textStr,
+                                Rect(rect),
+                                OrderTypes.FROM_PHONE_NUMBER,
+                                ""
+                            )
                         }
-                        return OrderClassification(
-                            OrderTypes.TYPE_PHONE_NUMBER,
-                            line.text,
-                            Rect(line.rect),
-                            OrderTypes.FROM_PHONE_NUMBER,
-                            tip
-                        )
+                    }
+                }
+            } else {
+                if (lineText.contains("位")) {
+                    if (lineText.contains("前")) {
+                        orderClassification.tip = "-1"
+                        return orderClassification
+                    } else if (lineText.contains("后")) {
+                        orderClassification.tip = "-2"
+                        return orderClassification
                     }
                 }
             }
@@ -268,17 +272,17 @@ object OrderTextRules {
         height: Int,
         expectType: Int
     ): OrderClassification? {
-        for (group in groups) {
+        for ((_, lines) in groups) {
             var maxRect = Rect()
-            for (line in group.lines) {
-                if (line.rect.height() > maxRect.height()) maxRect = Rect(line.rect)
+            for ((_, rect) in lines) {
+                if (rect.height() > maxRect.height()) maxRect = Rect(rect)
             }
             if (maxRect.height() <= 0) continue
             if (maxRect.centerY() < height * 0.45f) continue
 
-            for (line in group.lines) {
-                if (line.confidence < 0.05f) continue
-                val text = chineseOnly(line.text)
+            for ((textStr, rect, confidence) in lines) {
+                if (confidence < 0.05f) continue
+                val text = chineseOnly(textStr)
                 if (text.isEmpty()) continue
                 val fixed = fixText(text)
 
@@ -286,15 +290,17 @@ object OrderTextRules {
                     val rule = bottomRules.first { it.type == OrderTypes.TYPE_LISTENING }
                     for (keyword in rule.keywords) {
                         if (matchesRule(text, keyword) || matchesRule(fixed, keyword)) {
-                            if (text.contains("收车费")) continue
+                            if (text.contains("收车费")) {
+                                continue
+                            }
                             val hasConfirmPrefix = confirmPrefixes.any {
                                 containsOrdered(text, it) || containsOrdered(fixed, it)
                             }
                             if (text.length - keyword.length <= 3 || hasConfirmPrefix) {
                                 return OrderClassification(
                                     OrderTypes.TYPE_LISTENING,
-                                    line.text,
-                                    Rect(line.rect),
+                                    textStr,
+                                    Rect(rect),
                                     OrderTypes.FROM_CHECK_AGAIN
                                 )
                             }
@@ -306,39 +312,39 @@ object OrderTextRules {
                     ) {
                         return OrderClassification(
                             OrderTypes.TYPE_LISTENING,
-                            line.text,
-                            Rect(line.rect),
+                            textStr,
+                            Rect(rect),
                             OrderTypes.FROM_CHECK_AGAIN
                         )
                     }
-                } else {
+                } else if (expectType == OrderTypes.TYPE_NEED_START_LISTEN) {
                     if (packageName.startsWith(OrderTypes.PACKAGE_UCAR) &&
                         (containsOrdered(text, "我要上线") ||
                                 containsOrdered(fixed, "我要上线"))
                     ) {
                         return OrderClassification(
                             OrderTypes.TYPE_NEED_START_LISTEN,
-                            line.text,
-                            Rect(line.rect),
+                            textStr,
+                            Rect(rect),
                             OrderTypes.FROM_CHECK_AGAIN
                         )
                     }
-                    val rule = bottomRules.first { it.type == OrderTypes.TYPE_NEED_START_LISTEN }
-                    for (keyword in rule.keywords) {
-                        if (matchesRule(text, keyword) || matchesRule(fixed, keyword)) {
-                            val hasConfirmPrefix = confirmPrefixes.any {
-                                containsOrdered(text, it) || containsOrdered(fixed, it)
-                            }
-                            if (text.length - keyword.length <= 3 || hasConfirmPrefix) {
-                                return OrderClassification(
-                                    OrderTypes.TYPE_NEED_START_LISTEN,
-                                    line.text,
-                                    Rect(line.rect),
-                                    OrderTypes.FROM_CHECK_AGAIN
-                                )
-                            }
-                        }
-                    }
+//                    val rule = bottomRules.first { it.type == OrderTypes.TYPE_NEED_START_LISTEN }
+//                    for (keyword in rule.keywords) {
+//                        if (matchesRule(text, keyword) || matchesRule(fixed, keyword)) {
+//                            val hasConfirmPrefix = confirmPrefixes.any {
+//                                containsOrdered(text, it) || containsOrdered(fixed, it)
+//                            }
+//                            if (text.length - keyword.length <= 3 || hasConfirmPrefix) {
+//                                return OrderClassification(
+//                                    OrderTypes.TYPE_NEED_START_LISTEN,
+//                                    textStr,
+//                                    Rect(rect),
+//                                    OrderTypes.FROM_CHECK_AGAIN
+//                                )
+//                            }
+//                        }
+//                    }
                 }
             }
         }
@@ -364,18 +370,18 @@ object OrderTextRules {
                 group.lines.maxOfOrNull { it.rect.centerY() } ?: 0
             }
 
-        for (group in bottomGroups) {
+        for ((_, lines) in bottomGroups) {
             // 神州出行使用状态开关，其文本不是普通按钮。
             if (packageName.startsWith(OrderTypes.PACKAGE_UCAR)) {
-                for (line in group.lines) {
-                    val text = chineseOnly(line.text)
+                for ((textStr, rect1) in lines) {
+                    val text = chineseOnly(textStr)
                     if (text.contains("接单中") || text.contains("休息中")) {
                         val type = if (text.contains("接单中")) {
                             OrderTypes.TYPE_LISTENING
                         } else {
                             OrderTypes.TYPE_NEED_START_LISTEN
                         }
-                        val rect = Rect(line.rect)
+                        val rect = Rect(rect1)
                         val hit = Rect(
                             (width * 0.88f).toInt(),
                             rect.top,
@@ -384,7 +390,7 @@ object OrderTextRules {
                         )
                         return OrderClassification(
                             type,
-                            line.text,
+                            textStr,
                             hit,
                             OrderTypes.FROM_BOTTOM
                         )
@@ -392,20 +398,20 @@ object OrderTextRules {
                 }
             }
 
-            for (line in group.lines) {
-                if (line.confidence < 0.05f) continue
-                val text = chineseOnly(line.text)
+            for ((textStr, rect1, confidence) in lines) {
+                if (confidence < 0.05f) continue
+                val text = chineseOnly(textStr)
                 if (text.isEmpty()) continue
                 if (text.contains("收车费")) continue
                 val fixed = if (text.length <= 12) fixText(text) else text
 
-                for (rule in bottomRules) {
-                    for (keyword in rule.keywords) {
+                for ((type, keywords) in bottomRules) {
+                    for (keyword in keywords) {
                         val matched = matchesRule(text, keyword) ||
                                 (fixed != text && matchesRule(fixed, keyword))
                         if (!matched) continue
-                        var rect = Rect(line.rect)
-                        if (rule.type == OrderTypes.TYPE_LISTENING) {
+                        var rect = Rect(rect1)
+                        if (type == OrderTypes.TYPE_LISTENING) {
                             // 避开听单按钮左侧的雷达动画。
                             val minSize = max(minOf(rect.width(), rect.height()), 1)
                             rect = Rect(
@@ -417,8 +423,8 @@ object OrderTextRules {
                         }
                         if (rect.width() <= 0 || rect.height() <= 0) continue
                         return OrderClassification(
-                            rule.type,
-                            line.text,
+                            type,
+                            textStr,
                             rect,
                             OrderTypes.FROM_BOTTOM
                         )
@@ -428,15 +434,15 @@ object OrderTextRules {
         }
 
         // 对规则库中未收录文案的小平台的通用兜底。
-        for (group in bottomGroups) {
-            for (line in group.lines) {
-                if (line.confidence < 0.2f) continue
-                val text = chineseOnly(line.text)
+        for ((_, lines) in bottomGroups) {
+            for ((textStr, rect1, confidence) in lines) {
+                if (confidence < 0.2f) continue
+                val text = chineseOnly(textStr)
                 if (text.startsWith("到达") && text.length <= 10) {
-                    val rect = Rect(line.rect)
+                    val rect = Rect(rect1)
                     return OrderClassification(
                         OrderTypes.TYPE_ARRIVE_END,
-                        line.text,
+                        textStr,
                         rect,
                         OrderTypes.FROM_BOTTOM
                     )

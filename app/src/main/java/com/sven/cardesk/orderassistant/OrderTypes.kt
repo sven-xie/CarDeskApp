@@ -153,7 +153,7 @@ data class OrderClassification(
     val text: String,
     val rect: Rect,
     val fromType: Int,
-    val tip: String = ""
+    var tip: String = ""
 )
 
 interface OrderAssistantWindow {

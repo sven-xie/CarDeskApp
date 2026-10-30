@@ -323,45 +323,45 @@ object OrderAssistantEngine {
         handleWindowHash(window, state, result)
     }
 
-    /** 由无障碍服务调用，传入使用显示坐标系（屏幕坐标）的文本节点。 */
-    fun onAccessibilityLines(window: OrderAssistantWindow, lines: List<OrderTextGroup>) {
-        if (USE_COPIED_PIPELINE) return
-        if (!running || !isAssistantEnabled()) return
-        val packageName = window.orderPackageName ?: return
-        if (!OrderTypes.isDriverApp(packageName) || lines.isEmpty()) return
-        val state = synchronized(stateLock) { states[window] } ?: return
-        val width = window.orderWidth
-        val height = window.orderHeight
-        if (width <= 0 || height <= 0) return
-
-        val result = synchronized(state) {
-            val expect = activeExpect(state)
-            val allowPhonePrompt = activeTripPackage.get() == packageName ||
-                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
-                    state.type == OrderTypes.TYPE_ARRIVE_END
-            OrderTextRules.classify(
-                packageName,
-                lines,
-                width,
-                height,
-                width,
-                height,
-                expect,
-                allowPhonePrompt
-            )
-        }
-        if (result != null) {
-            // 文本来自平台本身，本帧无需再执行 OCR。
-            AppLog.i(
-                "OrderAssistantEngine 无障碍快照命中 pkg=$packageName " +
-                        "type=${result.type} textGroups=${lines.size}"
-            )
-            synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
-            handleClassification(window, state, result)
-        } else if (System.currentTimeMillis() - state.lastOcrAt > 1_200L) {
-            requestScan(window, fullPage = false)
-        }
-    }
+//    /** 由无障碍服务调用，传入使用显示坐标系（屏幕坐标）的文本节点。 */
+//    fun onAccessibilityLines(window: OrderAssistantWindow, lines: List<OrderTextGroup>) {
+//        if (USE_COPIED_PIPELINE) return
+//        if (!running || !isAssistantEnabled()) return
+//        val packageName = window.orderPackageName ?: return
+//        if (!OrderTypes.isDriverApp(packageName) || lines.isEmpty()) return
+//        val state = synchronized(stateLock) { states[window] } ?: return
+//        val width = window.orderWidth
+//        val height = window.orderHeight
+//        if (width <= 0 || height <= 0) return
+//
+//        val result = synchronized(state) {
+//            val expect = activeExpect(state)
+//            val allowPhonePrompt = activeTripPackage.get() == packageName ||
+//                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
+//                    state.type == OrderTypes.TYPE_ARRIVE_END
+//            OrderTextRules.classify(
+//                packageName,
+//                lines,
+//                width,
+//                height,
+//                width,
+//                height,
+//                expect,
+//                allowPhonePrompt
+//            )
+//        }
+//        if (result != null) {
+//            // 文本来自平台本身，本帧无需再执行 OCR。
+//            AppLog.i(
+//                "OrderAssistantEngine 无障碍快照命中 pkg=$packageName " +
+//                        "type=${result.type} textGroups=${lines.size}"
+//            )
+//            synchronized(state) { state.lastOcrAt = System.currentTimeMillis() }
+//            handleClassification(window, state, result)
+//        } else if (System.currentTimeMillis() - state.lastOcrAt > 1_200L) {
+//            requestScan(window, fullPage = false)
+//        }
+//    }
 
     fun findWindow(packageName: String): OrderAssistantWindow? =
         windows.firstOrNull { it.orderPackageName == packageName }
@@ -733,32 +733,34 @@ object OrderAssistantEngine {
 
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
         val frame = window.orderCaptureOcrFrame(entry.fullPage)
-        val bitmap = frame?.bitmap
-        if (frame == null || bitmap == null) {
+        if (frame == null) {
             AppLog.w("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} type=${entry.type}")
             synchronized(state) { state.lastRoiHash = -1f }
             return
         }
         val curRoiHash = frame.hash.hash
-        try {
-            AppLog.w("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
-            val curType = state.type
-            if (curType != OrderTypes.TYPE_LISTENING) {
-                val entry = state.findCachedRoiHash(state, curType, curRoiHash)
-                if (entry != null) {
-                    synchronized(state) { state.lastRoiHash = curRoiHash }
-                    return
-                }
-            }
-
-            if (frame.hash.isBlack) {
-                // FLAG_SECURE / 黑屏页面不做识别。
-                synchronized(state) {
-                    state.lastRoiHash = -1f
-                    state.lastOcrAt = System.currentTimeMillis()
-                }
+        val curType = state.type
+        if (curType != OrderTypes.TYPE_LISTENING) {
+            // 如果前面已经更新了curType和curRoiHash；的情况下；已经判断好了，就不再需要去OCR；
+            val entry = state.findCachedRoiHash(state, curType, curRoiHash)
+            if (entry != null) {
+                synchronized(state) { state.lastRoiHash = curRoiHash }
                 return
             }
+        }
+
+        if (frame.hash.isBlack) {
+            // FLAG_SECURE / 黑屏页面不做识别。
+            synchronized(state) {
+                state.lastRoiHash = -1f
+                state.lastOcrAt = System.currentTimeMillis()
+            }
+            return
+        }
+
+        val bitmap = frame.bitmap
+        try {
+            AppLog.w("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
             val width = window.orderWidth
             val height = window.orderHeight
             synchronized(state) {
@@ -767,7 +769,6 @@ object OrderAssistantEngine {
                 state.lastOcrAt = now
                 state.lastScanAt = now
             }
-
             // 2. OCR 识别。
             val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
@@ -804,7 +805,9 @@ object OrderAssistantEngine {
         } catch (t: Throwable) {
             AppLog.e("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
-            if (!bitmap.isRecycled) bitmap.recycle()
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
         }
     }
 

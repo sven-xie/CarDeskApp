@@ -134,7 +134,7 @@ class OrderAccessibilityService : AccessibilityService() {
             if (nodes.isNotEmpty()) {
                 val groups = mergeNodes(nodes)
                 if (groups.isNotEmpty()) {
-                    OrderAssistantEngine.onAccessibilityLines(window, groups)
+//                    OrderAssistantEngine.onAccessibilityLines(window, groups)
                 }
             }
         } catch (t: Throwable) {
