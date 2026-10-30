@@ -173,9 +173,7 @@ class OrderRoiHashManager(
             return
         }
 
-        var scheduleType = OrderTypes.TYPE_NONE
         synchronized(state) {
-
             AppLog.i("OrderAssistant roiHash cache update 1")
             val entries = state.rioHashCache.getOrPut(result.type) { ArrayList() }
             if (state.curCalType == OrderTypes.TYPE_NONE || state.curCalType != result.type) {
@@ -185,33 +183,19 @@ class OrderRoiHashManager(
                     state.curCalCount = 0
                 }
                 if (result.type == OrderTypes.TYPE_LISTENING) {
-                    val first = entries.firstOrNull()
-                    if (first != null && first.text.isNotEmpty() && first.text == result.text) {
-                        state.curCalType = OrderTypes.TYPE_NONE
-                        state.curCalCount = 0
-                        cancelRefresh(state)
-                        addOrUpdateCacheEntry(
-                            entries, result, pixRioHash, width, height, ocrRect
-                        )
-                        val range = cacheHashRange(entries)
-                        val copyHashes = state.listeningRioHashSet.filter {
-                            it > range.first - 0.02f && it < range.second + 0.02f
-                        }
-                        for (hash in copyHashes) {
-                            addOrUpdateCacheEntry(
-                                entries, result, hash, width, height, ocrRect
-                            )
-                        }
-                        state.listeningRioHashSet.clear()
-                        state.tempCacheEntry = null
-                        return@synchronized
+                    if (state.listeningRioHashSet.isEmpty()) {
+                        return
                     }
+                    addOrUpdateCacheEntry(
+                        entries, result, pixRioHash, width, height, ocrRect
+                    )
                     state.curCalType = result.type
                     state.curCalCount = 0
-                    scheduleType = result.type
                     state.tempCacheEntry = makeCacheEntry(
                         result, pixRioHash, width, height, ocrRect
                     )
+                    scheduleRefresh(window, state, result.type, 3000)
+                    AppLog.i("OrderAssistant roiHash cache update 6")
                 } else {
                     val same = entries.firstOrNull { entry ->
                         sameCacheEntry(entry, pixRioHash, width, height, ocrRect, result.type)
@@ -222,33 +206,39 @@ class OrderRoiHashManager(
                         state.tempCacheEntry = makeCacheEntry(
                             result, pixRioHash, width, height, ocrRect
                         )
-                        scheduleType = result.type
+                        scheduleRefresh(window, state, result.type, 1500)
+                        AppLog.i("OrderAssistant roiHash cache update 2")
                     } else {
                         state.curCalType = OrderTypes.TYPE_NONE
                         state.curCalCount = 0
                         cancelRefresh(state)
+                        AppLog.i("OrderAssistant roiHash cache update 3")
                     }
                 }
             } else {
                 if (result.type == OrderTypes.TYPE_LISTENING) {
                     if (OrderTypes.isCaptureBottomRioHash(fromType)) {
                         val temp = state.tempCacheEntry
-                        val lastTempHash = temp?.hash ?: 0f
-                        if (temp != null && temp.text == result.text) {
-                            state.curCalType = OrderTypes.TYPE_NONE
-                            state.curCalCount = 0
+                        if (temp != null && temp.text.isNotEmpty() && temp.text == result.text) {
                             cancelRefresh(state)
-                            if (lastTempHash != 0f) {
-                                addCacheEntry(entries, temp)
-                            }
                             addOrUpdateCacheEntry(
                                 entries, result, pixRioHash, width, height, ocrRect
                             )
+                            val range = cacheHashRange(entries)
+                            val copyHashes = state.listeningRioHashSet.filter {
+                                it > range.first - 0.02f && it < range.second + 0.02f
+                            }
+                            for (hash in copyHashes) {
+                                addOrUpdateCacheEntry(
+                                    entries, result, hash, width, height, ocrRect
+                                )
+                            }
+                            AppLog.i("OrderAssistant roiHash cache update 7 copyHashes=${copyHashes.size}")
+                            state.listeningRioHashSet.clear()
                             state.tempCacheEntry = null
-                        } else {
-                            state.tempCacheEntry = makeCacheEntry(
-                                result, pixRioHash, width, height, ocrRect
-                            )
+                            state.curCalType = OrderTypes.TYPE_NONE
+                            state.curCalCount = 0
+                            return
                         }
                     }
                 } else {
@@ -259,6 +249,7 @@ class OrderRoiHashManager(
                         state.curCalType = OrderTypes.TYPE_NONE
                         state.curCalCount = 0
                         cancelRefresh(state)
+                        AppLog.i("OrderAssistant roiHash cache update 4")
                     } else if (OrderTypes.isCaptureBottomRioHash(fromType)) {
                         val temp = state.tempCacheEntry ?: return@synchronized
                         val ocrHash = temp.hash
@@ -268,6 +259,10 @@ class OrderRoiHashManager(
                         ) {
                             if (pixRioHash == ocrHash) {
                                 state.curCalCount++
+                                AppLog.i(
+                                    "OrderAssistant roiHash cache update type=${result.type} hash=$pixRioHash " +
+                                            "curCalCount=${state.curCalCount}"
+                                )
                                 if (state.curCalCount >= 3) {
                                     addOrUpdateCacheEntry(
                                         entries,
@@ -286,18 +281,14 @@ class OrderRoiHashManager(
                                 state.tempCacheEntry = makeCacheEntry(
                                     result, pixRioHash, width, height, ocrRect
                                 )
+                                AppLog.i(
+                                    "OrderAssistant roiHash cache update reset curCalCount"
+                                )
                             }
-                            AppLog.i(
-                                "OrderAssistant roiHash cache add type=${result.type} hash=$pixRioHash " +
-                                        "curCalCount=${state.curCalCount}"
-                            )
                         }
                     }
                 }
             }
-        }
-        if (scheduleType != OrderTypes.TYPE_NONE) {
-            scheduleRefresh(window, state, scheduleType)
         }
     }
 
@@ -452,7 +443,8 @@ class OrderRoiHashManager(
     private fun scheduleRefresh(
         window: OrderAssistantWindow,
         state: OrderWindowState,
-        type: Int
+        type: Int,
+        delayTime: Long = ROI_REFRESH_DELAY_MS,
     ) {
         cancelRefresh(state)
         val runnable = object : Runnable {
@@ -486,7 +478,7 @@ class OrderRoiHashManager(
                         state.roiRefreshRunnable === this &&
                         state.roiRefreshCount <= ROI_REFRESH_MAX_COUNT
                     ) {
-                        state.detectHandler.postDelayed(this, ROI_REFRESH_DELAY_MS)
+                        state.detectHandler.postDelayed(this, delayTime)
                     }
                 }
             }
@@ -494,7 +486,7 @@ class OrderRoiHashManager(
         synchronized(state) {
             state.roiRefreshRunnable = runnable
             state.roiRefreshCount = 0
-            state.detectHandler.postDelayed(runnable, ROI_REFRESH_DELAY_MS)
+            state.detectHandler.postDelayed(runnable, delayTime)
         }
     }
 
