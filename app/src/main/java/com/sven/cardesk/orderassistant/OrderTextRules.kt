@@ -468,17 +468,17 @@ object OrderTextRules {
         width: Int,
         height: Int
     ): OrderClassification? {
-        for (group in groups) {
-            for (line in group.lines) {
-                if (line.confidence < 0.2f) continue
-                val text = chineseOnly(line.text)
+        for ((_, lines) in groups) {
+            for ((text1, rect1, confidence) in lines) {
+                if (confidence < 0.2f) continue
+                val text = chineseOnly(text1)
                 if (text.isEmpty() || text.length > 8) continue
                 if (!isConfirmWord(text)) continue
-                val rect = scaledRect(line.rect, width, height, bitmapWidth, bitmapHeight)
+                val rect = scaledRect(rect1, width, height, bitmapWidth, bitmapHeight)
                 if (rect.centerY() < height * 0.35f) continue
                 return OrderClassification(
                     OrderTypes.TYPE_PHONE_NUMBER,
-                    line.text,
+                    text1,
                     rect,
                     OrderTypes.FROM_PHONE_NUMBER
                 )
