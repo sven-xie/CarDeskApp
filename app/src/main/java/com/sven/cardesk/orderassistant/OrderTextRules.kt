@@ -271,7 +271,7 @@ object OrderTextRules {
         groups: List<OrderTextGroup>,
         width: Int,
         height: Int,
-        expectType: Int
+        expectClickType: Int
     ): OrderClassification? {
         for ((_, lines) in groups) {
             var maxRect = Rect()
@@ -287,7 +287,7 @@ object OrderTextRules {
                 if (text.isEmpty()) continue
                 val fixed = fixText(text)
 
-                if (expectType == OrderTypes.TYPE_LISTENING) {
+                if (expectClickType == OrderTypes.TYPE_LISTENING) {
                     val rule = bottomRules.first { it.type == OrderTypes.TYPE_LISTENING }
                     for (keyword in rule.keywords) {
                         if (matchesRule(text, keyword) || matchesRule(fixed, keyword)) {
@@ -318,7 +318,7 @@ object OrderTextRules {
                             OrderTypes.FROM_CHECK_AGAIN
                         )
                     }
-                } else if (expectType == OrderTypes.TYPE_NEED_START_LISTEN) {
+                } else if (expectClickType == OrderTypes.TYPE_NEED_START_LISTEN) {
                     if (packageName.startsWith(OrderTypes.PACKAGE_UCAR) &&
                         (containsOrdered(text, "我要上线") ||
                                 containsOrdered(fixed, "我要上线"))

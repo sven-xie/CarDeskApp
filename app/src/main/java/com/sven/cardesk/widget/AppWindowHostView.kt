@@ -1166,6 +1166,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 injectSyntheticMotion(down, displayId)
                 Thread.sleep(TAP_DURATION_MS)
                 injectSyntheticMotion(up, displayId)
+                Thread.sleep(150)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
@@ -1226,6 +1227,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     }
                     if (index < steps - 1) Thread.sleep(gap)
                 }
+                Thread.sleep(150)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
@@ -1301,10 +1303,10 @@ class AppWindowHostView @JvmOverloads constructor(
                 }
 
                 else -> {
-                    bar.visibility = View.GONE
                     return@post
                 }
             }
+
             if (style == 2) {
                 bar.visibility = View.GONE
                 return@post

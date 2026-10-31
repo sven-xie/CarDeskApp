@@ -270,11 +270,12 @@ data class OrderWindowState(
     var rioHashCache: MutableMap<Int, MutableList<RioHashEntry>> = HashMap(),
     var lastAutoClickAt: Long = 0L,
     var lastAutoClickKey: String = "",
-    var expectType: Int = OrderTypes.TYPE_NONE,
+    var expectClickType: Int = OrderTypes.TYPE_NONE,
     var expectAt: Long = 0L,
     var expectClicked: Boolean = false,
     var phonePromptAt: Long = 0L,
     var welcomePending: Boolean = false,
+    // 二次确认是不是行程真的结束了；开始新的听单，开启其他窗口开始听单；
     var pendingEndType: Int = OrderTypes.TYPE_NONE,
     var pendingEndAt: Long = 0L,
     var lastTipAt: Long = 0L,

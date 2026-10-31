@@ -40,7 +40,7 @@ object OrderTtsHelper {
                                 override fun onStart(utteranceId: String?) = Unit
                                 override fun onDone(utteranceId: String?) = Unit
 
-                                @Deprecated("Deprecated in Java")
+                                @Deprecated("Deprecated in Java", ReplaceWith("Unit"))
                                 override fun onError(utteranceId: String?) = Unit
                             }
                         )

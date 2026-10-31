@@ -202,8 +202,10 @@ class WindowBoardView @JvmOverloads constructor(
         val target = when {
             pageGestureDirection > 0 ->
                 offsets.firstOrNull { it > scrollOffset + 1 } ?: maxScrollOffset()
+
             pageGestureDirection < 0 ->
                 offsets.lastOrNull { it < scrollOffset - 1 } ?: 0
+
             else -> offsets.minByOrNull { abs(it - scrollOffset) } ?: 0
         }
         pageGestureDirection = 0
@@ -689,6 +691,7 @@ class WindowBoardView @JvmOverloads constructor(
                         scrollOffset > start -> start
                         scrollOffset + availableWidth < start + width ->
                             start + width - availableWidth
+
                         else -> scrollOffset
                     }
                 }

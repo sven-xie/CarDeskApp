@@ -255,7 +255,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         synchronized(stateLock) {
             states.values.forEach { state ->
                 synchronized(state) {
-                    state.expectType = OrderTypes.TYPE_NONE
+                    state.expectClickType = OrderTypes.TYPE_NONE
                     state.expectClicked = false
                 }
             }
@@ -500,11 +500,6 @@ object OrderAssistantEngine : OrderAssistantHost {
                     window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
                     val state = synchronized(stateLock) { states[window] }
                     if (state != null && preferences?.orderAssistantAutoConfirmPhone == true) {
-                        synchronized(state) {
-                            state.expectType = OrderTypes.TYPE_PHONE_NUMBER
-                            state.expectAt = System.currentTimeMillis()
-                            state.expectClicked = false
-                        }
                         requestScan(window, fullPage = true, delayMs = 700L)
                     }
                 }
@@ -935,11 +930,6 @@ object OrderAssistantEngine : OrderAssistantHost {
                     injectDigits(window, digits)
                     window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
                     if (prefs.orderAssistantAutoConfirmPhone) {
-                        synchronized(state) {
-                            state.expectType = OrderTypes.TYPE_PHONE_NUMBER
-                            state.expectAt = System.currentTimeMillis()
-                            state.expectClicked = false
-                        }
                         requestScan(window, fullPage = true, delayMs = 700L)
                     }
                 }
