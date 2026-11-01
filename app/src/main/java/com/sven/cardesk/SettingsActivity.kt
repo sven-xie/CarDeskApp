@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,13 +29,15 @@ import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.radiobutton.MaterialRadioButton
 import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.theme.ThemeController
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderTypes
@@ -316,16 +319,20 @@ class SettingsActivity : AppCompatActivity() {
         updateAccount()
         binding.accountAction.setOnClickListener {
             if (LoginStore.isLoggedIn(this)) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.settings_logout)
-                    .setMessage(R.string.settings_account_hint)
-                    .setPositiveButton(R.string.settings_logout) { _, _ ->
+                AppDialogManager.showConfirm(
+                    this,
+                    AppDialogConfig(
+                        title = getString(R.string.settings_logout),
+                        message = getString(R.string.settings_account_hint),
+                        cancelText = getString(android.R.string.cancel),
+                        confirmText = getString(R.string.settings_logout)
+                    ),
+                    onConfirm = {
                         AppLog.i("SettingsActivity 用户确认退出登录")
                         LoginStore.clear(this)
                         updateAccount()
                     }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
+                )
             } else {
                 AppLog.i("SettingsActivity 跳转登录页")
                 startActivity(Intent(this, LoginActivity::class.java))
@@ -695,19 +702,50 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showOrderAssistantTopTipStyleDialog() {
         val labels = orderAssistantTopTipStyleLabels()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.order_assistant_top_tip_style)
-            .setSingleChoiceItems(
-                labels,
-                preferences.orderAssistantTopTipStyle
-            ) { dialog, which ->
-                preferences.orderAssistantTopTipStyle = which
-                OrderAssistantEngine.refreshTopTipStyle()
-                updateOrderAssistantUi()
-                dialog.dismiss()
+        var styleGroup: RadioGroup? = null
+        AppDialogManager.showCustom(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.order_assistant_top_tip_style),
+                cancelText = getString(android.R.string.cancel),
+                confirmText = getString(android.R.string.ok),
+                widthDp = 420
+            ),
+            content = { _, _ ->
+                RadioGroup(this).apply {
+                    orientation = RadioGroup.VERTICAL
+                    labels.forEachIndexed { index, label ->
+                        addView(MaterialRadioButton(this@SettingsActivity).apply {
+                            id = View.generateViewId()
+                            text = label
+                            textSize = 16f
+                            isChecked = index == preferences.orderAssistantTopTipStyle
+                            setPadding(dp(4), dp(12), dp(4), dp(12))
+                            setTextColor(
+                                ContextCompat.getColor(
+                                    this@SettingsActivity,
+                                    R.color.text_primary
+                                )
+                            )
+                        })
+                    }
+                    styleGroup = this
+                }
+            },
+            onConfirm = {
+                val group = styleGroup
+                if (group != null) {
+                    val checkedId = group.checkedRadioButtonId
+                    val index = (0 until group.childCount)
+                        .firstOrNull { group.getChildAt(it).id == checkedId } ?: -1
+                    if (index >= 0) {
+                        preferences.orderAssistantTopTipStyle = index
+                        OrderAssistantEngine.refreshTopTipStyle()
+                        updateOrderAssistantUi()
+                    }
+                }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        )
     }
 
     private fun hasMicrophonePermission(): Boolean =
@@ -715,23 +753,33 @@ class SettingsActivity : AppCompatActivity() {
                 PackageManager.PERMISSION_GRANTED
 
     private fun editOrderAssistantWelcome() {
-        val input = EditText(this).apply {
-            setText(preferences.orderAssistantWelcomeText)
-            setSelection(text.length)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 2
-            maxLines = 4
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.order_assistant_welcome_dialog_title)
-            .setView(input, dp(24), dp(8), dp(24), 0)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        var inputView: EditText? = null
+        AppDialogManager.showCustom(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.order_assistant_welcome_dialog_title),
+                cancelText = getString(android.R.string.cancel),
+                confirmText = getString(android.R.string.ok),
+                widthDp = 480
+            ),
+            content = { _, _ ->
+                EditText(this).apply {
+                    setText(preferences.orderAssistantWelcomeText)
+                    setSelection(text.length)
+                    inputType =
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    minLines = 2
+                    maxLines = 4
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    inputView = this
+                }
+            },
+            onConfirm = {
                 preferences.orderAssistantWelcomeText =
-                    input.text?.toString()?.trim().orEmpty()
+                    inputView?.text?.toString()?.trim().orEmpty()
                 updateOrderAssistantUi()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        )
     }
 
     private fun showOrderAssistantDisabledPicker() {
@@ -761,11 +809,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showOrderAssistantHelp() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.order_assistant_teach_title)
-            .setMessage(R.string.order_assistant_teach_message)
-            .setPositiveButton(R.string.about_ok, null)
-            .show()
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.order_assistant_teach_title),
+                message = getString(R.string.order_assistant_teach_message),
+                confirmText = getString(R.string.about_ok)
+            )
+        )
     }
 
     private fun setupAbout() {
@@ -877,11 +928,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showHowTo() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.about_help_title)
-            .setMessage(R.string.about_help_message)
-            .setPositiveButton(R.string.about_ok, null)
-            .show()
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.about_help_title),
+                message = getString(R.string.about_help_message),
+                confirmText = getString(R.string.about_ok)
+            )
+        )
     }
 
     private fun openAgreement(titleRes: Int, urlRes: Int, type: String) {

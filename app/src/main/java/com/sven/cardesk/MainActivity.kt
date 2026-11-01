@@ -42,7 +42,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.location.LocationProvider
@@ -62,6 +61,8 @@ import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModulePerformanceBinding
 import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -69,7 +70,6 @@ import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.AppPickerDialog
-import com.sven.cardesk.widget.MediaAccessDialog
 import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
@@ -1448,9 +1448,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMediaAccessDialog() {
-        MediaAccessDialog(this) {
-            MediaNotificationAccess.openSettings(this)
-        }.show()
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.media_access_dialog_title),
+                message = getString(R.string.media_access_dialog_message),
+                cancelText = getString(R.string.media_access_dialog_later),
+                confirmText = getString(R.string.media_access_dialog_open),
+                dismissOnTouchOutside = false
+            ),
+            onConfirm = { MediaNotificationAccess.openSettings(this) }
+        )
     }
 
     private fun dispatchMediaPlayKey() {
@@ -1469,11 +1477,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPowerDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.power_dialog_title)
-            .setMessage(R.string.power_dialog_message)
-            .setPositiveButton(R.string.power_dialog_ok, null)
-            .show()
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.power_dialog_title),
+                message = getString(R.string.power_dialog_message),
+                confirmText = getString(R.string.power_dialog_ok)
+            )
+        )
     }
 
     private fun showComingSoon() {

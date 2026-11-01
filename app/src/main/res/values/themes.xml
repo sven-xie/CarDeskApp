@@ -23,6 +23,16 @@
 
     <style name="Theme.MyCarDesk" parent="Theme.MyCarDesk.Base" />
 
+    <!-- 全局提示弹窗：全屏透明容器 + 居中卡片，实际尺寸/背景在代码中配置。 -->
+    <style name="Theme.MyCarDesk.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+
     <style name="Theme.MyCarDesk.Translucent" parent="Theme.MyCarDesk">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

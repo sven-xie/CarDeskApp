@@ -11,10 +11,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityLoginBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import kotlinx.coroutines.launch
@@ -191,15 +192,19 @@ class LoginActivity : AppCompatActivity() {
             action()
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.login_agreement)
-            .setMessage(R.string.login_agreement)
-            .setPositiveButton(R.string.login_agree_continue) { _, _ ->
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.login_agreement),
+                message = getString(R.string.login_agreement),
+                cancelText = getString(R.string.login_disagree),
+                confirmText = getString(R.string.login_agree_continue)
+            ),
+            onConfirm = {
                 binding.agreementCheck.isChecked = true
                 action()
             }
-            .setNegativeButton(R.string.login_disagree, null)
-            .show()
+        )
     }
 
     private fun showLoading(text: String) {

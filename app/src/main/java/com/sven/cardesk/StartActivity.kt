@@ -2,7 +2,13 @@ package com.sven.cardesk
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.TextPaint
+import android.text.style.ClickableSpan
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -10,7 +16,9 @@ import com.sven.cardesk.core.AppInitializer
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityStartBinding
-import com.sven.cardesk.widget.PrivacyDialog
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
+import java.util.regex.Pattern
 
 class StartActivity : AppCompatActivity() {
 
@@ -51,18 +59,77 @@ class StartActivity : AppCompatActivity() {
 
     private fun showPrivacyDialog() {
         if (isFinishing || isDestroyed) return
-        PrivacyDialog(
+        AppDialogManager.showConfirm(
             this,
-            onAgree = {
+            AppDialogConfig(
+                title = getString(R.string.privacy_dialog_title),
+                message = buildPrivacyContent(),
+                cancelText = getString(R.string.privacy_dialog_disagree),
+                confirmText = getString(R.string.privacy_dialog_agree),
+                dismissOnTouchOutside = false,
+                dismissOnBack = false
+            ),
+            onCancel = {
+                AppLog.i("StartActivity 用户拒绝隐私协议，退出应用")
+                finishAffinity()
+            },
+            onConfirm = {
                 preferences.privacyAgreed = true
                 AppLog.i("StartActivity 用户同意隐私协议")
                 proceed()
-            },
-            onDisagree = {
-                AppLog.i("StartActivity 用户拒绝隐私协议，退出应用")
-                finishAffinity()
             }
-        ).show()
+        )
+    }
+
+    private fun buildPrivacyContent(): CharSequence {
+        val text = SpannableString(getString(R.string.privacy_dialog_content))
+        addLink(
+            text,
+            "《隐私政策》",
+            R.string.settings_agreement_privacy,
+            R.string.settings_agreement_privacy_url
+        )
+        addLink(
+            text,
+            "《用户协议》",
+            R.string.settings_agreement_user,
+            R.string.settings_agreement_user_url
+        )
+        return text
+    }
+
+    private fun addLink(
+        text: SpannableString,
+        marker: String,
+        titleRes: Int,
+        urlRes: Int
+    ) {
+        val matcher = Pattern.compile(Pattern.quote(marker)).matcher(text)
+        while (matcher.find()) {
+            text.setSpan(
+                object : ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        WebViewActivity.start(
+                            this@StartActivity,
+                            getString(titleRes),
+                            getString(urlRes)
+                        )
+                    }
+
+                    override fun updateDrawState(ds: TextPaint) {
+                        super.updateDrawState(ds)
+                        ds.isUnderlineText = false
+                        ds.color = ContextCompat.getColor(
+                            this@StartActivity,
+                            R.color.accent_cyan
+                        )
+                    }
+                },
+                matcher.start(),
+                matcher.end(),
+                SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
     }
 
     private fun proceed() {
