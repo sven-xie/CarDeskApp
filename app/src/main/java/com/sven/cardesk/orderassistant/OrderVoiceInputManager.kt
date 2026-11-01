@@ -42,7 +42,7 @@ class OrderVoiceInputManager(context: Context) {
                 onError("当前车机未安装语音识别服务")
                 return@post
             }
-            OrderTtsHelper.stop()
+            MyMediaTTSHelper.stop()
             releaseRecognizer()
             val created = runCatching {
                 SpeechRecognizer.createSpeechRecognizer(appContext)

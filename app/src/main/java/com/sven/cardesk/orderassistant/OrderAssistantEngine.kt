@@ -120,6 +120,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             return
         }
         AccessibilityServiceHelper.getInstance().init()
+        MyMediaTTSHelper.init(application)
         running = true
         if (USE_COPIED_PIPELINE) {
             RobotOrderBridge.syncSettings(
@@ -186,6 +187,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         stopOcrThread()
         resultManager.reset()
+        MyMediaTTSHelper.stop()
         voiceManager?.stop()
         hideStatusBars()
         AppLog.i("OrderAssistantEngine stopped")
@@ -251,6 +253,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
         }
         stopOcrThread()
+        MyMediaTTSHelper.stop()
         voiceManager?.stop()
         synchronized(stateLock) {
             states.values.forEach { state ->

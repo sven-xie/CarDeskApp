@@ -364,7 +364,8 @@ internal class OrderResultManager(
             }
 
             if (result.fromType == OrderTypes.TYPE_PHONE_NUMBER) {
-                // 识别到手机尾号 暂不处理
+                // 识别到手机尾号：先停止新订单警示，避免影响司机接听/输入。
+                MyMediaTTSHelper.stopNewOrderAlarm()
                 return
             }
 
@@ -484,16 +485,16 @@ internal class OrderResultManager(
 
         if (!welcomeText.isNullOrBlank()) {
             mainHandler.postDelayed({
-                host.assistantContext?.let {
-                    OrderTtsHelper.speak(
-                        it,
-                        welcomeText
-                    )
-                }
+                if (!host.isAssistantActive()) return@postDelayed
+                MyMediaTTSHelper.play(
+                    MyMediaTTSHelper.TYPE_ARRIVE_START_POS,
+                    welcomeText
+                )
             }, 25_000L)
         }
 
         if (tripEnded) {
+            MyMediaTTSHelper.stopNewOrderAlarm()
             AppLog.i("OrderAssistantEngine 行程结束确认 pkg=$packageName，恢复其他平台听单")
             window.showOrderAssistantTip("接单助手 · 行程结束，恢复其他平台听单", false)
             startOtherListening(packageName)
@@ -529,6 +530,7 @@ internal class OrderResultManager(
             return
         }
         val state = host.stateOf(window) ?: return
+        MyMediaTTSHelper.stopNewOrderAlarm()
         val type = synchronized(state) { state.type }
         if (type != OrderTypes.TYPE_START_NEW_ORDER &&
             type != OrderTypes.TYPE_ARRIVE_END
@@ -721,6 +723,13 @@ internal class OrderResultManager(
             "自动出车失败，请前往手动出车"
         }
         ToastUtils.show(context, message)
+        MyMediaTTSHelper.play(
+            if (stop) {
+                MyMediaTTSHelper.TYPE_OFFLINE_ERROR
+            } else {
+                MyMediaTTSHelper.TYPE_ONLINE_ERROR
+            }
+        )
         AppLog.i("OrderAssistant manage failed expect=$expectType stop=$stop")
     }
 
@@ -796,12 +805,11 @@ internal class OrderResultManager(
     }
 
     private fun playNewOrderTtsIfNeeded() {
-        val context = host.assistantContext ?: return
         if (host.assistantPreferences?.orderAssistantNewOrderTts != true) return
         val now = System.currentTimeMillis()
         if (now - lastNewOrderTtsAt < NEW_ORDER_TTS_COOLDOWN_MS) return
         lastNewOrderTtsAt = now
-        OrderTtsHelper.speak(context, "老板老板！快醒醒！您有新订单来了！")
+        MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
     }
 
     private companion object {
