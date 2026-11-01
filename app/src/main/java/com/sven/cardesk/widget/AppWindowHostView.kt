@@ -49,7 +49,11 @@ import com.sven.cardesk.orderassistant.RobotOrderBridge
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.order.RemoteAdbManager
+import com.sven.cardesk.orderassistant.MyMediaTTSHelper
+import com.sven.cardesk.orderassistant.OrderTtsTexts
 import com.sven.cardesk.orderassistant.OrderTypes
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -1352,6 +1356,19 @@ class AppWindowHostView @JvmOverloads constructor(
             tipHideRunnable = hide
             tipHandler.postDelayed(hide, if (highlight) 6_500L else 4_500L)
         }
+    }
+
+    override fun showNewOrderWalkingTip() {
+        AppDialogManager.showConfirm(
+            AppDialogConfig(
+                title = context.getString(R.string.order_assistant_new_order_dialog_title),
+                message = OrderTtsTexts.NEW_ORDER,
+                confirmText = context.getString(R.string.common_dialog_confirm_text)
+            ),
+            onConfirm = {
+                MyMediaTTSHelper.stop()
+            }
+        )
     }
 
     private fun waitInputReady(): Boolean {

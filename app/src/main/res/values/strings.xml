@@ -254,6 +254,9 @@
     <string name="power_dialog_message">电源操作需要系统权限，当前版本仅保留入口。</string>
     <string name="power_dialog_ok">知道了</string>
     <string name="drag_handle_desc">拖动调整窗口宽度</string>
+    <string name="common_dialog_title">提示</string>
+    <string name="common_dialog_confirm_text">确认</string>
+    <string name="common_dialog_cancel_text">取消</string>
 
     <string name="settings_nav_order_assistant">接单助手</string>
     <string name="order_assistant_name">接单助手</string>
@@ -302,4 +305,5 @@
     <string name="order_assistant_mic_message">用于识别乘客报出的手机尾号并自动输入。你可以稍后在系统设置中修改权限。</string>
     <string name="order_assistant_teach_title">接单助手使用教程</string>
     <string name="order_assistant_teach_message">接单助手工作流程：\n\n1、自动识别网约车窗口的听单 / 收车 / 出车 / 行程状态。\n\n2、开始行程时自动暂停其他平台听单，行程结束后自动恢复。\n\n3、双击下一曲自动确认订单；单击上一曲唤醒语音输入手机尾号。\n\n4、所有自动点击都可关闭，不影响手动操作。</string>
+    <string name="order_assistant_new_order_dialog_title">新订单提示</string>
 </resources>

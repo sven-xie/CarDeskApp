@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
+import com.sven.cardesk.utils.LifecycleUtils
 import java.util.UUID
 
 /**
@@ -41,6 +42,20 @@ object AppDialogManager {
     ): Boolean = show(activity, config, null, onCancel, onConfirm, onDismiss)
 
     /**
+     * 不传 Activity 的全局版本：自动使用 [LifecycleUtils] 获取当前最上面的 Activity。
+     * 适合在工具类、Service、接单助手等无法直接拿到 Activity 的场景。
+     */
+    fun showConfirm(
+        config: AppDialogConfig,
+        onCancel: (() -> Unit)? = null,
+        onConfirm: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null
+    ): Boolean {
+        val activity = LifecycleUtils.getTopFragmentActivity() ?: return false
+        return showConfirm(activity, config, onCancel, onConfirm, onDismiss)
+    }
+
+    /**
      * 显示带自定义内容的提示弹窗。
      *
      * [content] 会在弹窗内部创建内容 View（列表、输入框等），
@@ -54,6 +69,18 @@ object AppDialogManager {
         onConfirm: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
     ): Boolean = show(activity, config, content, onCancel, onConfirm, onDismiss)
+
+    /** [showCustom] 的全局版本，自动使用当前最上面的 Activity。 */
+    fun showCustom(
+        config: AppDialogConfig,
+        content: (LayoutInflater, ViewGroup) -> View,
+        onCancel: (() -> Unit)? = null,
+        onConfirm: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null
+    ): Boolean {
+        val activity = LifecycleUtils.getTopFragmentActivity() ?: return false
+        return showCustom(activity, config, content, onCancel, onConfirm, onDismiss)
+    }
 
     /** 关闭当前弹窗。 */
     fun dismiss() {
