@@ -21,6 +21,15 @@ object LoginStore {
 
     fun unionId(context: Context): String? = prefs(context).getString(KEY_UNION_ID, null)
 
+    fun openId(context: Context): String? = prefs(context).getString(KEY_OPEN_ID, null)
+
+    /**
+     * 会员接口使用的用户标识，与服务端 my_car_user_info.user_name 对齐：
+     * 优先 unionId，未绑定开放平台时回退 openId。
+     */
+    fun userName(context: Context): String? =
+        unionId(context)?.takeIf { it.isNotBlank() } ?: openId(context)?.takeIf { it.isNotBlank() }
+
     fun nickname(context: Context): String? = prefs(context).getString(KEY_NICKNAME, null)
 
     fun avatar(context: Context): String? = prefs(context).getString(KEY_AVATAR, null)

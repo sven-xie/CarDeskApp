@@ -50,6 +50,10 @@ import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.update.AppUpdateManager
 import com.sven.cardesk.update.UpdateRepository
 import com.sven.cardesk.databinding.ActivitySettingsBinding
+import com.sven.cardesk.member.MemberPurchaseDialog
+import com.sven.cardesk.member.MemberRepository
+import com.sven.cardesk.member.MemberStore
+import com.sven.cardesk.member.QrCodeGenerator
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
@@ -69,6 +73,8 @@ class SettingsActivity : AppCompatActivity() {
     private var pendingNavIndex: Int? = null
     private var pendingScrollY = -1
     private lateinit var shortcutAdapter: ShortcutAppsAdapter
+    private var memberRefreshing = false
+    private var lastMemberRefreshAt = 0L
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -130,6 +136,7 @@ class SettingsActivity : AppCompatActivity() {
         if (!privacyReady) return
         setupThemeSelection()
         updateAccount()
+        refreshMemberInfo()
         updateSecondaryStatus()
         updateBackgroundUi()
         updateOrderAssistantUi()
@@ -332,13 +339,15 @@ class SettingsActivity : AppCompatActivity() {
                     this,
                     AppDialogConfig(
                         title = getString(R.string.settings_logout),
-                        message = getString(R.string.settings_account_hint),
+                        message = getString(R.string.settings_logout_confirm),
                         cancelText = getString(android.R.string.cancel),
                         confirmText = getString(R.string.settings_logout)
                     ),
                     onConfirm = {
                         AppLog.i("SettingsActivity 用户确认退出登录")
                         LoginStore.clear(this)
+                        MemberStore.clear(this)
+                        lastMemberRefreshAt = 0L
                         updateAccount()
                     }
                 )
@@ -347,19 +356,23 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this, LoginActivity::class.java))
             }
         }
+        binding.memberQrButton.setOnClickListener { showMemberQr() }
+        binding.memberBuyButton.setOnClickListener { showMemberPurchase() }
     }
 
     private fun updateAccount() {
         val loggedIn = LoginStore.isLoggedIn(this)
         val nickname = LoginStore.nickname(this)
+        binding.memberPanel.visibility = if (loggedIn) View.VISIBLE else View.GONE
         if (loggedIn) {
             binding.accountName.text = nickname ?: getString(R.string.settings_logged_in_as, "")
-            binding.accountSubtitle.text = getString(R.string.settings_account_hint)
+            binding.accountSubtitle.text = getString(R.string.settings_account_logged_in_hint)
             binding.accountAction.text = getString(R.string.settings_logout)
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.accent_gray)
             )
             binding.accountAction.setIconResource(R.drawable.ic_settings)
+            updateMemberUi()
         } else {
             binding.accountName.text = getString(R.string.settings_account_unlogged)
             binding.accountSubtitle.text = getString(R.string.settings_account_hint)
@@ -369,6 +382,73 @@ class SettingsActivity : AppCompatActivity() {
             )
             binding.accountAction.setIconResource(R.drawable.ic_wechat)
         }
+    }
+
+    private fun updateMemberUi() {
+        val info = MemberStore.get(this)
+        binding.memberTimeValue.text = MemberStore.memberTimeText(this, info)
+        binding.memberBuyButton.setText(
+            if (MemberStore.isPaid(info)) R.string.settings_member_renew
+            else R.string.settings_member_buy
+        )
+    }
+
+    private fun refreshMemberInfo(force: Boolean = false) {
+        if (!LoginStore.isLoggedIn(this) || memberRefreshing) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastMemberRefreshAt < 15_000L) return
+        memberRefreshing = true
+        lifecycleScope.launch {
+            val info = MemberRepository.refresh(this@SettingsActivity)
+            memberRefreshing = false
+            lastMemberRefreshAt = System.currentTimeMillis()
+            if (info != null) {
+                updateMemberUi()
+            } else if (MemberStore.get(this@SettingsActivity) == null) {
+                binding.memberTimeValue.setText(R.string.settings_member_load_failed)
+            }
+        }
+    }
+
+    private fun showMemberQr() {
+        val userName = LoginStore.userName(this)
+        if (userName.isNullOrBlank()) {
+            toast(getString(R.string.settings_member_login_required))
+            return
+        }
+        val nickname = LoginStore.nickname(this)
+            ?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.settings_member_qr_title)
+        AppDialogManager.showCustom(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.settings_member_qr_title),
+                confirmText = getString(android.R.string.ok),
+                widthDp = 420
+            ),
+            content = { inflater, parent ->
+                val view = inflater.inflate(R.layout.dialog_member_qr, parent, false)
+                view.findViewById<TextView>(R.id.memberQrName).text = nickname
+                val size = DisplayUtils.dip2px(this, 170f)
+                val bitmap = QrCodeGenerator.create(userName, size)
+                if (bitmap != null) {
+                    view.findViewById<ImageView>(R.id.memberQrImage).setImageBitmap(bitmap)
+                }
+                view
+            }
+        )
+    }
+
+    private fun showMemberPurchase() {
+        val info = MemberStore.get(this)
+        MemberPurchaseDialog(this, MemberStore.isPaid(info)) { updated ->
+            lastMemberRefreshAt = 0L
+            if (updated != null) {
+                updateMemberUi()
+            } else {
+                refreshMemberInfo(force = true)
+            }
+        }.show()
     }
 
     private fun setupNavigation() {

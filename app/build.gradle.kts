@@ -139,6 +139,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gson)
     implementation(libs.wechat.sdk)
+    implementation(libs.zxing.core)
+    implementation(libs.alipay.sdk)
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")

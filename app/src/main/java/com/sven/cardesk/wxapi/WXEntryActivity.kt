@@ -30,6 +30,11 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
 
     override fun onResp(resp: BaseResp) {
         AppLog.i("WXEntryActivity 收到微信回调：type=${resp.type} errCode=${resp.errCode}")
+        if (resp.type == ConstantsAPI.COMMAND_PAY_BY_WX) {
+            WeChatAuthManager.deliverPayResult(resp.errCode)
+            finish()
+            return
+        }
         if (resp.type == ConstantsAPI.COMMAND_SENDAUTH) {
             when (resp.errCode) {
                 BaseResp.ErrCode.ERR_OK -> {

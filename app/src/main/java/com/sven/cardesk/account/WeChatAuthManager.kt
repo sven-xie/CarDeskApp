@@ -43,6 +43,9 @@ object WeChatAuthManager {
 
     var listener: ((String?) -> Unit)? = null
 
+    @Volatile
+    private var payListener: ((Int) -> Unit)? = null
+
     /** 把微信回调 Intent 交给 SDK 处理。 */
     fun handleIntent(intent: Intent?, handler: IWXAPIEventHandler) {
         val api = requireApi() ?: return
@@ -85,5 +88,38 @@ object WeChatAuthManager {
     fun clearListener() {
         AppLog.i("WeChatAuthManager 清除授权回调监听")
         listener = null
+    }
+
+    /** 发起微信支付请求，支付结果（BaseResp.errCode）通过 [deliverPayResult] 回调。 */
+    fun sendPay(request: com.tencent.mm.opensdk.modelpay.PayReq, listener: (Int) -> Unit): Boolean {
+        val api = requireApi()
+        if (api == null) {
+            AppLog.w("WeChatAuthManager 微信 SDK 未初始化，无法发起支付")
+            return false
+        }
+        if (!api.isWXAppInstalled) {
+            AppLog.w("WeChatAuthManager 未安装微信客户端，无法发起支付")
+            return false
+        }
+        payListener = listener
+        val sent = api.sendReq(request)
+        if (sent) {
+            AppLog.i("WeChatAuthManager 已发起微信支付请求")
+        } else {
+            AppLog.w("WeChatAuthManager 微信支付请求发送失败")
+            payListener = null
+        }
+        return sent
+    }
+
+    fun deliverPayResult(errCode: Int) {
+        AppLog.i("WeChatAuthManager 微信支付回调：errCode=$errCode")
+        val callback = payListener
+        payListener = null
+        callback?.invoke(errCode)
+    }
+
+    fun clearPayListener() {
+        payListener = null
     }
 }

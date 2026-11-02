@@ -24,6 +24,7 @@
     <color name="wechat_green">#07C160</color>
     <color name="accent_red">#FF453A</color>
     <color name="accent_orange">#FF7A1A</color>
+    <color name="member_price_selected_bg">#3A2A1A</color>
     <color name="accent_yellow">#FFD54A</color>
     <color name="accent_cyan">#25D8C8</color>
     <color name="accent_pink">#FF4D8D</color>

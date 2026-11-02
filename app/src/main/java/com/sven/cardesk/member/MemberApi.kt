@@ -1,0 +1,120 @@
+package com.sven.cardesk.member
+
+import com.sven.cardesk.account.AppConfig
+import com.sven.cardesk.data.BaseBean
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.POST
+
+data class MemberCheckRequest(
+    val id: Int = 0,
+    val deviceNo: String = "",
+    val userName: String,
+    val phoneId: String,
+    val bindStatus: Int = 0,
+    val castStatus: Int = 0
+) : BaseBean()
+
+data class MemberCheckEnvelope(
+    val code: Int?,
+    val msg: String?,
+    val data: MemberInfo?
+) : BaseBean()
+
+/**
+ * 服务端 MyCarCheckDeviceVo。
+ * memberTime / currentTime 均为毫秒时间戳。
+ */
+data class MemberInfo(
+    val memberTime: Long = 0,
+    val payMemberTime: Long = 0,
+    val currentTime: Long = 0,
+    val bandTime: Long = 0,
+    val bandPhoneId: String? = null,
+    val payStatus: Int = 0,
+    val partnerStatus: Int = 0,
+    val bindStatus: Int = 0,
+    val agentPhoneNumber: String? = null,
+    val agentPrices: List<MemberPrice>? = null
+) : BaseBean()
+
+data class MemberConfigEnvelope(
+    val code: Int?,
+    val msg: String?,
+    val data: String?
+) : BaseBean()
+
+/**
+ * member/getMyCarConfig 返回的 data 是一段 JSON 字符串，需要二次解析。
+ */
+data class MemberConfig(
+    val prices: List<MemberPrice>? = null,
+    val agentStatus: Int = 0
+) : BaseBean()
+
+data class MemberPrice(
+    val id: String? = null,
+    val useTime: String? = null,
+    val price: String? = null,
+    val oldPrice: String? = null
+) : BaseBean()
+
+data class MemberOrderRequest(
+    val body: String,
+    val userName: String,
+    val priceId: String,
+    val type: Int,
+    val agentStatus: Int
+) : BaseBean()
+
+data class MemberOrderEnvelope(
+    val code: Int?,
+    val msg: String?,
+    val data: MemberOrderData?
+) : BaseBean()
+
+/**
+ * 支付宝订单返回 orderId（支付串）；微信订单返回预支付参数。
+ */
+data class MemberOrderData(
+    val orderId: String? = null,
+    val sign: String? = null,
+    val prepayId: String? = null,
+    val partnerId: String? = null,
+    val appId: String? = null,
+    val packageValue: String? = null,
+    val timeStamp: String? = null,
+    val nonceStr: String? = null
+) : BaseBean()
+
+data class MemberEmptyRequest(
+    val placeholder: String = ""
+) : BaseBean()
+
+interface MemberApi {
+
+    @POST("cardesk/mycar/checkMyCarOrder")
+    suspend fun checkMember(
+        @Header("token") token: String,
+        @Body request: MemberCheckRequest
+    ): MemberCheckEnvelope
+
+    @POST("cardesk/member/getMyCarConfig")
+    suspend fun getConfig(@Body request: MemberEmptyRequest): MemberConfigEnvelope
+
+    @POST("cardesk/mycar/alipay/createOrder")
+    suspend fun createOrder(
+        @Header("token") token: String,
+        @Body request: MemberOrderRequest
+    ): MemberOrderEnvelope
+
+    companion object {
+        fun create(): MemberApi = Retrofit.Builder()
+            .baseUrl(AppConfig.LOGIN_BASE_URL)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(MemberApi::class.java)
+    }
+}

@@ -60,6 +60,14 @@
 -dontwarn com.tencent.wxop.**
 
 # ------------------------------------------------------------
+# 支付宝 SDK / ZXing 二维码
+# ------------------------------------------------------------
+-keep class com.alipay.** { *; }
+-dontwarn com.alipay.**
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
+
+# ------------------------------------------------------------
 # Bugly
 # ------------------------------------------------------------
 -keep class com.tencent.bugly.** { *; }
