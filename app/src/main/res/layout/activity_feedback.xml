@@ -114,7 +114,7 @@
                         android:textAllCaps="false"
                         android:textColor="@color/white"
                         android:textSize="15sp"
-                        app:backgroundTint="@color/accent_cyan"
+                        app:backgroundTint="@color/common_main_btn_bg"
                         app:cornerRadius="14dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

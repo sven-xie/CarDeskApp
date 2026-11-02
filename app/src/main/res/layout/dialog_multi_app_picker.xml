@@ -134,7 +134,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/white"
                 android:textSize="13sp"
-                app:backgroundTint="@color/accent_cyan"
+                app:backgroundTint="@color/common_main_btn_bg"
                 app:cornerRadius="14dp" />
         </LinearLayout>
     </LinearLayout>

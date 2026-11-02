@@ -2,8 +2,8 @@
 <resources>
 
     <style name="Theme.MyCarDesk.Base" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/accent_red</item>
-        <item name="colorPrimaryVariant">@color/accent_orange</item>
+        <item name="colorPrimary">@color/common_main_btn_bg</item>
+        <item name="colorPrimaryVariant">@color/common_main_btn_bg</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorSecondary">@color/accent_cyan</item>
         <item name="colorOnSecondary">@color/black</item>
@@ -33,6 +33,7 @@
         <item name="android:minHeight">0dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <item name="backgroundTint">@color/common_main_btn_bg</item>
     </style>
 
     <style name="Widget.MyCarDesk.Button.Outlined" parent="Widget.MaterialComponents.Button.OutlinedButton">

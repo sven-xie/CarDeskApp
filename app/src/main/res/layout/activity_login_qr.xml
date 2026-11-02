@@ -90,7 +90,7 @@
                         android:text="@string/login_qr_retry"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        app:backgroundTint="@color/accent_cyan"
+                        app:backgroundTint="@color/common_main_btn_bg"
                         app:cornerRadius="14dp" />
                 </LinearLayout>
             </FrameLayout>

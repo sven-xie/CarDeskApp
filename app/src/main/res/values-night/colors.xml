@@ -43,7 +43,7 @@
     <color name="dock_gauge_track">#3A3E46</color>
     <color name="dock_action_primary_bg">#14A89C</color>
     <color name="dock_action_neutral_bg">#5C626C</color>
-    <color name="dock_action_settings_bg">#7A69F2</color>
+    <color name="common_main_btn_bg">#7A69F2</color>
     <color name="dock_action_volume_bg">#3D9BFF</color>
     <color name="dock_action_icon">#FFFFFFFF</color>
     <color name="dock_toggle_off_bg">#363A42</color>

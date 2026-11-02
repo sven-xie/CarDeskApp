@@ -54,9 +54,11 @@ import com.sven.cardesk.member.MemberPurchaseDialog
 import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.member.QrCodeGenerator
+import com.sven.cardesk.utils.AvatarLoader
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -75,6 +77,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var shortcutAdapter: ShortcutAppsAdapter
     private var memberRefreshing = false
     private var lastMemberRefreshAt = 0L
+    private var avatarLoadJob: Job? = null
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -364,6 +367,7 @@ class SettingsActivity : AppCompatActivity() {
         val loggedIn = LoginStore.isLoggedIn(this)
         val nickname = LoginStore.nickname(this)
         binding.memberPanel.visibility = if (loggedIn) View.VISIBLE else View.GONE
+        updateAccountAvatar(loggedIn)
         if (loggedIn) {
             binding.accountName.text = nickname ?: getString(R.string.settings_logged_in_as, "")
             binding.accountSubtitle.text = getString(R.string.settings_account_logged_in_hint)
@@ -378,10 +382,44 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountSubtitle.text = getString(R.string.settings_account_hint)
             binding.accountAction.text = getString(R.string.settings_login_wechat)
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.wechat_green)
+                ContextCompat.getColor(this, R.color.common_main_btn_bg)
             )
             binding.accountAction.setIconResource(R.drawable.ic_wechat)
         }
+    }
+
+    private fun updateAccountAvatar(loggedIn: Boolean) {
+        avatarLoadJob?.cancel()
+        if (!loggedIn) {
+            binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.wechat_green)
+            )
+            binding.accountAvatarIcon.visibility = View.VISIBLE
+            binding.accountAvatarImage.visibility = View.GONE
+            binding.accountAvatarImage.setImageDrawable(null)
+            return
+        }
+
+        binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, R.color.card_surface_alt)
+        )
+        binding.accountAvatarIcon.visibility = View.GONE
+        showDefaultAccountAvatar()
+
+        val avatar = LoginStore.avatar(this)
+        if (avatar.isNullOrBlank()) return
+        avatarLoadJob = lifecycleScope.launch {
+            val bitmap = AvatarLoader.load(avatar, dp(56))
+            if (bitmap != null) {
+                binding.accountAvatarImage.setImageBitmap(bitmap)
+                binding.accountAvatarImage.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun showDefaultAccountAvatar() {
+        binding.accountAvatarImage.setImageResource(R.mipmap.ic_launcher)
+        binding.accountAvatarImage.visibility = View.VISIBLE
     }
 
     private fun updateMemberUi() {

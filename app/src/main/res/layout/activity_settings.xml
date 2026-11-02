@@ -207,17 +207,30 @@
                             android:orientation="horizontal">
 
                             <FrameLayout
+                                android:id="@+id/accountAvatarBox"
                                 android:layout_width="56dp"
                                 android:layout_height="56dp"
                                 android:background="@drawable/bg_circle"
-                                android:backgroundTint="@color/wechat_green">
+                                android:backgroundTint="@color/wechat_green"
+                                android:clipToOutline="true"
+                                android:outlineProvider="background">
 
                                 <ImageView
+                                    android:id="@+id/accountAvatarImage"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:contentDescription="@string/settings_account_avatar"
+                                    android:scaleType="centerCrop"
+                                    android:src="@mipmap/ic_launcher"
+                                    android:visibility="visible" />
+
+                                <ImageView
+                                    android:id="@+id/accountAvatarIcon"
                                     android:layout_width="28dp"
                                     android:layout_height="28dp"
                                     android:layout_gravity="center"
                                     android:contentDescription="@string/login_wechat"
-                                    android:src="@drawable/ic_wechat"
+                                    android:src="@mipmap/ic_launcher"
                                     app:tint="@color/white" />
                             </FrameLayout>
 
@@ -252,12 +265,12 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/accountAction"
                                 android:layout_width="wrap_content"
-                                android:layout_height="56dp"
+                                android:layout_height="48dp"
                                 android:text="@string/settings_login_wechat"
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
                                 android:textSize="13sp"
-                                app:backgroundTint="@color/wechat_green"
+                                app:backgroundTint="@color/common_main_btn_bg"
                                 app:cornerRadius="14dp"
                                 app:icon="@drawable/ic_wechat"
                                 app:iconGravity="textStart"
@@ -298,9 +311,9 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="12dp"
                                     android:layout_weight="1"
+                                    android:ellipsize="end"
                                     android:gravity="end"
                                     android:maxLines="1"
-                                    android:ellipsize="end"
                                     android:text="@string/settings_member_time_loading"
                                     android:textColor="@color/text_primary"
                                     android:textSize="14sp"
@@ -339,7 +352,7 @@
                                     android:textAllCaps="false"
                                     android:textColor="@color/white"
                                     android:textSize="13sp"
-                                    app:backgroundTint="@color/accent_orange"
+                                    app:backgroundTint="@color/common_main_btn_bg"
                                     app:cornerRadius="14dp" />
                             </LinearLayout>
                         </LinearLayout>
@@ -467,13 +480,13 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/pickImageButton"
                                 android:layout_width="0dp"
-                                android:layout_height="56dp"
+                                android:layout_height="50dp"
                                 android:layout_weight="1"
                                 android:text="@string/settings_pick_image"
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
                                 android:textSize="14sp"
-                                app:backgroundTint="@color/accent_cyan"
+                                app:backgroundTint="@color/common_main_btn_bg"
                                 app:cornerRadius="14dp"
                                 app:icon="@drawable/ic_image"
                                 app:iconGravity="textStart"
@@ -483,14 +496,14 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/pickVideoButton"
                                 android:layout_width="0dp"
-                                android:layout_height="56dp"
+                                android:layout_height="50dp"
                                 android:layout_marginStart="12dp"
                                 android:layout_weight="1"
                                 android:text="@string/settings_pick_video"
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
                                 android:textSize="14sp"
-                                app:backgroundTint="@color/accent_cyan"
+                                app:backgroundTint="@color/common_main_btn_bg"
                                 app:cornerRadius="14dp"
                                 app:icon="@drawable/ic_video"
                                 app:iconGravity="textStart"
@@ -575,7 +588,7 @@
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
                                 android:textSize="13sp"
-                                app:backgroundTint="@color/accent_cyan"
+                                app:backgroundTint="@color/common_main_btn_bg"
                                 app:cornerRadius="14dp" />
 
                             <com.google.android.material.button.MaterialButton
@@ -890,7 +903,7 @@
                                 android:layout_marginStart="16dp" />
                         </LinearLayout>
 
-<View
+                        <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
                             android:layout_marginVertical="18dp"
@@ -1024,7 +1037,7 @@
                             android:textAllCaps="false"
                             android:textColor="@color/white"
                             android:textSize="13sp"
-                            app:backgroundTint="@color/accent_cyan"
+                            app:backgroundTint="@color/common_main_btn_bg"
                             app:cornerRadius="14dp" />
 
                         <View

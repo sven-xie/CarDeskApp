@@ -85,7 +85,7 @@
                         android:textAllCaps="false"
                         android:textColor="@color/white"
                         android:textSize="15sp"
-                        app:backgroundTint="@color/wechat_green"
+                        app:backgroundTint="@color/common_main_btn_bg"
                         app:cornerRadius="16dp"
                         app:icon="@drawable/ic_wechat"
                         app:iconGravity="textStart"
