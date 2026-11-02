@@ -19,9 +19,33 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
     </style>
 
     <style name="Theme.MyCarDesk" parent="Theme.MyCarDesk.Base" />
+
+    <!--
+        MaterialButton 默认带 6dp 上下 inset，且 minHeight 为 48dp：
+        固定 44dp 的按钮实际可见高度只有约 32dp。这里统一去掉 inset 和最小高度，
+        让按钮可见高度与布局中设置的高度完全一致。
+    -->
+    <style name="Widget.MyCarDesk.Button" parent="Widget.MaterialComponents.Button">
+        <item name="android:minHeight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <style name="Widget.MyCarDesk.Button.Outlined" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:minHeight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <style name="Widget.MyCarDesk.Button.Text" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:minHeight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
 
     <!-- 全局提示弹窗：全屏透明容器 + 居中卡片，实际尺寸/背景在代码中配置。 -->
     <style name="Theme.MyCarDesk.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog">
@@ -31,6 +55,7 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowCloseOnTouchOutside">false</item>
         <item name="android:windowContentOverlay">@null</item>
+        <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
     </style>
 
     <style name="Theme.MyCarDesk.Translucent" parent="Theme.MyCarDesk">

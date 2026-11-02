@@ -421,7 +421,7 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/resetBackgroundButton"
-                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                            style="@style/Widget.MyCarDesk.Button.Text"
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
                             android:layout_marginTop="6dp"
@@ -501,7 +501,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/clearCommonApps"
-                                style="@style/Widget.MaterialComponents.Button.TextButton"
+                                style="@style/Widget.MyCarDesk.Button.Text"
                                 android:layout_width="wrap_content"
                                 android:layout_height="44dp"
                                 android:layout_marginStart="6dp"
@@ -848,7 +848,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/orderAssistantTopTipStyleButton"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="wrap_content"
                                 android:layout_height="42dp"
                                 android:layout_marginStart="16dp"
@@ -897,7 +897,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/orderAssistantEditWelcome"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="wrap_content"
                                 android:layout_height="42dp"
                                 android:minWidth="0dp"
@@ -984,7 +984,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/orderAssistantAccessibilityButton"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="wrap_content"
                                 android:layout_height="42dp"
                                 android:minWidth="0dp"
@@ -996,7 +996,7 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/orderAssistantHelp"
-                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                            style="@style/Widget.MyCarDesk.Button.Text"
                             android:layout_width="wrap_content"
                             android:layout_height="44dp"
                             android:layout_marginTop="6dp"
@@ -1152,7 +1152,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/checkUpdateButton"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_weight="1"
@@ -1167,7 +1167,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/feedbackButton"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_marginStart="8dp"
@@ -1183,7 +1183,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/howToButton"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_marginStart="8dp"
@@ -1295,7 +1295,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/agreementUser"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_weight="1"
@@ -1310,7 +1310,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/agreementPrivacy"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_marginStart="8dp"
@@ -1326,7 +1326,7 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/agreementMember"
-                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                style="@style/Widget.MyCarDesk.Button.Outlined"
                                 android:layout_width="0dp"
                                 android:layout_height="46dp"
                                 android:layout_marginStart="8dp"

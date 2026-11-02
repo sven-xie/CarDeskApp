@@ -14,6 +14,10 @@ import android.widget.LinearLayout
 import androidx.annotation.ColorInt
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.DialogFragment
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.DialogAppConfirmBinding
@@ -96,6 +100,45 @@ class AppDialogFragment : DialogFragment() {
         }
         // 全屏窗口下点击外部由根布局处理，避免系统默认的 outside 判定失效。
         dialog?.setCanceledOnTouchOutside(false)
+        syncSystemBarsWithHost()
+    }
+
+    /**
+     * 弹窗是独立的 Window，不会自动继承 Activity 的沉浸式状态。
+     * 这里同步宿主的系统栏可见性，避免全屏 Activity 弹出弹窗时状态栏突然出现。
+     */
+    private fun syncSystemBarsWithHost() {
+        val hostActivity = activity ?: return
+        val dialogWindow = dialog?.window ?: return
+        val hostWindow = hostActivity.window
+
+        WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+        // 与宿主保持相同的状态栏 / 导航栏底色。
+        dialogWindow.statusBarColor = hostWindow.statusBarColor
+        dialogWindow.navigationBarColor = hostWindow.navigationBarColor
+
+        val dialogController =
+            WindowCompat.getInsetsController(dialogWindow, dialogWindow.decorView)
+        dialogController.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        val hostInsets = ViewCompat.getRootWindowInsets(hostWindow.decorView)
+        if (hostInsets == null) {
+            // 拿不到宿主 insets 时，直接复制宿主的沉浸式标记作为兜底。
+            dialogWindow.decorView.systemUiVisibility =
+                hostWindow.decorView.systemUiVisibility
+            return
+        }
+        if (hostInsets.isVisible(WindowInsetsCompat.Type.statusBars())) {
+            dialogController.show(WindowInsetsCompat.Type.statusBars())
+        } else {
+            dialogController.hide(WindowInsetsCompat.Type.statusBars())
+        }
+        if (hostInsets.isVisible(WindowInsetsCompat.Type.navigationBars())) {
+            dialogController.show(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            dialogController.hide(WindowInsetsCompat.Type.navigationBars())
+        }
     }
 
     override fun onDestroyView() {

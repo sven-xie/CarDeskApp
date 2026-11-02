@@ -102,7 +102,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/multiPickerClear"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
+                style="@style/Widget.MyCarDesk.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="46dp"
                 android:text="@string/shortcut_clear"
@@ -117,7 +117,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/multiPickerCancel"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
+                style="@style/Widget.MyCarDesk.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="46dp"
                 android:text="@string/shortcut_cancel"
