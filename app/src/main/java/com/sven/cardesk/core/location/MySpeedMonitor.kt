@@ -12,7 +12,10 @@ import android.os.SystemClock
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.utils.Utils
+import org.greenrobot.eventbus.EventBus
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -26,9 +29,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * 参考 CarPhoneExtention 的 MySpeedMonitor。
  */
-object SpeedMonitor : LocationListener {
+object MySpeedMonitor : LocationListener {
 
-    private const val TAG = "SpeedMonitor"
+    private const val TAG = "MySpeedMonitor"
     private const val UPDATE_INTERVAL_MS = 1_000L
     private const val PARKED_SPEED_THRESHOLD_KMH = 1.0f
     private const val MOVING_SPEED_THRESHOLD_KMH = 3.0f
@@ -44,6 +47,8 @@ object SpeedMonitor : LocationListener {
 
     private val listeners = CopyOnWriteArrayList<Listener>()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val preferences by lazy { DesktopPreferences(Utils.getContext()) }
 
     private var appContext: Context? = null
     private var locationManager: LocationManager? = null
@@ -132,7 +137,7 @@ object SpeedMonitor : LocationListener {
         handleSpeed(speedKmh)
     }
 
-    @Deprecated("Deprecated in Java")
+    @Deprecated("Deprecated in Java", ReplaceWith("Unit"))
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
     override fun onProviderEnabled(provider: String) {
@@ -180,14 +185,13 @@ object SpeedMonitor : LocationListener {
     private fun enableNewOrderTts() {
         val context = appContext ?: return
         mainHandler.post {
-            val preferences = DesktopPreferences(context)
             if (preferences.orderAssistantNewOrderTts) {
                 AppLog.i("$TAG 来单语音提示已开启，无需重复开启")
                 return@post
             }
             preferences.orderAssistantNewOrderTts = true
+            EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
             AppLog.i("$TAG 已自动打开 orderAssistantNewOrderTts")
-            ToastUtils.show(context, R.string.speed_monitor_parked_tts_enabled)
         }
     }
 

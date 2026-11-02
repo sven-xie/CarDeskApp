@@ -7,7 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
 import com.sven.cardesk.utils.ToastUtils
+import org.greenrobot.eventbus.EventBus
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.max
@@ -810,8 +812,8 @@ internal class OrderResultManager(
         if (now - lastNewOrderTtsAt < NEW_ORDER_TTS_COOLDOWN_MS) return
         lastNewOrderTtsAt = now
         MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
-        window.showNewOrderWalkingTip()
         host.assistantPreferences?.orderAssistantNewOrderTts = false
+        EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
     }
 
     private companion object {

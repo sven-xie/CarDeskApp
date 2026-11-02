@@ -13,7 +13,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.WindowManager
-import com.sven.cardesk.SecondaryLauncherActivity
+import com.sven.cardesk.ui.SecondaryLauncherActivity
 import com.sven.cardesk.core.log.AppLog
 import kotlin.math.roundToInt
 

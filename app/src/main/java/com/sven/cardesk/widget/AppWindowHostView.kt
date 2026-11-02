@@ -33,7 +33,7 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
-import com.sven.cardesk.SettingsActivity
+import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.core.display.ScrcpyAppLauncher
 import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.log.AppLog
@@ -1356,19 +1356,6 @@ class AppWindowHostView @JvmOverloads constructor(
             tipHideRunnable = hide
             tipHandler.postDelayed(hide, if (highlight) 6_500L else 4_500L)
         }
-    }
-
-    override fun showNewOrderWalkingTip() {
-        AppDialogManager.showConfirm(
-            AppDialogConfig(
-                title = context.getString(R.string.order_assistant_new_order_dialog_title),
-                message = OrderTtsTexts.NEW_ORDER,
-                confirmText = context.getString(R.string.common_dialog_confirm_text)
-            ),
-            onConfirm = {
-                MyMediaTTSHelper.stop()
-            }
-        )
     }
 
     private fun waitInputReady(): Boolean {

@@ -140,6 +140,7 @@ dependencies {
     implementation("com.tencent.bugly:crashreport:4.1.9")
     implementation("com.umeng.umsdk:common:9.5.0")
     implementation("com.umeng.umsdk:asms:1.4.1")
+    implementation("org.greenrobot:eventbus:3.3.1")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

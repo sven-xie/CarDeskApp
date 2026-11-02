@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import com.sven.cardesk.StartActivity
+import com.sven.cardesk.ui.StartActivity
 import com.sven.cardesk.core.log.AppLog
 import java.io.File
 

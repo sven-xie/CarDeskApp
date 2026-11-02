@@ -1,4 +1,4 @@
-package com.sven.cardesk
+package com.sven.cardesk.ui
 
 import android.content.Context
 import android.content.Intent

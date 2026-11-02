@@ -1,10 +1,9 @@
-package com.sven.cardesk
+package com.sven.cardesk.ui
 
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
@@ -29,7 +28,9 @@ import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.radiobutton.MaterialRadioButton
+import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.display.SecondaryDisplayManager
@@ -55,6 +56,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -410,7 +412,7 @@ class SettingsActivity : AppCompatActivity() {
                 .coerceAtLeast(0)
             val pending = pendingNavIndex
             if (pending != null) {
-                val reached = kotlin.math.abs(scrollY - pendingScrollY) <= dp(2) ||
+                val reached = abs(scrollY - pendingScrollY) <= dp(2) ||
                         (pendingScrollY >= maxScroll - dp(2) && scrollY >= maxScroll - dp(2))
                 if (reached) {
                     pendingNavIndex = null
@@ -473,9 +475,9 @@ class SettingsActivity : AppCompatActivity() {
             0
         ) {
             override fun onMove(
-                recyclerView: androidx.recyclerview.widget.RecyclerView,
-                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
-                target: androidx.recyclerview.widget.RecyclerView.ViewHolder
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
             ): Boolean {
                 shortcutAdapter.moveItem(
                     viewHolder.bindingAdapterPosition,
@@ -485,13 +487,13 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             override fun onSwiped(
-                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                viewHolder: RecyclerView.ViewHolder,
                 direction: Int
             ) = Unit
 
             override fun clearView(
-                recyclerView: androidx.recyclerview.widget.RecyclerView,
-                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
             ) {
                 super.clearView(recyclerView, viewHolder)
                 persistShortcutOrder()

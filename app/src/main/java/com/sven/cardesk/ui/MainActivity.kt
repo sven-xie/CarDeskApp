@@ -1,4 +1,4 @@
-package com.sven.cardesk
+package com.sven.cardesk.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -21,15 +21,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -42,10 +42,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import com.sven.cardesk.R
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.location.LocationProvider
-import com.sven.cardesk.core.location.SpeedMonitor
+import com.sven.cardesk.core.location.MySpeedMonitor
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.PerformanceMonitor
 import com.sven.cardesk.core.weather.WeatherInfo
@@ -67,6 +68,7 @@ import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import com.sven.cardesk.ui.helper.MainEventHelper
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
@@ -74,7 +76,6 @@ import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
-import com.sven.cardesk.widget.WindowBoardView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -85,7 +86,6 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.time.times
 
 class MainActivity : AppCompatActivity() {
 
@@ -116,6 +116,8 @@ class MainActivity : AppCompatActivity() {
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private val mainEventHelper by lazy { MainEventHelper() }
 
     private val glassRefreshRunnable = object : Runnable {
         override fun run() {
@@ -175,6 +177,8 @@ class MainActivity : AppCompatActivity() {
             renderMediaState()
         }
 
+        mainEventHelper.start(this)
+
         setupWindowBoard()
         registerOrderAssistantWindows()
         setupDockModules()
@@ -219,7 +223,7 @@ class MainActivity : AppCompatActivity() {
         }
         requestCurrentLocation()
         startWeatherUpdates()
-        SpeedMonitor.start(this)
+        MySpeedMonitor.start(this)
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
         binding.dock.root.post { applyDockScale() }
@@ -274,6 +278,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
         backgroundController.release()
+        mainEventHelper.stop()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -307,7 +312,7 @@ class MainActivity : AppCompatActivity() {
             updateConnectivityStatus()
             requestCurrentLocation()
             startWeatherUpdates()
-            SpeedMonitor.start(this)
+            MySpeedMonitor.start(this)
         }
     }
 
@@ -1324,7 +1329,7 @@ class MainActivity : AppCompatActivity() {
         apps.forEachIndexed { index, app ->
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_preview)
                 isClickable = true
                 isFocusable = true
@@ -1339,7 +1344,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                 textSize = 12f
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { marginStart = dp(6) }
             }

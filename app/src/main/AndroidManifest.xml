@@ -99,7 +99,7 @@
         tools:targetApi="31">
 
         <activity
-            android:name=".StartActivity"
+            android:name=".ui.StartActivity"
             android:alwaysRetainTaskState="true"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:excludeFromRecents="true"
@@ -114,7 +114,7 @@
         </activity>
 
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.MainActivity"
             android:alwaysRetainTaskState="true"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
@@ -124,20 +124,20 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".SettingsActivity"
+            android:name=".ui.SettingsActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".WebViewActivity"
+            android:name=".ui.WebViewActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
             android:screenOrientation="landscape" />
 
         <activity
-            android:name=".FeedbackActivity"
+            android:name=".ui.FeedbackActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
             android:screenOrientation="landscape"
@@ -163,7 +163,7 @@
             android:theme="@style/Theme.MyCarDesk.Translucent" />
 
         <activity
-            android:name=".SecondaryLauncherActivity"
+            android:name=".ui.SecondaryLauncherActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -198,7 +198,7 @@
         </service>
 
         <receiver
-            android:name=".BootReceiver"
+            android:name=".ui.BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

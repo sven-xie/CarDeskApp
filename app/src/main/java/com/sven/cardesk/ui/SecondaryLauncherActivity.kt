@@ -1,4 +1,4 @@
-package com.sven.cardesk
+package com.sven.cardesk.ui
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
