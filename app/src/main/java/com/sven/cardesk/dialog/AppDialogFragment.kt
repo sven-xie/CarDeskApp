@@ -279,7 +279,7 @@ class AppDialogFragment : DialogFragment() {
             cancelVisible -> {
                 binding.appDialogButtons.visibility = View.VISIBLE
                 binding.appDialogCancel.layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                     buttonHeight
                 )
             }
@@ -287,7 +287,7 @@ class AppDialogFragment : DialogFragment() {
             confirmVisible -> {
                 binding.appDialogButtons.visibility = View.VISIBLE
                 binding.appDialogConfirm.layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                     buttonHeight
                 )
             }

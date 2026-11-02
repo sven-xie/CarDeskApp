@@ -459,7 +459,6 @@ class SettingsActivity : AppCompatActivity() {
             this,
             AppDialogConfig(
                 title = getString(R.string.settings_member_qr_title),
-                confirmText = getString(android.R.string.ok),
                 widthDp = 420
             ),
             content = { inflater, parent ->

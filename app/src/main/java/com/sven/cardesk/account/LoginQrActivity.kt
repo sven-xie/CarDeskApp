@@ -52,8 +52,8 @@ class LoginQrActivity : AppCompatActivity() {
         val metrics = resources.displayMetrics
         val maxSize = minOf(
             dp(320),
-            metrics.widthPixels - dp(48),
-            metrics.heightPixels - dp(94)
+            metrics.widthPixels - dp(68),
+            metrics.heightPixels - dp(104)
         ).coerceAtLeast(dp(140))
         binding.qrCard.layoutParams = binding.qrCard.layoutParams.apply {
             width = maxSize
