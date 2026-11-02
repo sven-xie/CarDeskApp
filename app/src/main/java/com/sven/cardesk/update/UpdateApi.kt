@@ -2,6 +2,7 @@ package com.sven.cardesk.update
 
 import com.google.gson.annotations.SerializedName
 import com.sven.cardesk.account.AppConfig
+import com.sven.cardesk.data.BaseBean
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
@@ -18,13 +19,13 @@ data class UpdateInfo(
     val sha256: String? = null,
     val force: Boolean? = null,
     val changelog: String? = null
-)
+) : BaseBean()
 
 data class UpdateEnvelope(
     val code: Int? = null,
     val msg: String? = null,
     val data: UpdateInfo? = null
-)
+) : BaseBean()
 
 interface UpdateApi {
 

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
 import com.sven.cardesk.utils.ToastUtils
@@ -89,6 +90,7 @@ object MySpeedMonitor : LocationListener {
     @SuppressLint("MissingPermission")
     fun start(context: Context) {
         val application = context.applicationContext
+        if (!PrivacyConsent.canInitialize(application, TAG)) return
         appContext = application
         if (locationManager != null) return
         if (!LocationProvider.hasPermission(application)) {

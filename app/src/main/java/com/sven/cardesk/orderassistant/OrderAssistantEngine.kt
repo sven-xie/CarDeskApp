@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.order.MyRobotOrderBean
@@ -109,6 +110,8 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     fun start(context: Context) {
         val application = context.applicationContext
+        // 全局准则：隐私协议同意前，不初始化无障碍、TTS、OCR 等接单助手能力。
+        if (!PrivacyConsent.canInitialize(application, "OrderAssistantEngine")) return
         appContext = application
         if (preferences == null) preferences = DesktopPreferences(application)
         if (voiceManager == null) voiceManager = OrderVoiceInputManager(application)

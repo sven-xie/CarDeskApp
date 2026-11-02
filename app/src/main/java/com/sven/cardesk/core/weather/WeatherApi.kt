@@ -1,6 +1,7 @@
 package com.sven.cardesk.core.weather
 
 import com.google.gson.annotations.SerializedName
+import com.sven.cardesk.data.BaseBean
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
@@ -30,11 +31,11 @@ interface WeatherApi {
 
 data class OpenMeteoResponse(
     @SerializedName("current") val current: CurrentWeather?
-)
+) : BaseBean()
 
 data class CurrentWeather(
     @SerializedName("temperature_2m") val temperature2m: Double?,
     @SerializedName("relative_humidity_2m") val relativeHumidity2m: Int?,
     @SerializedName("weather_code") val weatherCode: Int?,
     @SerializedName("wind_speed_10m") val windSpeed10m: Double?
-)
+) : BaseBean()

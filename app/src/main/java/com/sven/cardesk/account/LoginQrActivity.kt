@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityLoginQrBinding
+import com.sven.cardesk.ui.PrivacyGuard
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.tencent.mm.opensdk.diffdev.DiffDevOAuthFactory
@@ -26,6 +27,7 @@ class LoginQrActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!PrivacyGuard.ensureAgreed(this)) return
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).hide(
             WindowInsetsCompat.Type.systemBars()

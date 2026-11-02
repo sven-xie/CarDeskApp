@@ -17,13 +17,13 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WeChatAuthManager.api.handleIntent(intent, this)
+        WeChatAuthManager.handleIntent(intent, this)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        WeChatAuthManager.api.handleIntent(intent, this)
+        WeChatAuthManager.handleIntent(intent, this)
     }
 
     override fun onReq(req: BaseReq) = Unit

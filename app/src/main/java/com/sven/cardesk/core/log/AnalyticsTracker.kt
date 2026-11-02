@@ -1,6 +1,7 @@
 package com.sven.cardesk.core.log
 
 import android.content.Context
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.umeng.analytics.MobclickAgent
 
 object AnalyticsTracker {
@@ -9,7 +10,9 @@ object AnalyticsTracker {
     private var appContext: Context? = null
 
     fun init(context: Context) {
-        appContext = context.applicationContext
+        val application = context.applicationContext
+        if (!PrivacyConsent.canInitialize(application, "AnalyticsTracker")) return
+        appContext = application
     }
 
     fun track(event: String, params: Map<String, Any?> = emptyMap()) {

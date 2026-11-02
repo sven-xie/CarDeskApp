@@ -2,8 +2,11 @@ package com.sven.cardesk.core
 
 import android.content.Context
 import com.sven.cardesk.BuildConfig
+import com.sven.cardesk.account.WeChatAuthManager
+import com.sven.cardesk.core.location.MySpeedMonitor
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.update.AppUpdateManager
@@ -12,20 +15,30 @@ import com.umeng.analytics.MobclickAgent
 import com.umeng.commonsdk.UMConfigure
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * 第三方 SDK / 插件统一初始化入口。
+ *
+ * 全局准则：必须等用户在隐私弹窗中点击“同意”后才允许调用。
+ * 这里集中处理：Bugly、友盟、定位、微信、应用缓存、更新、隐藏 API。
+ */
 object AppInitializer {
 
     private val initialized = AtomicBoolean(false)
 
     fun initialize(context: Context) {
+        val appContext = context.applicationContext
+        // 防御性检查：未同意隐私协议时不允许任何插件初始化。
+        if (!PrivacyConsent.canInitialize(appContext, "AppInitializer")) return
         if (!initialized.compareAndSet(false, true)) return
         AppLog.i("AppInitializer 开始初始化")
-        val appContext = context.applicationContext
         HiddenApiAccess.allow()
         AnalyticsTracker.init(appContext)
         // 在后台预热已安装应用缓存，使下次启动时快捷启动栏可以直接从磁盘渲染。
         AppRepository.get(appContext).warmUp()
         initBugly(appContext)
         initUmeng(appContext)
+        WeChatAuthManager.init(appContext)
+        MySpeedMonitor.start(appContext)
         AppUpdateManager.start(appContext)
         AppLog.i("AppInitializer 初始化完成（用户已同意隐私协议）")
     }

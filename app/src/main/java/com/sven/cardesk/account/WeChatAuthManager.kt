@@ -1,22 +1,61 @@
 package com.sven.cardesk.account
 
+import android.content.Context
+import android.content.Intent
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.utils.Utils
 import com.tencent.mm.opensdk.modelmsg.SendAuth
 import com.tencent.mm.opensdk.openapi.IWXAPI
+import com.tencent.mm.opensdk.openapi.IWXAPIEventHandler
 import com.tencent.mm.opensdk.openapi.WXAPIFactory
 
 object WeChatAuthManager {
 
-    val api: IWXAPI by lazy {
-        WXAPIFactory.createWXAPI(Utils.getContext(), AppConfig.WECHAT_APP_ID, false).apply {
-            registerApp(AppConfig.WECHAT_APP_ID)
+    @Volatile
+    private var wxApi: IWXAPI? = null
+
+    /**
+     * 初始化微信 SDK。
+     * 全局准则：必须在隐私协议同意后调用；未同意时直接跳过。
+     */
+    fun init(context: Context) {
+        if (wxApi != null) return
+        val appContext = context.applicationContext
+        if (!PrivacyConsent.canInitialize(appContext, "WeChatAuthManager")) return
+        runCatching {
+            wxApi = WXAPIFactory.createWXAPI(appContext, AppConfig.WECHAT_APP_ID, false).apply {
+                registerApp(AppConfig.WECHAT_APP_ID)
+            }
+            AppLog.i("WeChatAuthManager 初始化完成")
+        }.onFailure {
+            AppLog.w("WeChatAuthManager 初始化失败：${it.message}")
         }
+    }
+
+    private fun requireApi(): IWXAPI? {
+        if (wxApi == null) {
+            // 兜底：正常情况下 AppInitializer 已经初始化；这里再检查一次隐私状态。
+            init(Utils.getContext())
+        }
+        return wxApi
     }
 
     var listener: ((String?) -> Unit)? = null
 
+    /** 把微信回调 Intent 交给 SDK 处理。 */
+    fun handleIntent(intent: Intent?, handler: IWXAPIEventHandler) {
+        val api = requireApi() ?: return
+        if (intent == null) return
+        api.handleIntent(intent, handler)
+    }
+
     fun sendAuth(): Boolean {
+        val api = requireApi()
+        if (api == null) {
+            AppLog.w("WeChatAuthManager 微信 SDK 未初始化")
+            return false
+        }
         if (!api.isWXAppInstalled) {
             AppLog.w("WeChatAuthManager 未安装微信客户端，无法发起授权")
             return false

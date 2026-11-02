@@ -89,6 +89,7 @@ import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
+    private var privacyReady = false
     private lateinit var binding: ActivityMainBinding
     private lateinit var preferences: DesktopPreferences
     private lateinit var backgroundController: DesktopBackgroundController
@@ -152,6 +153,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 全局准则：所有插件初始化都必须在隐私协议同意后进行。
+        // MainActivity 被直接拉起（adb / 最近任务）时，先回到隐私确认页。
+        if (!PrivacyGuard.ensureAgreed(this)) return
+        privacyReady = true
         AppLog.i("MainActivity onCreate")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -196,6 +201,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!privacyReady) return
         AppLog.i("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
         refreshGlassBackdrop()
@@ -258,6 +264,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (!privacyReady) return
         AppLog.i("MainActivity onPause 退到后台，暂停媒体与天气监听")
         OrderAssistantEngine.stop()
         mediaSessionMonitor.stop()
@@ -270,6 +277,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (!privacyReady) return
         OrderAssistantEngine.stop()
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
         weatherJob?.cancel()

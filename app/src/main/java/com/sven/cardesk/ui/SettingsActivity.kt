@@ -60,6 +60,7 @@ import kotlin.math.abs
 
 class SettingsActivity : AppCompatActivity() {
 
+    private var privacyReady = false
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var preferences: DesktopPreferences
     private val appRepository by lazy { AppRepository.get(this) }
@@ -92,6 +93,8 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!PrivacyGuard.ensureAgreed(this)) return
+        privacyReady = true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -123,6 +126,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!privacyReady) return
         setupThemeSelection()
         updateAccount()
         updateSecondaryStatus()
@@ -132,11 +136,13 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (!privacyReady) return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        if (!privacyReady) return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
     }
 

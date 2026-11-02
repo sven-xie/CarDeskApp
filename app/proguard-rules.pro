@@ -1,0 +1,136 @@
+# ============================================================
+# MyCarDesk R8 / ProGuard 规则
+#
+# 基础规则使用 Android SDK 默认的 proguard-android.txt（-dontoptimize），
+# 只做代码裁剪 + 混淆，避免 Android 14 上 Kotlin 集合字节码优化引发的
+# IllegalAccessError。下面仅保留反射 / 序列化 / 第三方 SDK 真正需要的类。
+# ============================================================
+
+# 保留行号，Bugly 崩溃堆栈可读
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Gson / Retrofit / EventBus 依赖的注解与泛型签名
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
+-keepattributes *Annotation*
+
+# 不做字节码优化，规避平台运行时兼容问题
+-dontoptimize
+
+# ------------------------------------------------------------
+# Gson：网络响应 / 本地缓存模型
+# R8 可以混淆类名，但不能改字段名，否则 JSON 解析会失败。
+# ------------------------------------------------------------
+# 网络 / 缓存模型：Gson 依赖字段名与类本身，必须保留
+-keep public class * extends com.sven.cardesk.data.BaseBean { *; }
+
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+-dontwarn com.google.gson.**
+
+# ------------------------------------------------------------
+# Retrofit / OkHttp
+# ------------------------------------------------------------
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-keepclasseswithmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+-dontwarn retrofit2.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# ------------------------------------------------------------
+# 微信 SDK / 微信回调
+# ------------------------------------------------------------
+-keep class com.tencent.mm.opensdk.** { *; }
+-keep class com.tencent.wxop.** { *; }
+-keep class com.tencent.mm.sdk.** { *; }
+-keep class com.sven.cardesk.wxapi.** { *; }
+-dontwarn com.tencent.mm.**
+-dontwarn com.tencent.wxop.**
+
+# ------------------------------------------------------------
+# Bugly
+# ------------------------------------------------------------
+-keep class com.tencent.bugly.** { *; }
+-dontwarn com.tencent.bugly.**
+
+# ------------------------------------------------------------
+# 友盟统计
+# ------------------------------------------------------------
+-keep class com.umeng.** { *; }
+-keep class com.uc.** { *; }
+-keep class com.efs.** { *; }
+-keep class com.umeng.commonsdk.** { *; }
+-keep class com.umeng.analytics.** { *; }
+-dontwarn com.umeng.**
+-dontwarn com.uc.**
+-dontwarn com.efs.**
+
+# ------------------------------------------------------------
+# ML Kit 中文 OCR
+# ------------------------------------------------------------
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+# ------------------------------------------------------------
+# JavaMail（日志反馈邮件）
+# JavaMail 通过 META-INF/javamail.providers 和 handler 字符串反射加载实现类。
+# ------------------------------------------------------------
+-keep class javax.mail.** { *; }
+-keep class javax.activation.** { *; }
+-keep class com.sun.mail.** { *; }
+-keep class com.sun.activation.** { *; }
+-keep class com.sun.mail.handlers.** { *; }
+-dontwarn javax.mail.**
+-dontwarn javax.activation.**
+-dontwarn com.sun.mail.**
+-dontwarn com.sun.activation.**
+-dontwarn org.eclipse.angus.**
+-dontwarn javax.security.**
+
+# ------------------------------------------------------------
+# EventBus：@Subscribe 方法通过注解反射注册
+# ------------------------------------------------------------
+-keepclassmembers class * {
+    @org.greenrobot.eventbus.Subscribe <methods>;
+}
+-keep enum org.greenrobot.eventbus.ThreadMode { *; }
+-dontwarn org.greenrobot.eventbus.**
+
+# ------------------------------------------------------------
+# 系统组件：清单中声明但仍显式保留，避免被裁剪
+# ------------------------------------------------------------
+# FragmentManager 通过反射重建 Fragment，必须保留无参构造
+-keep public class * extends androidx.fragment.app.Fragment {
+    public <init>();
+}
+-keep public class * extends android.app.Fragment {
+    public <init>();
+}
+# XML 中声明的自定义 View 通过反射实例化
+-keep public class * extends android.view.View {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
+
+-keep class com.sven.cardesk.ui.BootReceiver { *; }
+-keep class com.sven.cardesk.update.UpdateInstallReceiver { *; }
+-keep class com.sven.cardesk.media.MediaNotificationListenerService { *; }
+-keep class com.sven.cardesk.orderassistant.OrderAccessibilityService { *; }
+-keep class com.sven.cardesk.wxapi.WXEntryActivity { *; }
+
+# 可访问性服务配置 / 资源类
+-keep class com.sven.cardesk.R$xml { *; }

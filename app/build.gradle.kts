@@ -78,11 +78,16 @@ android {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // Keep R8 disabled: the optimized Kotlin collections triggered an
-            // IllegalAccessError on the Android 14 platform runtime.
+            // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
+            // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
+            // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
             optimization {
-                enable = false
+                enable = true
+                keepRules {
+                    includeDefault = true
+                }
             }
+            proguardFiles("proguard-rules.pro")
         }
     }
     compileOptions {

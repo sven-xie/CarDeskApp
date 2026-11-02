@@ -8,4 +8,4 @@ data class AppInfo(
     val icon: Drawable,
     val isSystem: Boolean = false,
     val popularity: Int = 0
-)
+) : BaseBean()

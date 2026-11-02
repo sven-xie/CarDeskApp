@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,9 +39,10 @@ object AppUpdateManager {
 
     fun start(context: Context) {
         if (started) return
+        val appContext = context.applicationContext
+        if (!PrivacyConsent.canInitialize(appContext, "AppUpdateManager")) return
         started = true
         AppLog.i("AppUpdateManager 启动定时检查更新")
-        val appContext = context.applicationContext
         scope.launch {
             delay(UpdateConfig.INITIAL_DELAY_MS)
             while (isActive) {

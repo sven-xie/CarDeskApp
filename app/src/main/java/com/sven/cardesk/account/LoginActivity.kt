@@ -16,6 +16,7 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityLoginBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.ui.PrivacyGuard
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!PrivacyGuard.ensureAgreed(this)) return
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).hide(
             WindowInsetsCompat.Type.systemBars()
