@@ -373,9 +373,9 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountSubtitle.text = getString(R.string.settings_account_logged_in_hint)
             binding.accountAction.text = getString(R.string.settings_logout)
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.accent_gray)
+                ContextCompat.getColor(this, R.color.card_surface_alt)
             )
-            binding.accountAction.setIconResource(R.drawable.ic_settings)
+            binding.accountAction.setIconResource(0)
             updateMemberUi()
         } else {
             binding.accountName.text = getString(R.string.settings_account_unlogged)
@@ -384,7 +384,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.common_main_btn_bg)
             )
-            binding.accountAction.setIconResource(R.drawable.ic_wechat)
+            binding.accountAction.setIconResource(R.drawable.ic_login_wechat)
         }
     }
 

@@ -208,8 +208,8 @@
 
                             <FrameLayout
                                 android:id="@+id/accountAvatarBox"
-                                android:layout_width="56dp"
-                                android:layout_height="56dp"
+                                android:layout_width="46dp"
+                                android:layout_height="46dp"
                                 android:background="@drawable/bg_circle"
                                 android:backgroundTint="@color/wechat_green"
                                 android:clipToOutline="true"
@@ -251,7 +251,8 @@
                                     android:layout_marginTop="3dp"
                                     android:text="@string/settings_account_hint"
                                     android:textColor="@color/text_secondary"
-                                    android:textSize="13sp" />
+                                    android:textSize="13sp"
+                                    android:visibility="gone" />
                             </LinearLayout>
 
                             <com.google.android.material.button.MaterialButton
