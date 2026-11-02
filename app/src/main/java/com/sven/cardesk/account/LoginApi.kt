@@ -46,10 +46,10 @@ data class LoginData(
 
 interface LoginApi {
 
-    @POST("yunphone/agora/getWxTicketInfo")
+    @POST("cardesk/agora/getWxTicketInfo")
     suspend fun getTicket(@Body request: TicketRequest): TicketEnvelope
 
-    @POST("yunphone/mycar/login")
+    @POST("cardesk/mycar/login")
     suspend fun login(@Body request: LoginRequest): LoginEnvelope
 
     companion object {
