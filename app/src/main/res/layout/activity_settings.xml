@@ -276,9 +276,10 @@
                                 android:layout_height="32dp"
                                 android:text="@string/settings_logout"
                                 android:textAllCaps="false"
-                                android:textColor="@color/white"
+                                android:textColor="@color/text_primary"
                                 android:textSize="11sp"
                                 android:textStyle="normal"
+                                android:visibility="gone"
                                 app:backgroundTint="@color/card_surface_alt"
                                 app:cornerRadius="8dp"
                                 app:iconTint="@color/white" />

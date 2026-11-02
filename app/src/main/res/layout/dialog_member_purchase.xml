@@ -73,7 +73,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:background="@drawable/bg_pay_method"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="10dp">
@@ -82,7 +81,7 @@
                     android:layout_width="22dp"
                     android:layout_height="22dp"
                     android:contentDescription="@string/settings_member_pay_alipay"
-                    android:src="@drawable/ic_alipay" />
+                    android:src="@drawable/ic_pay_ali" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -106,7 +105,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:background="@drawable/bg_pay_method"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="10dp">
@@ -115,7 +113,7 @@
                     android:layout_width="22dp"
                     android:layout_height="22dp"
                     android:contentDescription="@string/settings_member_pay_wechat"
-                    android:src="@drawable/ic_wechat" />
+                    android:src="@drawable/ic_pay_wechat" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -138,12 +136,14 @@
                 android:id="@+id/memberAgreementCheck"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
                 android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
                 android:minHeight="0dp"
                 android:text="@string/settings_member_agreement"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp"
-                app:buttonTint="@color/accent_orange" />
+                android:textSize="12sp"
+                app:buttonTint="@color/accent_cyan" />
         </LinearLayout>
     </ScrollView>
 
@@ -159,12 +159,13 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/memberPayButton"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="56dp"
             android:enabled="false"
             android:text="@string/settings_member_pay_now_plain"
             android:textAllCaps="false"
             android:textColor="@color/white"
-            android:textSize="15sp"
+            android:textSize="16sp"
+            android:textStyle="bold"
             app:backgroundTint="@color/common_main_btn_bg"
             app:cornerRadius="16dp" />
     </LinearLayout>

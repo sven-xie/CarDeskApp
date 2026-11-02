@@ -101,12 +101,6 @@ class MemberPurchaseDialog(
 
     private fun updatePayMethodUi() {
         val alipaySelected = payType == PAY_TYPE_ALIPAY
-        binding.memberPayAlipay.setBackgroundResource(
-            if (alipaySelected) R.drawable.bg_pay_method_selected else R.drawable.bg_pay_method
-        )
-        binding.memberPayWechat.setBackgroundResource(
-            if (alipaySelected) R.drawable.bg_pay_method else R.drawable.bg_pay_method_selected
-        )
         binding.memberPayAlipayCheck.setImageResource(
             if (alipaySelected) R.drawable.ic_multi_check_checked
             else R.drawable.bg_multi_check_unchecked
@@ -165,7 +159,9 @@ class MemberPurchaseDialog(
             showAgreementDialog()
             return
         }
-        if (LoginStore.token(activity).isNullOrBlank() || LoginStore.userName(activity).isNullOrBlank()) {
+        if (LoginStore.token(activity).isNullOrBlank() || LoginStore.userName(activity)
+                .isNullOrBlank()
+        ) {
             ToastUtils.show(activity, R.string.settings_member_login_required)
             return
         }

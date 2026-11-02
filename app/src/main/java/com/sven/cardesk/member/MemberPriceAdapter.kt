@@ -14,7 +14,8 @@ class MemberPriceAdapter(
     private val onSelect: (MemberPrice) -> Unit
 ) : RecyclerView.Adapter<MemberPriceAdapter.PriceViewHolder>() {
 
-    private var selectedIndex: Int = initialSelectedIndex.coerceIn(0, (prices.size - 1).coerceAtLeast(0))
+    private var selectedIndex: Int =
+        initialSelectedIndex.coerceIn(0, (prices.size - 1).coerceAtLeast(0))
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PriceViewHolder {
         val binding = ItemMemberPriceBinding.inflate(
@@ -51,7 +52,7 @@ class MemberPriceAdapter(
 
             binding.root.strokeColor = ContextCompat.getColor(
                 context,
-                if (selected) R.color.accent_orange else R.color.card_stroke
+                if (selected) R.color.accent_blue else R.color.card_stroke
             )
             binding.root.strokeWidth =
                 ((if (selected) 2 else 1) * context.resources.displayMetrics.density).toInt()
