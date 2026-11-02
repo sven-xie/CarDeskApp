@@ -394,16 +394,12 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.wechat_green)
             )
-            binding.accountAvatarIcon.visibility = View.VISIBLE
-            binding.accountAvatarImage.visibility = View.GONE
-            binding.accountAvatarImage.setImageDrawable(null)
             return
         }
 
         binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
             ContextCompat.getColor(this, R.color.card_surface_alt)
         )
-        binding.accountAvatarIcon.visibility = View.GONE
         showDefaultAccountAvatar()
 
         val avatar = LoginStore.avatar(this)
