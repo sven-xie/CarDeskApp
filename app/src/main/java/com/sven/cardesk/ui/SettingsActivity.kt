@@ -337,27 +337,26 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupAccount() {
         updateAccount()
         binding.accountAction.setOnClickListener {
-            if (LoginStore.isLoggedIn(this)) {
-                AppDialogManager.showConfirm(
-                    this,
-                    AppDialogConfig(
-                        title = getString(R.string.settings_logout),
-                        message = getString(R.string.settings_logout_confirm),
-                        cancelText = getString(android.R.string.cancel),
-                        confirmText = getString(R.string.settings_logout)
-                    ),
-                    onConfirm = {
-                        AppLog.i("SettingsActivity 用户确认退出登录")
-                        LoginStore.clear(this)
-                        MemberStore.clear(this)
-                        lastMemberRefreshAt = 0L
-                        updateAccount()
-                    }
-                )
-            } else {
-                AppLog.i("SettingsActivity 跳转登录页")
-                startActivity(Intent(this, LoginActivity::class.java))
-            }
+            AppLog.i("SettingsActivity 跳转登录页")
+            startActivity(Intent(this, LoginActivity::class.java))
+        }
+        binding.accountActionQuit.setOnClickListener {
+            AppDialogManager.showConfirm(
+                this,
+                AppDialogConfig(
+                    title = getString(R.string.settings_logout),
+                    message = getString(R.string.settings_logout_confirm),
+                    cancelText = getString(android.R.string.cancel),
+                    confirmText = getString(R.string.settings_logout)
+                ),
+                onConfirm = {
+                    AppLog.i("SettingsActivity 用户确认退出登录")
+                    LoginStore.clear(this)
+                    MemberStore.clear(this)
+                    lastMemberRefreshAt = 0L
+                    updateAccount()
+                }
+            )
         }
         binding.memberQrButton.setOnClickListener { showMemberQr() }
         binding.memberBuyButton.setOnClickListener { showMemberPurchase() }
@@ -375,7 +374,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.card_surface_alt)
             )
-            binding.accountAction.setIconResource(0)
+            binding.accountAction.visibility = View.GONE
+            binding.accountActionQuit.visibility = View.VISIBLE
             updateMemberUi()
         } else {
             binding.accountName.text = getString(R.string.settings_account_unlogged)
@@ -384,7 +384,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.common_main_btn_bg)
             )
-            binding.accountAction.setIconResource(R.drawable.ic_login_wechat)
+            binding.accountAction.visibility = View.VISIBLE
+            binding.accountActionQuit.visibility = View.GONE
         }
     }
 
@@ -394,6 +395,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.wechat_green)
             )
+            binding.accountAvatarImage.setImageResource(R.mipmap.ic_launcher)
             return
         }
 

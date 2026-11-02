@@ -208,8 +208,8 @@
 
                             <FrameLayout
                                 android:id="@+id/accountAvatarBox"
-                                android:layout_width="46dp"
-                                android:layout_height="46dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
                                 android:background="@drawable/bg_circle"
                                 android:backgroundTint="@color/wechat_green"
                                 android:clipToOutline="true"
@@ -258,16 +258,29 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/accountAction"
                                 android:layout_width="wrap_content"
-                                android:layout_height="48dp"
+                                android:layout_height="52dp"
+                                android:paddingStart="30dp"
+                                android:paddingEnd="30dp"
                                 android:text="@string/settings_login_wechat"
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
-                                android:textSize="13sp"
+                                android:textSize="15sp"
+                                android:textStyle="bold"
                                 app:backgroundTint="@color/common_main_btn_bg"
                                 app:cornerRadius="14dp"
-                                app:icon="@drawable/ic_wechat"
-                                app:iconGravity="textStart"
-                                app:iconPadding="6dp"
+                                app:iconTint="@color/white" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/accountActionQuit"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:text="@string/settings_logout"
+                                android:textAllCaps="false"
+                                android:textColor="@color/white"
+                                android:textSize="11sp"
+                                android:textStyle="normal"
+                                app:backgroundTint="@color/card_surface_alt"
+                                app:cornerRadius="8dp"
                                 app:iconTint="@color/white" />
                         </LinearLayout>
 
@@ -327,7 +340,7 @@
                                     android:text="@string/settings_member_qr"
                                     android:textAllCaps="false"
                                     android:textColor="@color/text_primary"
-                                    android:textSize="13sp"
+                                    android:textSize="14sp"
                                     app:backgroundTint="@color/card_surface_alt"
                                     app:cornerRadius="14dp"
                                     app:icon="@drawable/ic_qr_code"
@@ -344,7 +357,7 @@
                                     android:text="@string/settings_member_buy"
                                     android:textAllCaps="false"
                                     android:textColor="@color/white"
-                                    android:textSize="13sp"
+                                    android:textSize="14sp"
                                     app:backgroundTint="@color/common_main_btn_bg"
                                     app:cornerRadius="14dp" />
                             </LinearLayout>
