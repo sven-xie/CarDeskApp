@@ -11,7 +11,7 @@ object UpdateRepository {
 
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
         val versionCode = currentVersionCode(context)
-        val url = "${UpdateConfig.MANIFEST_URL}?packageName=${context.packageName}" +
+        val url = "${UpdateConfig.manifestUrl()}?packageName=${context.packageName}" +
                 "&versionCode=$versionCode"
         AppLog.i("UpdateRepository 开始检查更新，当前版本：$versionCode")
         val envelope = runCatching { api.check(url) }

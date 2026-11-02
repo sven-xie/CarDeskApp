@@ -30,6 +30,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.radiobutton.MaterialRadioButton
+import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginActivity
 import com.sven.cardesk.account.LoginStore
@@ -828,6 +829,54 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
+    private fun setupTestServerSetting() {
+        if (!BuildConfig.DEBUG) {
+            binding.testServerRow.visibility = View.GONE
+            return
+        }
+        binding.testServerRow.visibility = View.VISIBLE
+        updateTestServerValue()
+        binding.testServerRow.setOnClickListener { showTestServerDialog() }
+    }
+
+    private fun updateTestServerValue() {
+        binding.testServerValue.text = preferences.testServerAddress.ifBlank {
+            getString(R.string.settings_test_server_empty)
+        }
+    }
+
+    private fun showTestServerDialog() {
+        var inputView: EditText? = null
+        AppDialogManager.showCustom(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.settings_test_server),
+                message = getString(R.string.settings_test_server_summary),
+                cancelText = getString(android.R.string.cancel),
+                confirmText = getString(android.R.string.ok),
+                widthDp = 480
+            ),
+            content = { _, _ ->
+                EditText(this).apply {
+                    setText(preferences.testServerAddress)
+                    setSelection(text.length)
+                    hint = getString(R.string.settings_test_server_hint)
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_VARIATION_URI
+                    setSingleLine()
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    inputView = this
+                }
+            },
+            onConfirm = {
+                preferences.testServerAddress =
+                    inputView?.text?.toString()?.trim().orEmpty()
+                updateTestServerValue()
+                ToastUtils.show(this, R.string.settings_test_server_saved)
+            }
+        )
+    }
+
     private fun setupAbout() {
         val packageInfo = runCatching {
             @Suppress("DEPRECATION")
@@ -836,6 +885,7 @@ class SettingsActivity : AppCompatActivity() {
         val version = packageInfo?.versionName ?: "1.0"
         binding.versionText.text = getString(R.string.settings_version_edition, version)
         updateLastUpdateText()
+        setupTestServerSetting()
 
         binding.checkUpdateButton.setOnClickListener { checkForUpdate() }
         binding.feedbackButton.setOnClickListener {

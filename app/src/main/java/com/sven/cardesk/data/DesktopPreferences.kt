@@ -78,6 +78,16 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_PRIVACY_AGREED, value).apply()
         }
 
+    /**
+     * 调试版测试服务器地址（IP 或完整 baseUrl）。
+     * 仅 BuildConfig.DEBUG 下参与接口地址解析；release 版本始终使用正式服务器。
+     */
+    var testServerAddress: String
+        get() = preferences.getString(KEY_TEST_SERVER_ADDRESS, "").orEmpty()
+        set(value) {
+            preferences.edit().putString(KEY_TEST_SERVER_ADDRESS, value.trim()).apply()
+        }
+
     var lastUpdateCheckAt: Long
         get() = preferences.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) {
@@ -229,6 +239,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
+        private const val KEY_TEST_SERVER_ADDRESS = "test_server_address"
         private const val KEY_ORDER_ASSISTANT_ENABLED = "order_assistant_enabled"
         private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"
         private const val KEY_ORDER_ASSISTANT_VOICE_INPUT = "order_assistant_voice_input"
