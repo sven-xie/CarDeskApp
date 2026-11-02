@@ -6,6 +6,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import com.sven.cardesk.BuildConfig
+import com.sven.cardesk.data.BaseBean
 import java.nio.ByteBuffer
 
 /**
@@ -141,12 +142,12 @@ data class OrderTextLine(
     val text: String,
     val rect: Rect,
     val confidence: Float
-)
+) : BaseBean()
 
 data class OrderTextGroup(
     val text: String,
     val lines: List<OrderTextLine>
-)
+) : BaseBean()
 
 data class OrderClassification(
     val type: Int,
@@ -154,7 +155,7 @@ data class OrderClassification(
     val rect: Rect,
     val fromType: Int,
     var tip: String = ""
-)
+) : BaseBean()
 
 interface OrderAssistantWindow {
     val orderPackageName: String?
@@ -215,7 +216,7 @@ data class RioHashEntry(
     val hashTop: Float,
     val hashRight: Float,
     val hashBottom: Float
-)
+) : BaseBean()
 
 /**
  * 所有窗口共享的 OCR 队列中的一次识别请求（对应 CarPhoneExtention 的 RobotOrderOcrBean）。
@@ -233,7 +234,7 @@ data class OcrEventEntry(
     /** 入队时的窗口布局版本；窗口尺寸变化后旧事件会失效。 */
     val layoutGeneration: Int = 0,
     val requestAt: Long = System.currentTimeMillis(),
-) {
+) : BaseBean() {
     /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
     val fullPage: Boolean
         get() = OrderTypes.isCaptureWhole(fromType) ||
@@ -283,7 +284,7 @@ data class OrderWindowState(
     var rioHashChangeValue: Float = 0.01F,
     /** 窗口尺寸 / 布局版本；变化后需要丢弃旧尺寸下的识别结果并重新识别。 */
     var layoutGeneration: Int = 0,
-) {
+) : BaseBean() {
     init {
         isDriverApp = OrderTypes.isDriverApp(packageName)
         rioHashChangeValue = if (packageName == OrderTypes.PACKAGE_UCAR) {

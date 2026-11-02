@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.order.AccessibilityServiceHelper
+import com.sven.cardesk.data.BaseBean
 
 /**
  * 订单助手的可选加速器。
@@ -160,7 +161,7 @@ class OrderAccessibilityService : AccessibilityService() {
         val text: String,
         val rect: Rect,
         val confidence: Float
-    )
+    ) : BaseBean()
 
     private fun collect(
         node: AccessibilityNodeInfo?,

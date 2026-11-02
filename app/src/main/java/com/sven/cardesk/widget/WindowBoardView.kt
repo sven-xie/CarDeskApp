@@ -26,6 +26,7 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,7 +41,7 @@ class WindowBoardView @JvmOverloads constructor(
         val id: Long,
         val binding: WindowAppBinding,
         var packageName: String? = null
-    )
+    ) : BaseBean()
 
     private val windowAdapter = WindowAdapter()
     private val recycler = RecyclerView(context).apply {

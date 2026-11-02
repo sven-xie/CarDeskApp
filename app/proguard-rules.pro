@@ -19,12 +19,13 @@
 -dontoptimize
 
 # ------------------------------------------------------------
-# Gson：网络响应 / 本地缓存模型
-# R8 可以混淆类名，但不能改字段名，否则 JSON 解析会失败。
+# 数据模型：所有 data class 统一继承 BaseBean
+# 保持类、字段、构造器，供 Gson / EventBus / 序列化反射使用
 # ------------------------------------------------------------
-# 网络 / 缓存模型：Gson 依赖字段名与类本身，必须保留
--keep public class * extends com.sven.cardesk.data.BaseBean { *; }
+-keep class com.sven.cardesk.data.BaseBean { *; }
+-keep class * extends com.sven.cardesk.data.BaseBean { *; }
 
+# Gson 注解字段与泛型 TypeToken
 -keepclassmembers,allowobfuscation class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }

@@ -3,6 +3,7 @@ package com.sven.cardesk.orderassistant
 import android.graphics.Rect
 import com.sven.cardesk.order.MyRobotOrderHelper
 import com.sven.cardesk.order.MyRobotOrderRuleBean
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.max
 
 /**
@@ -13,7 +14,7 @@ import kotlin.math.max
  */
 object OrderTextRules {
 
-    private data class Rule(val type: Int, val keywords: List<String>)
+    private data class Rule(val type: Int, val keywords: List<String>) : BaseBean()
 
     /**
      * 规则关键字以复制过来的 [MyRobotOrderRuleBean] 为准

@@ -15,6 +15,7 @@ import android.view.Display
 import android.view.WindowManager
 import com.sven.cardesk.ui.SecondaryLauncherActivity
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.roundToInt
 
 object SecondaryDisplayManager {
@@ -31,14 +32,14 @@ object SecondaryDisplayManager {
         val name: String,
         val width: Int,
         val height: Int
-    )
+    ) : BaseBean()
 
     sealed interface LaunchResult {
-        data class LaunchedSecondary(val displayName: String) : LaunchResult
-        data class LaunchedPrimaryDebug(val appName: String) : LaunchResult
+        data class LaunchedSecondary(val displayName: String) : BaseBean(), LaunchResult
+        data class LaunchedPrimaryDebug(val appName: String) : BaseBean(), LaunchResult
         data object NoSecondary : LaunchResult
         data object NoLaunchIntent : LaunchResult
-        data class Failed(val message: String) : LaunchResult
+        data class Failed(val message: String) : BaseBean(), LaunchResult
     }
 
     fun getSecondaryDisplay(context: Context): Display? {

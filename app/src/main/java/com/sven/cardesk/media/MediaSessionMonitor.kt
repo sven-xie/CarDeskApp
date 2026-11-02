@@ -15,6 +15,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 
 class MediaSessionMonitor(
     context: Context,
@@ -27,7 +28,7 @@ class MediaSessionMonitor(
         val artwork: Bitmap?,
         val isPlaying: Boolean,
         val packageName: String?
-    )
+    ) : BaseBean()
 
     private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())

@@ -13,6 +13,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 import java.io.File
 import java.util.ArrayDeque
 import java.util.Locale
@@ -47,7 +48,7 @@ object MyMediaTTSHelper {
         val type: String,
         val text: String,
         val volume: Float
-    )
+    ) : BaseBean()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<Item>()

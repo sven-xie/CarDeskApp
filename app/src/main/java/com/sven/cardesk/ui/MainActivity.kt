@@ -76,6 +76,7 @@ import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.GlassView
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
+import com.sven.cardesk.data.BaseBean
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -541,7 +542,7 @@ class MainActivity : AppCompatActivity() {
         val performance: DockModulePerformanceBinding,
         val media: DockModuleMediaBinding,
         val clock: DockModuleClockBinding
-    )
+    ) : BaseBean()
 
     private fun setupDockModules() {
         val bar = binding.dock.dockBar

@@ -3,6 +3,7 @@ package com.sven.cardesk.core.weather
 import android.content.Context
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.roundToInt
 
 data class WeatherInfo(
@@ -11,7 +12,7 @@ data class WeatherInfo(
     val iconRes: Int,
     val humidityPercent: Int?,
     val windSpeedKmh: Double?
-)
+) : BaseBean()
 
 object WeatherRepository {
 

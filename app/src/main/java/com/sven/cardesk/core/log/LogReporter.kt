@@ -7,6 +7,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.sven.cardesk.data.BaseBean
 
 object LogReporter {
 
@@ -16,7 +17,7 @@ object LogReporter {
         val success: Boolean,
         val file: File?,
         val error: String? = null
-    )
+    ) : BaseBean()
 
     suspend fun send(context: Context, summary: String, contact: String): SendResult {
         AppLog.i("LogReporter 开始上报日志反馈")

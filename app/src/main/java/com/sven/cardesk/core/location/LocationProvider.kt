@@ -14,10 +14,11 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 
 object LocationProvider {
 
-    data class Coordinates(val latitude: Double, val longitude: Double)
+    data class Coordinates(val latitude: Double, val longitude: Double) : BaseBean()
 
     private val defaultCoordinates = Coordinates(24.73, 118.17)
 

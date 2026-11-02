@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.input.InputClient
+import com.sven.cardesk.data.BaseBean
 
 /**
  * 面向拒绝 `startActivity(...setLaunchDisplayId())` 的应用的兼容启动器。
@@ -26,7 +27,7 @@ object ScrcpyAppLauncher {
         val success: Boolean,
         val usedPrivilegedPath: Boolean,
         val message: String? = null
-    )
+    ) : BaseBean()
 
     fun launch(
         context: Context,

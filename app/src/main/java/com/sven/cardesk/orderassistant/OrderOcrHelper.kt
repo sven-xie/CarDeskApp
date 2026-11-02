@@ -9,6 +9,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.sven.cardesk.core.base.CommonLogUtils
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -111,7 +112,7 @@ object OrderOcrHelper {
         val right: Float,
         val center: Float,
         val isBlack: Boolean = false
-    )
+    ) : BaseBean()
 
     private fun quantize(value: Float): Float {
         return (value.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255) / 255f

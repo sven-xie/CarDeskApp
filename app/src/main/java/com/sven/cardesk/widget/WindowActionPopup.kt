@@ -17,6 +17,7 @@ import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.DialogWindowActionsBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.min
 
 data class WindowAction(
@@ -24,7 +25,7 @@ data class WindowAction(
     val iconRes: Int,
     val iconColorRes: Int,
     val onClick: () -> Unit
-)
+) : BaseBean()
 
 /**
  * 浮动窗口手柄使用的小型锚定弹窗。

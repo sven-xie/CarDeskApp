@@ -318,7 +318,7 @@ class AppRepository private constructor(context: Context) {
     private data class CacheEnvelope(
         val version: Int,
         val apps: List<CachedAppEntry>?
-    )
+    ) : BaseBean()
 
     private data class CachedAppEntry(
         val packageName: String,
@@ -326,7 +326,7 @@ class AppRepository private constructor(context: Context) {
         val isSystem: Boolean,
         val popularity: Int,
         val lastUpdateTime: Long
-    )
+    ) : BaseBean()
 
     companion object {
         private const val CACHE_DIR = "app_cache"

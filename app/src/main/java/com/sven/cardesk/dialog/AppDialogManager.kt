@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
 import com.sven.cardesk.utils.LifecycleUtils
+import com.sven.cardesk.data.BaseBean
 import java.util.UUID
 
 /**
@@ -22,7 +23,7 @@ object AppDialogManager {
         val onCancel: (() -> Unit)? = null,
         val onConfirm: (() -> Unit)? = null,
         val onDismiss: (() -> Unit)? = null
-    )
+    ) : BaseBean()
 
     private val callbacks = HashMap<String, Callbacks>()
     private val contentProviders = HashMap<String, (LayoutInflater, ViewGroup) -> View>()

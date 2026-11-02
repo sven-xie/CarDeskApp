@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.SystemClock
 import java.io.File
 import kotlin.math.roundToInt
+import com.sven.cardesk.data.BaseBean
 
 /**
  * 底部状态栏使用的系统性能采样器，尽可能获取可用数据。
@@ -25,7 +26,7 @@ class PerformanceMonitor(context: Context) {
         val cpuPercent: Int?,
         val memoryPercent: Int?,
         val temperatureC: Float?
-    )
+    ) : BaseBean()
 
     private val appContext = context.applicationContext
     private val hardwareProperties: HardwarePropertiesManager? by lazy {
