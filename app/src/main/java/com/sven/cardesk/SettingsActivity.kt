@@ -663,6 +663,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
             enabled && preferences.orderAssistantVoiceInput
         binding.orderAssistantTtsSwitch.isEnabled = enabled
+        binding.orderAssistantTtsSwitch.isChecked = preferences.orderAssistantNewOrderTts
         binding.orderAssistantMediaKeySwitch.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.text =

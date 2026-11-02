@@ -45,6 +45,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.location.LocationProvider
+import com.sven.cardesk.core.location.SpeedMonitor
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.PerformanceMonitor
 import com.sven.cardesk.core.weather.WeatherInfo
@@ -218,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         }
         requestCurrentLocation()
         startWeatherUpdates()
+        SpeedMonitor.start(this)
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
         binding.dock.root.post { applyDockScale() }
@@ -305,6 +307,7 @@ class MainActivity : AppCompatActivity() {
             updateConnectivityStatus()
             requestCurrentLocation()
             startWeatherUpdates()
+            SpeedMonitor.start(this)
         }
     }
 

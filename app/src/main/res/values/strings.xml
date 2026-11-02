@@ -273,6 +273,7 @@
     <string name="order_assistant_auto_confirm_phone_summary">输入尾号后自动点击确认 / 上车按钮。如平台页面特殊，建议关闭后手动确认。</string>
     <string name="order_assistant_new_order_tts">来单语音警示</string>
     <string name="order_assistant_new_order_tts_summary">新订单到来时播报语音，避免休息时错过订单。</string>
+    <string name="speed_monitor_parked_tts_enabled">已停车 5 分钟，自动开启来单语音提示</string>
     <string name="order_assistant_media_key_compat">兼容车机音乐播放</string>
     <string name="order_assistant_media_key_compat_summary">开启后不占用上一曲 / 下一曲等媒体按键；此时双击下一曲确认订单将不可用。</string>
     <string name="order_assistant_top_tip_style">顶部指示条样式</string>

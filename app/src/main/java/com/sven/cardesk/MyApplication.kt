@@ -1,6 +1,7 @@
 package com.sven.cardesk
 
 import android.app.Application
+import com.sven.cardesk.core.location.SpeedMonitor
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.utils.LifecycleUtils
@@ -12,6 +13,7 @@ class MyApplication : Application() {
         AppLog.i("MyApplication 进程启动，开始基础初始化")
         Utils.init(this)
         LifecycleUtils.init(this)
+        SpeedMonitor.start(this)
         AppLog.init(this)
         ThemeController.applyStoredTheme(this)
         AppLog.i("MyApplication 基础初始化完成")

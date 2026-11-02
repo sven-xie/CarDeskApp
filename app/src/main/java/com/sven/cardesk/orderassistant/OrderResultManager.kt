@@ -811,6 +811,7 @@ internal class OrderResultManager(
         lastNewOrderTtsAt = now
         MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
         window.showNewOrderWalkingTip()
+        host.assistantPreferences?.orderAssistantNewOrderTts = false
     }
 
     private companion object {
