@@ -733,10 +733,10 @@ class MainActivity : AppCompatActivity() {
         binding.topBar.topGps.setPadding(signalPadding, 0, signalPadding, 0)
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
-        setTextSize(binding.topBar.topClock, 17f, textScale)
-        setTextSize(binding.topBar.topDate, 13f, textScale)
-        setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
-        setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
+        setTextSize(binding.topBar.topClock, 18f, textScale)
+        setTextSize(binding.topBar.topDate, 14f, textScale)
+        setTextSize(binding.topBar.topWeatherTemp, 14f, textScale)
+        setTextSize(binding.topBar.topWeatherDesc, 14f, textScale)
         setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
         setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
     }
