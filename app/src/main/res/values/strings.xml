@@ -273,7 +273,7 @@
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_top_bar">标题栏</string>
-    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、CPU/内存/温度、网络与定位状态。</string>
+    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、巡航里程、当前车速、CPU/内存/温度、网络与定位状态。</string>
     <string name="settings_top_bar_visible">显示标题栏</string>
     <string name="settings_top_bar_visible_summary">关闭后首页不显示顶部标题栏。</string>
     <string name="settings_top_bar_height">标题栏高度</string>

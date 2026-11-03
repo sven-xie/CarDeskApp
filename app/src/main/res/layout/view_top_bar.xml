@@ -85,6 +85,70 @@
                 android:textSize="11sp" />
 
             <View
+                android:id="@+id/topDistanceDivider"
+                android:layout_width="1dp"
+                android:layout_height="12dp"
+                android:layout_marginHorizontal="8dp"
+                android:background="@color/divider" />
+
+            <ImageView
+                android:id="@+id/topCruiseIcon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@string/top_traffic_cruise"
+                android:src="@drawable/ic_cruise_distance"
+                app:tint="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/topCruiseDistance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_traffic_no_data"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <View
+                android:id="@+id/topSpeedDivider"
+                android:layout_width="1dp"
+                android:layout_height="12dp"
+                android:layout_marginHorizontal="8dp"
+                android:background="@color/divider" />
+
+            <ImageView
+                android:id="@+id/topSpeedIcon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@string/top_speed"
+                android:src="@drawable/ic_speed"
+                app:tint="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/topSpeedValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_speed_zero"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/topSpeedUnit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_speed_unit"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />
@@ -96,27 +160,6 @@
             android:gravity="center_vertical|end"
             android:orientation="horizontal">
 
-            <com.sven.cardesk.widget.CylinderGaugeView
-                android:id="@+id/cpuGauge"
-                android:layout_width="52dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="10dp"
-                app:gaugeColor="@color/accent_cyan"
-                app:gaugeLabel="@string/dock_cpu" />
-
-            <com.sven.cardesk.widget.CylinderGaugeView
-                android:id="@+id/memGauge"
-                android:layout_width="52dp"
-                android:layout_height="32dp"
-                app:gaugeColor="@color/accent_purple"
-                app:gaugeLabel="@string/dock_mem" />
-
-            <com.sven.cardesk.widget.CylinderGaugeView
-                android:id="@+id/tempGauge"
-                android:layout_width="52dp"
-                android:layout_height="32dp"
-                app:gaugeColor="@color/accent_orange"
-                app:gaugeLabel="@string/dock_temp" />
 
             <com.sven.cardesk.widget.CommonButtonImageView
                 android:id="@+id/topWifi"
@@ -210,6 +253,28 @@
                     android:layout_gravity="end|center_vertical"
                     android:layout_marginStart="3dp" />
             </FrameLayout>
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/cpuGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="10dp"
+                app:gaugeColor="@color/accent_cyan"
+                app:gaugeLabel="@string/dock_cpu" />
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/memGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                app:gaugeColor="@color/accent_purple"
+                app:gaugeLabel="@string/dock_mem" />
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/tempGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                app:gaugeColor="@color/accent_orange"
+                app:gaugeLabel="@string/dock_temp" />
 
             <com.sven.cardesk.widget.BatteryIndicatorView
                 android:id="@+id/topBattery"

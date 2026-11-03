@@ -8,36 +8,10 @@
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
-    <ImageView
-        android:id="@+id/dockTrafficCruiseIcon"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:contentDescription="@string/top_traffic_cruise"
-        android:src="@drawable/ic_cruise_distance"
-        app:tint="@color/text_secondary" />
-
-    <TextView
-        android:id="@+id/dockTrafficCruiseDistance"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="@string/top_traffic_no_data"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp" />
-
-    <View
-        android:id="@+id/dockTrafficDivider"
-        android:layout_width="1dp"
-        android:layout_height="14dp"
-        android:layout_marginHorizontal="10dp"
-        android:background="@color/divider" />
-
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -74,7 +48,7 @@
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -143,42 +117,4 @@
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
-
-    <View
-        android:id="@+id/dockSpeedDivider"
-        android:layout_width="1dp"
-        android:layout_height="14dp"
-        android:layout_marginHorizontal="10dp"
-        android:background="@color/divider" />
-
-    <ImageView
-        android:id="@+id/dockSpeedIcon"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:contentDescription="@string/top_speed"
-        android:src="@drawable/ic_speed"
-        app:tint="@color/text_secondary" />
-
-    <TextView
-        android:id="@+id/dockSpeedValue"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="@string/top_speed_zero"
-        android:textColor="@color/text_primary"
-        android:textSize="16sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/dockSpeedUnit"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="3dp"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="@string/top_speed_unit"
-        android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
 </LinearLayout>

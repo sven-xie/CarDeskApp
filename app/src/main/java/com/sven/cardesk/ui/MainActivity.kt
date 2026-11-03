@@ -752,6 +752,10 @@ class MainActivity : AppCompatActivity() {
 
         resizeTopBarView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
         resizeTopBarView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
+        resizeTopBarHeight(binding.topBar.topDistanceDivider, 12f, iconScale)
+        resizeTopBarView(binding.topBar.topCruiseIcon, 18f, 18f, iconScale)
+        resizeTopBarHeight(binding.topBar.topSpeedDivider, 12f, iconScale)
+        resizeTopBarView(binding.topBar.topSpeedIcon, 20f, 20f, iconScale)
 
         resizeTopBarView(binding.topBar.cpuGauge, 48f, 26f, iconScale)
         resizeTopBarView(binding.topBar.memGauge, 48f, 26f, iconScale)
@@ -787,6 +791,9 @@ class MainActivity : AppCompatActivity() {
         setTextSize(binding.topBar.topDate, 13f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 13f, textScale)
         setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
+        setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
+        setTextSize(binding.topBar.topSpeedValue, 16f, textScale)
+        setTextSize(binding.topBar.topSpeedUnit, 11f, textScale)
 
         setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
         setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
@@ -854,6 +861,10 @@ class MainActivity : AppCompatActivity() {
         binding.topBar.cpuGauge.setTextColors(gaugePrimary, gaugeSecondary)
         binding.topBar.memGauge.setTextColors(gaugePrimary, gaugeSecondary)
         binding.topBar.tempGauge.setTextColors(gaugePrimary, gaugeSecondary)
+        binding.topBar.topDistanceDivider.setBackgroundColor(gaugeSecondary)
+        binding.topBar.topSpeedDivider.setBackgroundColor(gaugeSecondary)
+        renderTrafficLight(lastTrafficState)
+        renderCurrentSpeed(lastSpeedKmh)
     }
 
     private fun topBarPrimaryColor(): Int = ContextCompat.getColor(
@@ -932,27 +943,14 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
         resizeView(dockBindings.media.dockNext, 40, 40, scale)
         resizeView(dockBindings.controls.dockMenu, 44, 44, scale)
-
-        resizeView(dockBindings.traffic.dockTrafficCruiseIcon, 36, 36, scale)
-
         resizeView(dockBindings.traffic.dockTrafficLeftBg, 44, 44, scale)
         resizeView(dockBindings.traffic.dockTrafficLeftIcon, 36, 36, scale)
-
         resizeView(dockBindings.traffic.dockTrafficStraightBg, 44, 44, scale)
         resizeView(dockBindings.traffic.dockTrafficStraightIcon, 36, 36, scale)
         resizeView(dockBindings.traffic.dockTrafficRightBg, 44, 44, scale)
         resizeView(dockBindings.traffic.dockTrafficRightIcon, 36, 36, scale)
 
-        resizeView(dockBindings.traffic.dockSpeedIcon, 36, 36, scale)
-        resizeHeight(dockBindings.traffic.dockTrafficDivider, 26, scale)
-        resizeHeight(dockBindings.traffic.dockSpeedDivider, 26, scale)
-
-        listOf(
-            dockDivider,
-            dockEndDivider,
-            dockBindings.traffic.dockSpeedDivider,
-            dockBindings.traffic.dockTrafficDivider
-        ).forEach { divider ->
+        listOf(dockDivider, dockEndDivider).forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
                 params.height = dp((26f * scale).roundToInt())
                 params.marginStart = dp((15f * scale).roundToInt())
@@ -963,12 +961,9 @@ class MainActivity : AppCompatActivity() {
 
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficCruiseDistance, 20f, scale)
         setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 22f, scale)
         setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 22f, scale)
         setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 22f, scale)
-        setTextSize(dockBindings.traffic.dockSpeedValue, 20f, scale)
-        setTextSize(dockBindings.traffic.dockSpeedUnit, 20f, scale)
 
         applyDockStyle()
         val horizontalPadding = dp(10f * scale)
@@ -1014,10 +1009,7 @@ class MainActivity : AppCompatActivity() {
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
         dockDivider.setBackgroundColor(dockTextSecondaryColor)
         dockEndDivider.setBackgroundColor(dockTextSecondaryColor)
-        dockBindings.traffic.dockTrafficDivider.setBackgroundColor(dockTextSecondaryColor)
-        dockBindings.traffic.dockSpeedDivider.setBackgroundColor(dockTextSecondaryColor)
         renderTrafficLight(lastTrafficState)
-        renderCurrentSpeed(lastSpeedKmh)
     }
 
     private fun isNightMode(): Boolean =
@@ -1051,8 +1043,6 @@ class MainActivity : AppCompatActivity() {
             if (view == dockBindings.traffic.dockTrafficLeftIcon
                 || view == dockBindings.traffic.dockTrafficStraightIcon
                 || view == dockBindings.traffic.dockTrafficRightIcon
-                || view == dockBindings.traffic.dockSpeedIcon
-                || view == dockBindings.traffic.dockTrafficCruiseIcon
             ) {
                 return
             }
@@ -1196,12 +1186,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTrafficLight(state: TrafficLightUiState) {
         val distance = String.format(Locale.US, "%.2f", state.distanceKm)
-        dockBindings.traffic.dockTrafficCruiseDistance.text =
+        binding.topBar.topCruiseDistance.text =
             getString(R.string.top_traffic_distance_value, distance)
-        dockBindings.traffic.dockTrafficCruiseDistance.setTextColor(dockTextPrimaryColor)
-        dockBindings.traffic.dockTrafficCruiseIcon.imageTintList =
-            ColorStateList.valueOf(dockTextSecondaryColor)
-        dockBindings.traffic.dockTrafficCruiseIcon.contentDescription = getString(
+        binding.topBar.topCruiseDistance.setTextColor(topBarPrimaryColor())
+        binding.topBar.topCruiseIcon.imageTintList =
+            ColorStateList.valueOf(topBarInactiveColor())
+        binding.topBar.topCruiseIcon.contentDescription = getString(
             R.string.top_traffic_cruise
         ) + " " + getString(R.string.top_traffic_distance_value, distance)
 
@@ -1296,12 +1286,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderCurrentSpeed(speedKmh: Float) {
         lastSpeedKmh = speedKmh
         val speed = speedKmh.roundToInt().coerceAtLeast(0)
-        dockBindings.traffic.dockSpeedValue.text = speed.toString()
-        dockBindings.traffic.dockSpeedValue.setTextColor(dockTextPrimaryColor)
-        dockBindings.traffic.dockSpeedUnit.setTextColor(dockTextSecondaryColor)
-        dockBindings.traffic.dockSpeedIcon.imageTintList =
-            ColorStateList.valueOf(dockTextSecondaryColor)
-        dockBindings.traffic.dockSpeedIcon.contentDescription = getString(
+        binding.topBar.topSpeedValue.text = speed.toString()
+        binding.topBar.topSpeedValue.setTextColor(topBarPrimaryColor())
+        binding.topBar.topSpeedUnit.setTextColor(topBarInactiveColor())
+        binding.topBar.topSpeedIcon.imageTintList =
+            ColorStateList.valueOf(topBarInactiveColor())
+        binding.topBar.topSpeedIcon.contentDescription = getString(
             R.string.top_speed_description,
             speed
         )
