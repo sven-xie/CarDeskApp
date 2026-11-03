@@ -943,12 +943,12 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
         resizeView(dockBindings.media.dockNext, 40, 40, scale)
         resizeView(dockBindings.controls.dockMenu, 44, 44, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftBg, 44, 44, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftIcon, 36, 36, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightBg, 44, 44, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightIcon, 36, 36, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightBg, 44, 44, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightIcon, 36, 36, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftIcon, 30, 30, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
 
         listOf(dockDivider, dockEndDivider).forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
