@@ -605,6 +605,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayoutManager.HORIZONTAL,
                 false
             )
+            minimumWidth = dp(50 * 5)
             adapter = dockQuickLaunchAdapter
             itemAnimator = null
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -621,18 +622,15 @@ class MainActivity : AppCompatActivity() {
         addDockModule(bar, actions.root, 0f)
         addDockModule(bar, controls.root, 0f)
         addDockModule(bar, dockCommonApps, 0f)
-        val dividerParams = LinearLayout.LayoutParams(dp(1), dp(25)).apply {
-            marginStart = dp(8)
-            marginEnd = dp(8)
+        val dividerParams = LinearLayout.LayoutParams(dp(2), dp(25)).apply {
+            marginStart = dp(20)
+            marginEnd = dp(20)
         }
         bar.addView(dockDivider, dividerParams)
-        addDockModule(bar, media.root, 1f)
+        addDockModule(bar, media.root, 2f)
         bar.addView(
             dockEndDivider,
-            LinearLayout.LayoutParams(dp(1), dp(28)).apply {
-                marginStart = dp(8)
-                marginEnd = dp(8)
-            }
+            dividerParams
         )
         addDockModule(bar, performance.root, 0f)
 
@@ -892,9 +890,9 @@ class MainActivity : AppCompatActivity() {
 
         listOf(dockDivider, dockEndDivider).forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
-                params.height = dp((28f * scale).roundToInt())
-                params.marginStart = dp((8f * scale).roundToInt())
-                params.marginEnd = dp((8f * scale).roundToInt())
+                params.height = dp((26f * scale).roundToInt())
+                params.marginStart = dp((15f * scale).roundToInt())
+                params.marginEnd = dp((15f * scale).roundToInt())
                 divider.layoutParams = params
             }
         }
@@ -1872,10 +1870,12 @@ class MainActivity : AppCompatActivity() {
                 lyricIndex = 1
                 dockBindings.media.dockMediaArtist.text = lyrics.first()
             }
+
             lyricIndex >= lyrics.size -> {
                 lyricIndex = 0
                 dockBindings.media.dockMediaArtist.text = artist
             }
+
             else -> {
                 dockBindings.media.dockMediaArtist.text = lyrics[lyricIndex]
                 lyricIndex++
