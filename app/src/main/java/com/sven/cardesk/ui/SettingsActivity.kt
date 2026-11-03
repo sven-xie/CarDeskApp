@@ -446,10 +446,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun selectTopBarBackgroundColor(color: Int) {
         preferences.topBarBackgroundColor = color
-        if (color == Color.TRANSPARENT) {
-            preferences.topBarBackgroundAlpha = 0
-        } else if (preferences.topBarBackgroundAlpha == 0) {
-            preferences.topBarBackgroundAlpha = 128
+        if (color != Color.TRANSPARENT && preferences.topBarBackgroundAlpha == 0) {
+            preferences.topBarBackgroundAlpha =
+                DesktopPreferences.DEFAULT_TOP_BAR_BACKGROUND_ALPHA
         }
         val alpha = preferences.topBarBackgroundAlpha
         binding.topBarBackgroundAlphaSeek.progress = alpha

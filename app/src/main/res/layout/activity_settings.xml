@@ -772,7 +772,7 @@
                             android:min="0"
                             android:minHeight="34dp"
                             android:paddingHorizontal="2dp"
-                            android:progress="0"
+                            android:progress="64"
                             android:progressDrawable="@drawable/seekbar_progress"
                             android:splitTrack="false"
                             android:thumb="@drawable/seekbar_thumb" />

@@ -92,7 +92,7 @@ class DesktopPreferences(context: Context) {
         }
 
     var topBarColorStyle: Int
-        get() = preferences.getInt(KEY_TOP_BAR_COLOR_STYLE, TOP_BAR_STYLE_AUTO)
+        get() = preferences.getInt(KEY_TOP_BAR_COLOR_STYLE, TOP_BAR_STYLE_LIGHT)
             .coerceIn(TOP_BAR_STYLE_AUTO, TOP_BAR_STYLE_LIGHT)
         set(value) {
             preferences.edit()
@@ -110,7 +110,8 @@ class DesktopPreferences(context: Context) {
         }
 
     var topBarBackgroundAlpha: Int
-        get() = preferences.getInt(KEY_TOP_BAR_BACKGROUND_ALPHA, 0).coerceIn(0, 255)
+        get() = preferences.getInt(KEY_TOP_BAR_BACKGROUND_ALPHA, DEFAULT_TOP_BAR_BACKGROUND_ALPHA)
+            .coerceIn(0, 255)
         set(value) {
             preferences.edit()
                 .putInt(KEY_TOP_BAR_BACKGROUND_ALPHA, value.coerceIn(0, 255))
@@ -322,5 +323,6 @@ class DesktopPreferences(context: Context) {
         const val TOP_BAR_STYLE_AUTO = 0
         const val TOP_BAR_STYLE_DARK = 1
         const val TOP_BAR_STYLE_LIGHT = 2
+        const val DEFAULT_TOP_BAR_BACKGROUND_ALPHA = 64
     }
 }

@@ -650,6 +650,7 @@ class MainActivity : AppCompatActivity() {
             height = dp(heightDp)
         }
         root.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.mainContent.setPadding(0, if (visible) 0 else dp(8), 0, 0)
         applyTopBarBackground()
         if (visible) {
             applyTopBarScale(heightDp)
@@ -680,7 +681,7 @@ class MainActivity : AppCompatActivity() {
 
             else -> {
                 val isNight = (resources.configuration.uiMode and
-                    Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                        Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
                 val themeLuminance = if (isNight) 0.05 else 0.95
                 val color = preferences.topBarBackgroundColor
                 val alpha = preferences.topBarBackgroundAlpha
@@ -689,7 +690,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     val overlayAlpha = alpha / 255.0
                     ColorUtils.calculateLuminance(color) * overlayAlpha +
-                        themeLuminance * (1.0 - overlayAlpha)
+                            themeLuminance * (1.0 - overlayAlpha)
                 }
                 val lightBackground = luminance > 0.5
                 applyTopBarPalette(lightBackground, lightBackground, force = force)
@@ -707,19 +708,19 @@ class MainActivity : AppCompatActivity() {
 
         resizeTopBarView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
         resizeTopBarView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
-        resizeTopBarView(binding.topBar.topWifi, 36f, 32f, iconScale)
-        resizeTopBarView(binding.topBar.topBluetooth, 36f, 32f, iconScale)
+        resizeTopBarView(binding.topBar.topWifi, 32f, 32f, iconScale)
+        resizeTopBarView(binding.topBar.topBluetooth, 32f, 32f, iconScale)
+
         resizeTopBarView(binding.topBar.topGps, 36f, 32f, iconScale)
         resizeTopBarView(binding.topBar.topGpsBars, 20f, 20f, iconScale)
         resizeTopBarHeight(binding.topBar.topGpsLabel, 20f, iconScale)
         resizeTopBarView(binding.topBar.topCellular, 36f, 32f, iconScale)
         resizeTopBarView(binding.topBar.topCellBars, 20f, 20f, iconScale)
         resizeTopBarHeight(binding.topBar.topNetworkLabel, 20f, iconScale)
+        setTopBarLabelTopMargin(binding.topBar.topGpsLabel, 4f, iconScale)
+        setTopBarLabelTopMargin(binding.topBar.topNetworkLabel, 4f, iconScale)
 
-        setTopBarLabelTopMargin(binding.topBar.topGpsLabel, 6f, iconScale)
-        setTopBarLabelTopMargin(binding.topBar.topNetworkLabel, 6f, iconScale)
-
-        val iconPadding = dp((6f * iconScale).roundToInt())
+        val iconPadding = dp((3.5f * iconScale).roundToInt())
         binding.topBar.topWifi.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
         binding.topBar.topBluetooth.setPadding(
             iconPadding,
@@ -727,7 +728,8 @@ class MainActivity : AppCompatActivity() {
             iconPadding,
             iconPadding
         )
-        val signalPadding = dp((1f * iconScale).roundToInt())
+
+        val signalPadding = dp((4f * iconScale).roundToInt())
         binding.topBar.topGps.setPadding(signalPadding, 0, signalPadding, 0)
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
@@ -773,14 +775,9 @@ class MainActivity : AppCompatActivity() {
         topBarRightLightBackground = lightRightBackground
         topBarPaletteApplied = true
 
-        val leftPrimary = ContextCompat.getColor(
-            this,
-            if (lightLeftBackground) R.color.text_primary else R.color.white
-        )
-        val leftSecondary = ContextCompat.getColor(
-            this,
-            if (lightLeftBackground) R.color.text_secondary else R.color.white_70
-        )
+        val leftPrimary = topBarPrimaryColor()
+        val leftSecondary = topBarInactiveColor()
+
         binding.topBar.topClock.setTextColor(leftPrimary)
         binding.topBar.topWeatherTemp.setTextColor(leftPrimary)
         binding.topBar.topDate.setTextColor(leftSecondary)
@@ -791,12 +788,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun topBarPrimaryColor(): Int = ContextCompat.getColor(
         this,
-        if (topBarRightLightBackground) R.color.text_primary else R.color.white
+        if (topBarRightLightBackground) {
+            R.color.top_bar_black
+        } else {
+            R.color.top_bar_white
+        }
     )
 
     private fun topBarInactiveColor(): Int = ContextCompat.getColor(
         this,
-        if (topBarRightLightBackground) R.color.text_tertiary else R.color.white_40
+        if (topBarRightLightBackground) {
+            R.color.top_bar_black_seconde
+        } else {
+            R.color.top_bar_white_seconde
+        }
     )
 
     private fun setupDock() {
@@ -1575,16 +1580,14 @@ class MainActivity : AppCompatActivity() {
     private fun setCellularSignal(level: Int, inService: Boolean, available: Boolean) {
         val safeLevel = level.coerceIn(0, 4)
         val active = available && inService && safeLevel > 0
-        val color = if (active) {
-            topBarPrimaryColor()
-        } else {
-            topBarInactiveColor()
-        }
+        val primary = topBarPrimaryColor()
         val barLevel = if (safeLevel <= 0) 0 else {
             ((safeLevel * 5f) / 4f).roundToInt().coerceIn(1, 5)
         }
-        binding.topBar.topCellBars.setLevel(barLevel, color)
-        binding.topBar.topNetworkLabel.setTextColor(color)
+        binding.topBar.topCellBars.setLevel(barLevel, primary)
+        binding.topBar.topNetworkLabel.setTextColor(
+            if (active) primary else topBarInactiveColor()
+        )
         binding.topBar.topCellular.contentDescription = if (active) {
             getString(R.string.top_cellular_signal, barLevel)
         } else {
@@ -1922,5 +1925,6 @@ class MainActivity : AppCompatActivity() {
         const val REQUEST_RUNTIME_PERMISSIONS = 1001
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
         const val GLASS_VIDEO_REFRESH_MS = 1500L
+        const val SECONDARY_ALPHA = 153
     }
 }

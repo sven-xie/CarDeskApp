@@ -263,7 +263,7 @@
     <string name="settings_top_bar_background_none">无</string>
     <string name="settings_top_bar_background_alpha">背景透明度</string>
     <string name="settings_top_bar_background_alpha_value">%1$d%%</string>
-    <string name="settings_top_bar_background_hint">默认无背景；选择颜色后可拖动透明度调整背景深浅。</string>
+    <string name="settings_top_bar_background_hint">默认无背景色，背景透明度默认 25%；选择颜色后可拖动透明度调整。</string>
     <string name="settings_about">关于</string>
     <string name="settings_version_edition">版本 %1$s · 普通版</string>
     <string name="settings_test_server">测试服务器</string>
