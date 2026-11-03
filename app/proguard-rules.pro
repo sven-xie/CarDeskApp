@@ -141,5 +141,11 @@
 -keep class com.sven.cardesk.orderassistant.OrderAccessibilityService { *; }
 -keep class com.sven.cardesk.wxapi.WXEntryActivity { *; }
 
+# ------------------------------------------------------------
+# 红绿灯领航原生 SDK：JNI 通过类名/字段名反射访问
+# ------------------------------------------------------------
+-keep class com.xlsyn.light.** { *; }
+-dontwarn com.xlsyn.light.**
+
 # 可访问性服务配置 / 资源类
 -keep class com.sven.cardesk.R$xml { *; }

@@ -9,6 +9,10 @@
 -keepattributes Signature
 -keepattributes *Annotation*
 
+# 红绿灯领航原生 SDK：JNI 通过类名/字段名反射访问
+-keep class com.xlsyn.light.** { *; }
+-dontwarn com.xlsyn.light.**
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:

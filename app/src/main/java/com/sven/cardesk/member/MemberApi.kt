@@ -51,7 +51,9 @@ data class MemberConfigEnvelope(
  */
 data class MemberConfig(
     val prices: List<MemberPrice>? = null,
-    val agentStatus: Int = 0
+    val agentStatus: Int = 0,
+    /** 红绿灯领航原生 SDK 的授权 key；为空表示服务端未开通该功能。 */
+    val trafficLight: String? = null
 ) : BaseBean()
 
 data class MemberPrice(
@@ -93,6 +95,29 @@ data class MemberEmptyRequest(
     val placeholder: String = ""
 ) : BaseBean()
 
+data class TrafficActiveRequest(
+    val userName: String
+) : BaseBean()
+
+data class TrafficActiveEnvelope(
+    val code: Int?,
+    val msg: String?,
+    val data: TrafficActiveData?
+) : BaseBean()
+
+/**
+ * 服务端 MyTrafficLightVo。
+ * deviceId 是服务端 my_car_user_info 的自增 ID，原生 SDK 初始化时使用。
+ */
+data class TrafficActiveData(
+    val sn: String? = null,
+    val deviceId: Long = 0L,
+    val expireTime: Long = 0L,
+    val activeTime: Long = 0L,
+    val activeExpireTime: Long = 0L,
+    val status: Int = 0
+) : BaseBean()
+
 interface MemberApi {
 
     @POST("cardesk/mycar/checkMyCarOrder")
@@ -109,6 +134,12 @@ interface MemberApi {
         @Header("token") token: String,
         @Body request: MemberOrderRequest
     ): MemberOrderEnvelope
+
+    @POST("cardesk/mycar/activeTraffic")
+    suspend fun activeTraffic(
+        @Header("token") token: String?,
+        @Body request: TrafficActiveRequest
+    ): TrafficActiveEnvelope
 
     companion object {
         fun create(): MemberApi = Retrofit.Builder()

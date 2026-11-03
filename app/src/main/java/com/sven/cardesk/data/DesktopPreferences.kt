@@ -154,6 +154,27 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_PRIVACY_AGREED, value).apply()
         }
 
+    /** 红绿灯领航 native SDK 授权 key，来自服务端配置。 */
+    var trafficLightKey: String
+        get() = preferences.getString(KEY_TRAFFIC_LIGHT_KEY, "").orEmpty()
+        set(value) {
+            preferences.edit().putString(KEY_TRAFFIC_LIGHT_KEY, value).apply()
+        }
+
+    /** 服务端 activeTraffic 返回的设备 ID。 */
+    var trafficLightDeviceId: Long
+        get() = preferences.getLong(KEY_TRAFFIC_LIGHT_DEVICE_ID, 0L)
+        set(value) {
+            preferences.edit().putLong(KEY_TRAFFIC_LIGHT_DEVICE_ID, value).apply()
+        }
+
+    /** 红绿灯服务过期时间（毫秒时间戳）。 */
+    var trafficLightExpireTime: Long
+        get() = preferences.getLong(KEY_TRAFFIC_LIGHT_EXPIRE_TIME, 0L)
+        set(value) {
+            preferences.edit().putLong(KEY_TRAFFIC_LIGHT_EXPIRE_TIME, value).apply()
+        }
+
     /**
      * 调试版测试服务器地址（IP 或完整 baseUrl）。
      * 仅 BuildConfig.DEBUG 下参与接口地址解析；release 版本始终使用正式服务器。
@@ -324,6 +345,9 @@ class DesktopPreferences(context: Context) {
         private const val KEY_TOP_BAR_BACKGROUND_ALPHA = "top_bar_background_alpha"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
+        private const val KEY_TRAFFIC_LIGHT_KEY = "traffic_light_key"
+        private const val KEY_TRAFFIC_LIGHT_DEVICE_ID = "traffic_light_device_id"
+        private const val KEY_TRAFFIC_LIGHT_EXPIRE_TIME = "traffic_light_expire_time"
         private const val KEY_TEST_SERVER_ADDRESS = "test_server_address"
         private const val KEY_ORDER_ASSISTANT_ENABLED = "order_assistant_enabled"
         private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"

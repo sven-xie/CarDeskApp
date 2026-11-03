@@ -25,6 +25,20 @@
     <string name="weather_thunder">雷雨</string>
     <string name="weather_unknown">未知</string>
 
+    <string name="top_traffic_cruise">巡航里程</string>
+    <string name="top_traffic_distance_value">%1$skm</string>
+    <string name="top_traffic_no_data">--</string>
+    <string name="top_traffic_left">左转红绿灯</string>
+    <string name="top_traffic_straight">直行红绿灯</string>
+    <string name="top_traffic_right">右转红绿灯</string>
+    <string name="top_traffic_state_red">红灯</string>
+    <string name="top_traffic_state_green">绿灯</string>
+    <string name="top_traffic_state_yellow">黄灯</string>
+    <string name="top_traffic_state_flash_yellow">黄闪</string>
+    <string name="top_traffic_state_unknown">暂无数据</string>
+    <string name="top_traffic_signal_desc">%1$s · %2$s · %3$d秒</string>
+    <string name="top_traffic_signal_desc_no_data">%1$s · 暂无数据</string>
+
     <string name="driving_distance_to_turn">距离:100米</string>
     <string name="driving_turn_left">左转</string>
     <string name="driving_turn_straight">直行</string>
@@ -255,7 +269,7 @@
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_top_bar">标题栏</string>
-    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、网络与定位状态。</string>
+    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、红绿灯领航、网络与定位状态。</string>
     <string name="settings_top_bar_visible">显示标题栏</string>
     <string name="settings_top_bar_visible_summary">关闭后首页不显示顶部标题栏。</string>
     <string name="settings_top_bar_height">标题栏高度</string>

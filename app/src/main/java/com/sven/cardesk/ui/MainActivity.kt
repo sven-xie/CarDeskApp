@@ -60,6 +60,9 @@ import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.location.MySpeedMonitor
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.PerformanceMonitor
+import com.sven.cardesk.core.trafficlight.TrafficLightManager
+import com.sven.cardesk.core.trafficlight.TrafficLightSignal
+import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.core.weather.WeatherInfo
 import com.sven.cardesk.core.weather.WeatherRepository
 import com.sven.cardesk.data.AppAdapter
@@ -127,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private var fullscreenWindowIndex: Int? = null
     private var weatherJob: Job? = null
     private var lastWeather: WeatherInfo? = null
+    private var lastTrafficState = TrafficLightUiState()
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var lyricIndex = 0
@@ -276,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         }
         requestCurrentLocation()
         startWeatherUpdates()
+        startTrafficLightUpdates()
         startGnssUpdates()
         MySpeedMonitor.start(this)
         handler.removeCallbacks(statusRunnable)
@@ -321,6 +326,7 @@ class MainActivity : AppCompatActivity() {
         stopGnssUpdates()
         weatherJob?.cancel()
         weatherJob = null
+        TrafficLightManager.stop()
         handler.removeCallbacks(statusRunnable)
         handler.removeCallbacks(lyricRunnable)
         handler.removeCallbacks(glassRefreshRunnable)
@@ -334,6 +340,7 @@ class MainActivity : AppCompatActivity() {
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
         stopGnssUpdates()
         weatherJob?.cancel()
+        TrafficLightManager.release()
         mediaSessionMonitor.stop()
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
@@ -373,6 +380,7 @@ class MainActivity : AppCompatActivity() {
             updateConnectivityStatus()
             requestCurrentLocation()
             startWeatherUpdates()
+            startTrafficLightUpdates()
             startGnssUpdates()
             MySpeedMonitor.start(this)
         }
@@ -735,6 +743,19 @@ class MainActivity : AppCompatActivity() {
 
         resizeTopBarView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
         resizeTopBarView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
+
+
+        resizeTopBarView(binding.topBar.topCruiseIcon, 18f, 18f, iconScale)
+
+        resizeTopBarView(binding.topBar.topTrafficLeftBg, 32f, 32f, iconScale)
+        resizeTopBarView(binding.topBar.topTrafficLeftIcon, 26f, 26f, iconScale)
+        resizeTopBarView(binding.topBar.topTrafficStraightBg, 32f, 32f, iconScale)
+        resizeTopBarView(binding.topBar.topTrafficStraightIcon, 26f, 26f, iconScale)
+        resizeTopBarView(binding.topBar.topTrafficRightBg, 32f, 32f, iconScale)
+        resizeTopBarView(binding.topBar.topTrafficRightIcon, 26f, 26f, iconScale)
+        resizeTopBarHeight(binding.topBar.topTrafficDivider, 12f, iconScale)
+
+
         resizeTopBarView(binding.topBar.topWifi, 32f, 32f, iconScale)
         resizeTopBarView(binding.topBar.topBluetooth, 32f, 32f, iconScale)
 
@@ -765,6 +786,12 @@ class MainActivity : AppCompatActivity() {
         setTextSize(binding.topBar.topDate, 13f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 13f, textScale)
         setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
+
+        setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
+        setTextSize(binding.topBar.topTrafficLeftCountdown, 16f, textScale)
+        setTextSize(binding.topBar.topTrafficStraightCountdown, 16f, textScale)
+        setTextSize(binding.topBar.topTrafficRightCountdown, 16f, textScale)
+
         setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
         setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
     }
@@ -826,6 +853,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectivityStatus()
         updateGpsState(lastGpsLevel, lastGpsNormal)
         updateBatteryStatus()
+        renderTrafficLight(lastTrafficState)
     }
 
     private fun topBarPrimaryColor(): Int = ContextCompat.getColor(
@@ -1116,6 +1144,112 @@ class MainActivity : AppCompatActivity() {
         } else {
             AppLog.i("MainActivity Wi-Fi 状态切换成功：${if (enable) "开启" else "关闭"}")
             handler.postDelayed({ updateConnectivityStatus() }, 500L)
+        }
+    }
+
+    private fun startTrafficLightUpdates() {
+        TrafficLightManager.start(this) { state ->
+            lastTrafficState = state
+            renderTrafficLight(state)
+        }
+    }
+
+    private fun renderTrafficLight(state: TrafficLightUiState) {
+        val distance = String.format(Locale.US, "%.2f", state.distanceKm)
+        binding.topBar.topCruiseDistance.text =
+            getString(R.string.top_traffic_distance_value, distance)
+        binding.topBar.topCruiseDistance.setTextColor(topBarPrimaryColor())
+        binding.topBar.topCruiseIcon.imageTintList =
+            ColorStateList.valueOf(topBarInactiveColor())
+        binding.topBar.topCruiseIcon.contentDescription = getString(
+            R.string.top_traffic_cruise
+        ) + " " + getString(R.string.top_traffic_distance_value, distance)
+
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficLeftBg,
+            binding.topBar.topTrafficLeftIcon,
+            binding.topBar.topTrafficLeftCountdown,
+            state.left,
+            R.string.top_traffic_left
+        )
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficStraightBg,
+            binding.topBar.topTrafficStraightIcon,
+            binding.topBar.topTrafficStraightCountdown,
+            state.straight,
+            R.string.top_traffic_straight
+        )
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficRightBg,
+            binding.topBar.topTrafficRightIcon,
+            binding.topBar.topTrafficRightCountdown,
+            state.right,
+            R.string.top_traffic_right
+        )
+    }
+
+    private fun renderTrafficLightSignal(
+        background: FrameLayout,
+        arrow: ImageView,
+        countdown: TextView,
+        signal: TrafficLightSignal,
+        labelRes: Int
+    ) {
+        val hasData = signal.state in 1..4
+        val stateColorRes = when (signal.state) {
+            1 -> R.color.accent_red
+            2 -> R.color.order_status_green
+            3, 4 -> R.color.accent_yellow
+            else -> null
+        }
+        val backgroundColor = if (stateColorRes != null) {
+            ContextCompat.getColor(this, stateColorRes)
+        } else {
+            ColorUtils.setAlphaComponent(
+                ContextCompat.getColor(this, R.color.text_tertiary),
+                0x66
+            )
+        }
+        background.backgroundTintList = ColorStateList.valueOf(backgroundColor)
+        arrow.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(
+                this,
+                if (signal.state == 3 || signal.state == 4) R.color.black else R.color.white
+            )
+        )
+
+        val seconds = signal.remainingSeconds
+        countdown.text = if (hasData && seconds >= 0) {
+            seconds.toString()
+        } else {
+            getString(R.string.top_traffic_no_data)
+        }
+        countdown.setTextColor(
+            if (stateColorRes != null) {
+                ContextCompat.getColor(this, stateColorRes)
+            } else {
+                topBarInactiveColor()
+            }
+        )
+
+        val stateName = getString(
+            when (signal.state) {
+                1 -> R.string.top_traffic_state_red
+                2 -> R.string.top_traffic_state_green
+                3 -> R.string.top_traffic_state_yellow
+                4 -> R.string.top_traffic_state_flash_yellow
+                else -> R.string.top_traffic_state_unknown
+            }
+        )
+        background.contentDescription = if (hasData && seconds >= 0) {
+            getString(
+                R.string.top_traffic_signal_desc,
+                getString(labelRes),
+                stateName,
+                seconds
+            )
+        } else {
+            getString(R.string.top_traffic_signal_desc_no_data, getString(labelRes))
         }
     }
 
