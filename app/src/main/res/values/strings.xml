@@ -38,6 +38,10 @@
     <string name="top_traffic_state_unknown">暂无数据</string>
     <string name="top_traffic_signal_desc">%1$s · %2$s · %3$d秒</string>
     <string name="top_traffic_signal_desc_no_data">%1$s · 暂无数据</string>
+    <string name="top_speed">当前车速</string>
+    <string name="top_speed_zero">0</string>
+    <string name="top_speed_unit">km/h</string>
+    <string name="top_speed_description">当前车速 %1$d km/h</string>
 
     <string name="driving_distance_to_turn">距离:100米</string>
     <string name="driving_turn_left">左转</string>
@@ -269,7 +273,7 @@
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_top_bar">标题栏</string>
-    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、红绿灯领航、网络与定位状态。</string>
+    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、红绿灯领航、当前车速、网络与定位状态。</string>
     <string name="settings_top_bar_visible">显示标题栏</string>
     <string name="settings_top_bar_visible_summary">关闭后首页不显示顶部标题栏。</string>
     <string name="settings_top_bar_height">标题栏高度</string>

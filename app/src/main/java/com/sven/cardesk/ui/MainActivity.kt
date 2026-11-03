@@ -131,6 +131,12 @@ class MainActivity : AppCompatActivity() {
     private var weatherJob: Job? = null
     private var lastWeather: WeatherInfo? = null
     private var lastTrafficState = TrafficLightUiState()
+    private var lastSpeedKmh = 0f
+    private val speedListener = object : MySpeedMonitor.Listener {
+        override fun onSpeedChanged(speedKmh: Float) {
+            renderCurrentSpeed(speedKmh)
+        }
+    }
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var lyricIndex = 0
@@ -283,6 +289,8 @@ class MainActivity : AppCompatActivity() {
         startTrafficLightUpdates()
         startGnssUpdates()
         MySpeedMonitor.start(this)
+        MySpeedMonitor.addListener(speedListener)
+        renderCurrentSpeed(MySpeedMonitor.currentSpeedKmh)
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
         handler.removeCallbacks(lyricRunnable)
@@ -327,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         weatherJob?.cancel()
         weatherJob = null
         TrafficLightManager.stop()
+        MySpeedMonitor.removeListener(speedListener)
         handler.removeCallbacks(statusRunnable)
         handler.removeCallbacks(lyricRunnable)
         handler.removeCallbacks(glassRefreshRunnable)
@@ -341,6 +350,7 @@ class MainActivity : AppCompatActivity() {
         stopGnssUpdates()
         weatherJob?.cancel()
         TrafficLightManager.release()
+        MySpeedMonitor.removeListener(speedListener)
         mediaSessionMonitor.stop()
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
@@ -754,6 +764,8 @@ class MainActivity : AppCompatActivity() {
         resizeTopBarView(binding.topBar.topTrafficRightBg, 32f, 32f, iconScale)
         resizeTopBarView(binding.topBar.topTrafficRightIcon, 26f, 26f, iconScale)
         resizeTopBarHeight(binding.topBar.topTrafficDivider, 12f, iconScale)
+        resizeTopBarHeight(binding.topBar.topSpeedDivider, 12f, iconScale)
+        resizeTopBarView(binding.topBar.topSpeedIcon, 20f, 20f, iconScale)
 
 
         resizeTopBarView(binding.topBar.topWifi, 32f, 32f, iconScale)
@@ -791,6 +803,8 @@ class MainActivity : AppCompatActivity() {
         setTextSize(binding.topBar.topTrafficLeftCountdown, 16f, textScale)
         setTextSize(binding.topBar.topTrafficStraightCountdown, 16f, textScale)
         setTextSize(binding.topBar.topTrafficRightCountdown, 16f, textScale)
+        setTextSize(binding.topBar.topSpeedValue, 16f, textScale)
+        setTextSize(binding.topBar.topSpeedUnit, 11f, textScale)
 
         setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
         setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
@@ -854,6 +868,7 @@ class MainActivity : AppCompatActivity() {
         updateGpsState(lastGpsLevel, lastGpsNormal)
         updateBatteryStatus()
         renderTrafficLight(lastTrafficState)
+        renderCurrentSpeed(lastSpeedKmh)
     }
 
     private fun topBarPrimaryColor(): Int = ContextCompat.getColor(
@@ -1251,6 +1266,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.top_traffic_signal_desc_no_data, getString(labelRes))
         }
+    }
+
+    private fun renderCurrentSpeed(speedKmh: Float) {
+        lastSpeedKmh = speedKmh
+        val speed = speedKmh.roundToInt().coerceAtLeast(0)
+        binding.topBar.topSpeedValue.text = speed.toString()
+        binding.topBar.topSpeedValue.setTextColor(topBarPrimaryColor())
+        binding.topBar.topSpeedUnit.setTextColor(topBarInactiveColor())
+        binding.topBar.topSpeedIcon.imageTintList =
+            ColorStateList.valueOf(topBarInactiveColor())
+        binding.topBar.topSpeed.contentDescription = getString(
+            R.string.top_speed_description,
+            speed
+        )
     }
 
     private fun startWeatherUpdates() {
