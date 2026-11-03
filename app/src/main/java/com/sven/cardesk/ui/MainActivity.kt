@@ -1678,10 +1678,10 @@ class MainActivity : AppCompatActivity() {
         if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
         dockQuickLaunchAdapter.updateMetrics(
-            iconSizePx = dp((34f * scale).roundToInt()),
+            iconSizePx = dp((42f * scale).roundToInt()),
             itemWidthPx = dp((56f * scale).roundToInt()),
-            itemPaddingPx = dp((4f * scale).roundToInt()),
-            gapPx = dp((6f * scale).roundToInt())
+            itemPaddingPx = dp((2f * scale).roundToInt()),
+            gapPx = dp((12f * scale).roundToInt())
         )
         dockQuickLaunchAdapter.submit(dockQuickLaunchApps().filterNotNull())
     }
