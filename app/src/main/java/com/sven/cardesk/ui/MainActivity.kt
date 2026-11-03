@@ -74,6 +74,7 @@ import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
+import com.sven.cardesk.media.LyricsRepository
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.ui.helper.MainEventHelper
 import com.sven.cardesk.utils.DisplayUtils
@@ -127,6 +128,9 @@ class MainActivity : AppCompatActivity() {
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var lyricIndex = 0
+    private var lyricSongKey: String? = null
+    private var dockLyrics: List<String> = emptyList()
+    private var lyricFetchJob: Job? = null
     private val lyricRunnable = object : Runnable {
         override fun run() {
             updateDockLyric()
@@ -754,9 +758,9 @@ class MainActivity : AppCompatActivity() {
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
         setTextSize(binding.topBar.topClock, 18f, textScale)
-        setTextSize(binding.topBar.topDate, 14f, textScale)
-        setTextSize(binding.topBar.topWeatherTemp, 14f, textScale)
-        setTextSize(binding.topBar.topWeatherDesc, 14f, textScale)
+        setTextSize(binding.topBar.topDate, 13f, textScale)
+        setTextSize(binding.topBar.topWeatherTemp, 13f, textScale)
+        setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
         setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
         setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
     }
@@ -1780,9 +1784,29 @@ class MainActivity : AppCompatActivity() {
             ?: getString(R.string.media_none_title)
         val artist = state?.artist?.takeIf { it.isNotBlank() }
             ?: getString(R.string.media_none_artist)
-        lyricIndex = 0
+
+        if (state == null) {
+            lyricFetchJob?.cancel()
+            lyricSongKey = null
+            dockLyrics = emptyList()
+            lyricIndex = 0
+            dockBindings.media.dockMediaArtist.text = artist
+        } else {
+            val songKey = "${state.title}|${state.artist.orEmpty()}"
+            if (songKey != lyricSongKey) {
+                lyricSongKey = songKey
+                dockLyrics = state.lyrics
+                lyricIndex = 0
+                dockBindings.media.dockMediaArtist.text = artist
+                if (dockLyrics.isEmpty()) {
+                    fetchLyrics(state, songKey)
+                }
+            } else if (dockLyrics.isEmpty() && state.lyrics.isNotEmpty()) {
+                dockLyrics = state.lyrics
+            }
+        }
+
         dockBindings.media.dockMediaTitle.text = title
-        dockBindings.media.dockMediaArtist.text = artist
         dockBindings.media.dockAlbumArtImage.contentDescription = title
 
         val artwork = state?.artwork
@@ -1820,11 +1844,24 @@ class MainActivity : AppCompatActivity() {
         dockBindings.media.dockPlayPause.alpha = 1f
     }
 
+    private fun fetchLyrics(state: MediaSessionMonitor.MediaState, songKey: String) {
+        val title = state.title.trim()
+        if (title.isEmpty()) return
+        lyricFetchJob?.cancel()
+        lyricFetchJob = lifecycleScope.launch {
+            val lines = LyricsRepository.fetch(title, state.artist)
+            if (lyricSongKey != songKey) return@launch
+            dockLyrics = lines
+            lyricIndex = 0
+            AppLog.i("MainActivity 歌词加载完成：${lines.size} 行")
+        }
+    }
+
     private fun updateDockLyric() {
         val state = mediaState
         val artist = state?.artist?.takeIf { it.isNotBlank() }
             ?: getString(R.string.media_none_artist)
-        val lyrics = state?.lyrics.orEmpty()
+        val lyrics = state?.lyrics.orEmpty().ifEmpty { dockLyrics }
         if (lyrics.isEmpty() || state?.isPlaying != true) {
             lyricIndex = 0
             dockBindings.media.dockMediaArtist.text = artist
