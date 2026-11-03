@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 import com.sven.cardesk.data.BaseBean
 
 /**
- * 底部状态栏使用的系统性能采样器，尽可能获取可用数据。
+ * 顶部标题栏使用的系统性能采样器，尽可能获取可用数据。
  *
  * CPU 使用率与设备温度来自 HardwarePropertiesManager（与系统框架向特权系统应用
  * 暴露的数据一致）；内存来自 ActivityManager。/proc 与 thermal sysfs 作为回退方案，

@@ -14,7 +14,7 @@ import com.sven.cardesk.utils.DisplayUtils
 import kotlin.math.min
 
 /**
- * 底部操作栏中使用的紧凑型垂直圆柱仪表。
+ * 顶部标题栏中使用的紧凑型垂直圆柱仪表。
  * 填充高度表示 0..100 百分比；标签/数值绘制在右侧。
  */
 class CylinderGaugeView @JvmOverloads constructor(
@@ -73,13 +73,19 @@ class CylinderGaugeView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setTextColors(primaryColor: Int, secondaryColor: Int) {
+        valuePaint.color = primaryColor
+        labelPaint.color = secondaryColor
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
 
         val cylinderWidth = min(width * 0.22f, DisplayUtils.dip2pxF(12f)).coerceAtLeast(DisplayUtils.dip2pxF(6f))
-        val top = DisplayUtils.dip2pxF(3f)
-        val bottom = height - DisplayUtils.dip2pxF(3f)
+        val top = DisplayUtils.dip2pxF(1.5f)
+        val bottom = height - DisplayUtils.dip2pxF(1.5f)
         if (bottom <= top) return
         val left = DisplayUtils.dip2pxF(1f)
         val radius = cylinderWidth / 2f
@@ -102,9 +108,9 @@ class CylinderGaugeView @JvmOverloads constructor(
         }
 
         val textLeft = left + cylinderWidth + DisplayUtils.dip2pxF(5f)
-        labelPaint.textSize = height * 0.22f
-        valuePaint.textSize = height * 0.26f
-        val labelY = top + height * 0.38f
+        labelPaint.textSize = height * 0.30f
+        valuePaint.textSize = height * 0.36f
+        val labelY = top + height * 0.22f
         val valueY = bottom - height * 0.12f
         canvas.drawText(label, textLeft, labelY, labelPaint)
         canvas.drawText(valueText, textLeft, valueY, valuePaint)

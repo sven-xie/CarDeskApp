@@ -84,198 +84,6 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
-            <LinearLayout
-                android:id="@+id/topTrafficLight"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:baselineAligned="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/topCruiseIcon"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:contentDescription="@string/top_traffic_cruise"
-                    android:src="@drawable/ic_cruise_distance"
-                    app:tint="@color/text_secondary" />
-
-                <TextView
-                    android:id="@+id/topCruiseDistance"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="3dp"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="@string/top_traffic_no_data"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <View
-                    android:id="@+id/topTrafficDivider"
-                    android:layout_width="1dp"
-                    android:layout_height="12dp"
-                    android:layout_marginHorizontal="8dp"
-                    android:background="@color/divider" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <FrameLayout
-                        android:id="@+id/topTrafficLeftBg"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:background="@drawable/bg_traffic_signal_circle"
-                        android:backgroundTint="@color/accent_gray">
-
-                        <ImageView
-                            android:id="@+id/topTrafficLeftIcon"
-                            android:layout_width="11dp"
-                            android:layout_height="11dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/top_traffic_left"
-                            android:src="@drawable/ic_traffic_arrow_left"
-                            app:tint="@color/white" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:id="@+id/topTrafficLeftCountdown"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="3dp"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/top_traffic_no_data"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <FrameLayout
-                        android:id="@+id/topTrafficStraightBg"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:background="@drawable/bg_traffic_signal_circle"
-                        android:backgroundTint="@color/accent_gray">
-
-                        <ImageView
-                            android:id="@+id/topTrafficStraightIcon"
-                            android:layout_width="11dp"
-                            android:layout_height="11dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/top_traffic_straight"
-                            android:src="@drawable/ic_traffic_arrow_straight"
-                            app:tint="@color/white" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:id="@+id/topTrafficStraightCountdown"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="3dp"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/top_traffic_no_data"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <FrameLayout
-                        android:id="@+id/topTrafficRightBg"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:background="@drawable/bg_traffic_signal_circle"
-                        android:backgroundTint="@color/accent_gray">
-
-                        <ImageView
-                            android:id="@+id/topTrafficRightIcon"
-                            android:layout_width="11dp"
-                            android:layout_height="11dp"
-                            android:layout_gravity="center"
-                            android:contentDescription="@string/top_traffic_right"
-                            android:src="@drawable/ic_traffic_arrow_right"
-                            app:tint="@color/white" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:id="@+id/topTrafficRightCountdown"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="3dp"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/top_traffic_no_data"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <View
-                android:id="@+id/topSpeedDivider"
-                android:layout_width="1dp"
-                android:layout_height="12dp"
-                android:layout_marginHorizontal="8dp"
-                android:background="@color/divider" />
-
-            <LinearLayout
-                android:id="@+id/topSpeed"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/topSpeedIcon"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:contentDescription="@string/top_speed"
-                    android:src="@drawable/ic_speed"
-                    app:tint="@color/text_secondary" />
-
-                <TextView
-                    android:id="@+id/topSpeedValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="3dp"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="@string/top_speed_zero"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/topSpeedUnit"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="@string/top_speed_unit"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
             <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"
@@ -287,6 +95,28 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical|end"
             android:orientation="horizontal">
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/cpuGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="10dp"
+                app:gaugeColor="@color/accent_cyan"
+                app:gaugeLabel="@string/dock_cpu" />
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/memGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                app:gaugeColor="@color/accent_purple"
+                app:gaugeLabel="@string/dock_mem" />
+
+            <com.sven.cardesk.widget.CylinderGaugeView
+                android:id="@+id/tempGauge"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
+                app:gaugeColor="@color/accent_orange"
+                app:gaugeLabel="@string/dock_temp" />
 
             <com.sven.cardesk.widget.CommonButtonImageView
                 android:id="@+id/topWifi"
