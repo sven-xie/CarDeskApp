@@ -92,6 +92,11 @@
     <string name="dock_cpu">CPU</string>
     <string name="dock_mem">内存</string>
     <string name="dock_temp">温度</string>
+    <string name="top_gps_signal">GPS 信号 %1$d 格</string>
+    <string name="top_gps_weak">GPS 信号弱</string>
+    <string name="top_gps_unavailable">GPS 不可用</string>
+    <string name="top_cellular_signal">通讯信号 %1$d 格</string>
+    <string name="top_cellular_unavailable">通讯信号不可用</string>
 
     <string name="apps_title">应用</string>
     <string name="app_picker_title">选择应用</string>

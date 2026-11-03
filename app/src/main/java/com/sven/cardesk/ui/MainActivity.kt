@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -14,13 +16,19 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.location.GnssStatus
+import android.location.LocationManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.telephony.ServiceState
+import android.telephony.TelephonyManager
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -140,6 +148,16 @@ class MainActivity : AppCompatActivity() {
     private val bluetoothManager: BluetoothManager? by lazy {
         applicationContext.getSystemService(BluetoothManager::class.java)
     }
+    private val connectivityManager: ConnectivityManager? by lazy {
+        applicationContext.getSystemService(ConnectivityManager::class.java)
+    }
+    private val locationManager: LocationManager? by lazy {
+        applicationContext.getSystemService(LocationManager::class.java)
+    }
+    private val telephonyManager: TelephonyManager? by lazy {
+        applicationContext.getSystemService(TelephonyManager::class.java)
+    }
+    private var gnssCallback: GnssStatus.Callback? = null
 
     private val statusRunnable = object : Runnable {
         override fun run() {
@@ -188,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         registerOrderAssistantWindows()
         setupDockModules()
         setupDock()
+        setupTopBar()
         setupAppDrawer()
         setupBackNavigation()
         loadAppsIfNeeded()
@@ -229,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         }
         requestCurrentLocation()
         startWeatherUpdates()
+        startGnssUpdates()
         MySpeedMonitor.start(this)
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
@@ -268,6 +288,7 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("MainActivity onPause 退到后台，暂停媒体与天气监听")
         OrderAssistantEngine.stop()
         mediaSessionMonitor.stop()
+        stopGnssUpdates()
         weatherJob?.cancel()
         weatherJob = null
         handler.removeCallbacks(statusRunnable)
@@ -280,6 +301,7 @@ class MainActivity : AppCompatActivity() {
         if (!privacyReady) return
         OrderAssistantEngine.stop()
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
+        stopGnssUpdates()
         weatherJob?.cancel()
         dockAnimator?.cancel()
         mediaSessionMonitor.stop()
@@ -320,6 +342,7 @@ class MainActivity : AppCompatActivity() {
             updateConnectivityStatus()
             requestCurrentLocation()
             startWeatherUpdates()
+            startGnssUpdates()
             MySpeedMonitor.start(this)
         }
     }
@@ -603,6 +626,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupTopBar() {
+        binding.topBar.topWifi.setOnClickListener { openWifiSettings() }
+        binding.topBar.topBluetooth.setOnClickListener { openBluetoothSettings() }
+        binding.topBar.topGps.setOnClickListener { openLocationSettings() }
+        binding.topBar.topCellular.setOnClickListener { openWirelessSettings() }
+    }
+
     private fun setupDock() {
         dockBindings.actions.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
         dockBindings.actions.dockSettings.setOnClickListener {
@@ -852,6 +882,14 @@ class MainActivity : AppCompatActivity() {
             permissions += Manifest.permission.ACCESS_FINE_LOCATION
             permissions += Manifest.permission.ACCESS_COARSE_LOCATION
         }
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_PHONE_STATE
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions += Manifest.permission.READ_PHONE_STATE
+        }
         if (preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput &&
             ContextCompat.checkSelfPermission(
                 this,
@@ -1004,6 +1042,22 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
         }.onFailure {
             toast(getString(R.string.dock_bt_unavailable))
+        }
+    }
+
+    private fun openLocationSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        }.onFailure {
+            toast(getString(R.string.dock_toggle_failed))
+        }
+    }
+
+    private fun openWirelessSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }.onFailure {
+            toast(getString(R.string.dock_toggle_failed))
         }
     }
 
@@ -1240,6 +1294,15 @@ class MainActivity : AppCompatActivity() {
                 R.string.dock_wifi_off
             }
         )
+        val wifiConnected = isWifiConnected(wifiEnabled)
+        updateTopBarConnection(
+            binding.topBar.topWifi,
+            wifiConnected,
+            wifi != null,
+            R.string.dock_wifi_on,
+            R.string.dock_wifi_off,
+            R.string.dock_wifi_unavailable
+        )
 
         val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
         val bluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
@@ -1253,6 +1316,186 @@ class MainActivity : AppCompatActivity() {
                 R.string.dock_bt_off
             }
         )
+        val bluetoothConnected = isBluetoothConnected(adapter, bluetoothEnabled)
+        updateTopBarConnection(
+            binding.topBar.topBluetooth,
+            bluetoothConnected,
+            adapter != null,
+            R.string.dock_bt_on,
+            R.string.dock_bt_off,
+            R.string.dock_bt_unavailable
+        )
+
+        updateCellularSignal()
+    }
+
+    private fun updateTopBarConnection(
+        button: ImageView,
+        connected: Boolean,
+        available: Boolean,
+        connectedRes: Int,
+        disconnectedRes: Int,
+        unavailableRes: Int
+    ) {
+        button.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(
+                this,
+                if (connected) R.color.common_main_btn_bg else R.color.text_tertiary
+            )
+        )
+        button.contentDescription = getString(
+            when {
+                !available -> unavailableRes
+                connected -> connectedRes
+                else -> disconnectedRes
+            }
+        )
+    }
+
+    private fun isWifiConnected(wifiEnabled: Boolean): Boolean {
+        if (!wifiEnabled) return false
+        val manager = connectivityManager ?: return true
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    private fun isBluetoothConnected(adapter: BluetoothAdapter?, enabled: Boolean): Boolean {
+        if (!enabled) return false
+        val target = adapter ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        val profiles = intArrayOf(
+            BluetoothProfile.HEADSET,
+            BluetoothProfile.A2DP,
+            BluetoothProfile.GATT,
+            BluetoothProfile.GATT_SERVER
+        )
+        return runCatching {
+            profiles.any { profile ->
+                runCatching { target.getProfileConnectionState(profile) }.getOrNull() ==
+                    BluetoothProfile.STATE_CONNECTED
+            }
+        }.getOrDefault(true)
+    }
+
+    private fun updateCellularSignal() {
+        val manager = telephonyManager
+        val permissionGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (manager == null || !permissionGranted) {
+            setCellularSignal(0, false, false)
+            return
+        }
+        val serviceState = runCatching { manager.serviceState }.getOrNull()
+        val inService = serviceState?.state == ServiceState.STATE_IN_SERVICE
+        val level = if (inService) {
+            runCatching { manager.signalStrength?.level ?: 0 }.getOrDefault(0)
+        } else {
+            0
+        }
+        setCellularSignal(level, inService, true)
+    }
+
+    private fun setCellularSignal(level: Int, inService: Boolean, available: Boolean) {
+        val safeLevel = level.coerceIn(0, 4)
+        val active = available && inService && safeLevel > 0
+        val color = ContextCompat.getColor(
+            this,
+            if (active) R.color.common_main_btn_bg else R.color.text_tertiary
+        )
+        binding.topBar.topCellBars.setLevel(safeLevel, color)
+        binding.topBar.topCellular.contentDescription = if (active) {
+            getString(R.string.top_cellular_signal, safeLevel)
+        } else {
+            getString(R.string.top_cellular_unavailable)
+        }
+    }
+
+    private fun startGnssUpdates() {
+        if (gnssCallback != null) return
+        val manager = locationManager
+        if (manager == null || ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            updateGpsState(0, false)
+            return
+        }
+        val callback = object : GnssStatus.Callback() {
+            override fun onSatelliteStatusChanged(status: GnssStatus) {
+                updateGpsFromStatus(status)
+            }
+
+            override fun onStopped() {
+                updateGpsState(0, false)
+            }
+        }
+        val registered = runCatching {
+            manager.registerGnssStatusCallback(callback, handler)
+        }.onFailure {
+            AppLog.w("MainActivity 注册 GPS 状态监听失败：${it.message}")
+        }.isSuccess
+        if (!registered) {
+            updateGpsState(0, false)
+            return
+        }
+        gnssCallback = callback
+        updateGpsState(0, false)
+    }
+
+    private fun stopGnssUpdates() {
+        val callback = gnssCallback ?: return
+        gnssCallback = null
+        runCatching { locationManager?.unregisterGnssStatusCallback(callback) }
+    }
+
+    private fun updateGpsFromStatus(status: GnssStatus) {
+        var usedInFix = 0
+        var cn0Sum = 0f
+        for (index in 0 until status.satelliteCount) {
+            if (status.usedInFix(index)) {
+                usedInFix++
+                cn0Sum += status.getCn0DbHz(index)
+            }
+        }
+        val averageCn0 = if (usedInFix > 0) cn0Sum / usedInFix else 0f
+        val level = when {
+            usedInFix >= 6 && averageCn0 >= 28f -> 4
+            usedInFix >= 5 && averageCn0 >= 22f -> 3
+            usedInFix >= 4 && averageCn0 >= 16f -> 2
+            usedInFix >= 2 -> 1
+            else -> 0
+        }
+        val providerEnabled = runCatching {
+            locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        }.getOrDefault(false)
+        val normal = providerEnabled && usedInFix >= 4 && averageCn0 >= 16f
+        updateGpsState(level, normal)
+    }
+
+    private fun updateGpsState(level: Int, normal: Boolean) {
+        val safeLevel = level.coerceIn(0, 4)
+        val color = ContextCompat.getColor(
+            this,
+            if (normal) R.color.common_main_btn_bg else R.color.accent_red
+        )
+        binding.topBar.topGpsIcon.imageTintList = ColorStateList.valueOf(color)
+        binding.topBar.topGpsBars.setLevel(safeLevel, color)
+        binding.topBar.topGps.contentDescription = when {
+            normal -> getString(R.string.top_gps_signal, safeLevel)
+            safeLevel > 0 -> getString(R.string.top_gps_weak)
+            else -> getString(R.string.top_gps_unavailable)
+        }
     }
 
     private fun applyToggleState(

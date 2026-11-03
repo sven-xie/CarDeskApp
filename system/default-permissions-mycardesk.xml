@@ -4,5 +4,7 @@
         <!-- 天气/定位组件使用平板设备的定位服务。 -->
         <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="true" />
         <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="true" />
+        <!-- 顶部状态栏显示通讯信号强度。 -->
+        <permission name="android.permission.READ_PHONE_STATE" fixed="true" />
     </exception>
 </exceptions>
