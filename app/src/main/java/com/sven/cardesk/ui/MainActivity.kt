@@ -49,6 +49,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AnalyticsTracker
@@ -79,6 +81,7 @@ import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.AppPickerDialog
 import com.sven.cardesk.widget.GlassView
+import com.sven.cardesk.widget.QuickLaunchAdapter
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.data.BaseBean
@@ -105,7 +108,8 @@ class MainActivity : AppCompatActivity() {
     private val windowBindings: List<WindowAppBinding>
         get() = binding.windowBoard.windowBindings
     private lateinit var dockBindings: DockBindings
-    private lateinit var dockCommonApps: LinearLayout
+    private lateinit var dockCommonApps: RecyclerView
+    private lateinit var dockQuickLaunchAdapter: QuickLaunchAdapter
     private lateinit var dockDivider: View
     private lateinit var dockEndDivider: View
     private var dockScale = 1f
@@ -122,6 +126,13 @@ class MainActivity : AppCompatActivity() {
     private var lastWeather: WeatherInfo? = null
     private var currentCoordinates = LocationProvider.defaultLocation()
     private var mediaState: MediaSessionMonitor.MediaState? = null
+    private var lyricIndex = 0
+    private val lyricRunnable = object : Runnable {
+        override fun run() {
+            updateDockLyric()
+            handler.postDelayed(this, LYRIC_SWITCH_MS)
+        }
+    }
     private var restoringWindows = false
     private val glassViews = mutableListOf<GlassView>()
     private var glassBackdrop: Bitmap? = null
@@ -260,6 +271,8 @@ class MainActivity : AppCompatActivity() {
         MySpeedMonitor.start(this)
         handler.removeCallbacks(statusRunnable)
         handler.post(statusRunnable)
+        handler.removeCallbacks(lyricRunnable)
+        handler.postDelayed(lyricRunnable, LYRIC_SWITCH_MS)
         binding.dock.root.post { applyDockScale() }
         // Android 10 可能在 onCreate 之后才派发初始状态栏可见性事件，
         // 因此在窗口稳定后再重新应用一次沉浸模式。
@@ -300,6 +313,7 @@ class MainActivity : AppCompatActivity() {
         weatherJob?.cancel()
         weatherJob = null
         handler.removeCallbacks(statusRunnable)
+        handler.removeCallbacks(lyricRunnable)
         handler.removeCallbacks(glassRefreshRunnable)
         backgroundController.release()
     }
@@ -580,10 +594,17 @@ class MainActivity : AppCompatActivity() {
         val controls = DockModuleControlsBinding.inflate(layoutInflater, bar, false)
         val media = DockModuleMediaBinding.inflate(layoutInflater, bar, false)
         val performance = DockModulePerformanceBinding.inflate(layoutInflater, bar, false)
-        dockCommonApps = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            clipChildren = false
+        dockQuickLaunchAdapter = QuickLaunchAdapter { app -> launchApp(app) }
+        dockCommonApps = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(
+                this@MainActivity,
+                LinearLayoutManager.HORIZONTAL,
+                false
+            )
+            adapter = dockQuickLaunchAdapter
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isNestedScrollingEnabled = false
             clipToPadding = false
         }
         dockDivider = View(this).apply {
@@ -622,7 +643,7 @@ class MainActivity : AppCompatActivity() {
     private fun addDockModule(parent: LinearLayout, view: View, weight: Float) {
         val params = LinearLayout.LayoutParams(
             if (weight > 0f) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             weight
         )
         parent.addView(view, params)
@@ -1652,30 +1673,13 @@ class MainActivity : AppCompatActivity() {
     private fun renderDockCommonApps() {
         if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
-        val itemWidth = dp((56f * scale).roundToInt()).coerceAtLeast(dp(40))
-        val apps = dockQuickLaunchApps()
-
-        dockCommonApps.removeAllViews()
-        apps.forEach { app ->
-            if (app == null) return@forEach
-            val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { launchApp(app) }
-            }
-            val iconSize = dp((34f * scale).roundToInt())
-            val icon = ImageView(this).apply {
-                setImageDrawable(IconUtils.roundedForDisplay(this@MainActivity, app.icon))
-                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
-            }
-            item.addView(icon)
-            dockCommonApps.addView(
-                item,
-                LinearLayout.LayoutParams(itemWidth, ViewGroup.LayoutParams.MATCH_PARENT)
-            )
-        }
+        dockQuickLaunchAdapter.updateMetrics(
+            iconSizePx = dp((34f * scale).roundToInt()),
+            itemWidthPx = dp((56f * scale).roundToInt()),
+            itemPaddingPx = dp((4f * scale).roundToInt()),
+            gapPx = dp((6f * scale).roundToInt())
+        )
+        dockQuickLaunchAdapter.submit(dockQuickLaunchApps().filterNotNull())
     }
 
     private fun updateCommonApps() {
@@ -1776,6 +1780,7 @@ class MainActivity : AppCompatActivity() {
             ?: getString(R.string.media_none_title)
         val artist = state?.artist?.takeIf { it.isNotBlank() }
             ?: getString(R.string.media_none_artist)
+        lyricIndex = 0
         dockBindings.media.dockMediaTitle.text = title
         dockBindings.media.dockMediaArtist.text = artist
         dockBindings.media.dockAlbumArtImage.contentDescription = title
@@ -1813,6 +1818,32 @@ class MainActivity : AppCompatActivity() {
         }
         dockBindings.media.dockPlayPause.isEnabled = true
         dockBindings.media.dockPlayPause.alpha = 1f
+    }
+
+    private fun updateDockLyric() {
+        val state = mediaState
+        val artist = state?.artist?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.media_none_artist)
+        val lyrics = state?.lyrics.orEmpty()
+        if (lyrics.isEmpty() || state?.isPlaying != true) {
+            lyricIndex = 0
+            dockBindings.media.dockMediaArtist.text = artist
+            return
+        }
+        when {
+            lyricIndex <= 0 -> {
+                lyricIndex = 1
+                dockBindings.media.dockMediaArtist.text = lyrics.first()
+            }
+            lyricIndex >= lyrics.size -> {
+                lyricIndex = 0
+                dockBindings.media.dockMediaArtist.text = artist
+            }
+            else -> {
+                dockBindings.media.dockMediaArtist.text = lyrics[lyricIndex]
+                lyricIndex++
+            }
+        }
     }
 
     private fun showMediaAccessDialog() {
@@ -1879,5 +1910,6 @@ class MainActivity : AppCompatActivity() {
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
         const val GLASS_VIDEO_REFRESH_MS = 1500L
         const val SECONDARY_ALPHA = 153
+        const val LYRIC_SWITCH_MS = 4_000L
     }
 }

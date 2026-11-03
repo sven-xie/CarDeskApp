@@ -27,7 +27,8 @@ class MediaSessionMonitor(
         val artist: String?,
         val artwork: Bitmap?,
         val isPlaying: Boolean,
-        val packageName: String?
+        val packageName: String?,
+        val lyrics: List<String> = emptyList()
     ) : BaseBean()
 
     private val appContext = context.applicationContext
@@ -277,9 +278,29 @@ class MediaSessionMonitor(
                 artist = artist,
                 artwork = artwork,
                 isPlaying = mediaController.playbackState?.state == PlaybackState.STATE_PLAYING,
-                packageName = mediaController.packageName
+                packageName = mediaController.packageName,
+                lyrics = parseLyrics(metadata)
             )
         )
+    }
+
+    private fun parseLyrics(metadata: MediaMetadata?): List<String> {
+        if (metadata == null) return emptyList()
+        val keys = listOf(
+            "lyrics", "LYRICS", "lrc", "LRC", "lyric", "LYRIC",
+            "android.media.metadata.LYRICS", "android.media.metadata.LYRIC"
+        )
+        val raw = keys.firstNotNullOfOrNull { key ->
+            metadata.getString(key)?.takeIf { it.isNotBlank() }
+                ?: metadata.getText(key)?.toString()?.takeIf { it.isNotBlank() }
+        }
+        if (raw.isNullOrBlank()) return emptyList()
+        val lrcPattern = Regex("\\[\\d{1,2}:\\d{1,2}(?:[.:]\\d{1,3})?]")
+        return raw.lineSequence()
+            .map { line -> line.replace(lrcPattern, "").trim() }
+            .filter { it.isNotBlank() }
+            .take(MAX_LYRIC_LINES)
+            .toList()
     }
 
     private fun publish(state: MediaState?) {
@@ -288,5 +309,6 @@ class MediaSessionMonitor(
 
     private companion object {
         const val TAG = "MediaSession"
+        const val MAX_LYRIC_LINES = 300
     }
 }
