@@ -1889,10 +1889,10 @@ class MainActivity : AppCompatActivity() {
     private fun renderDockCommonApps() {
         if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
-        val iconSize = dp((40f * scale).roundToInt())
+        val iconSize = dp((44f * scale).roundToInt())
         val itemPadding = dp((3f * scale).roundToInt())
         val itemWidth = iconSize + itemPadding * 2
-        val gap = dp((8f * scale).roundToInt())
+        val gap = dp((12f * scale).roundToInt())
         // 常用 APP 区域固定展示 5 个，宽度按图标、内边距和间距实时计算。
         dockCommonApps.minimumWidth =
             itemWidth * DesktopPreferences.COMMON_APP_COUNT +
