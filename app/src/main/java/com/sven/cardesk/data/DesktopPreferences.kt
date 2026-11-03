@@ -72,6 +72,24 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    var topBarVisible: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_VISIBLE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_VISIBLE, value).apply()
+        }
+
+    var topBarHeightDp: Int
+        get() = preferences.getInt(KEY_TOP_BAR_HEIGHT, DEFAULT_TOP_BAR_HEIGHT)
+            .coerceIn(MIN_TOP_BAR_HEIGHT, MAX_TOP_BAR_HEIGHT)
+        set(value) {
+            preferences.edit()
+                .putInt(
+                    KEY_TOP_BAR_HEIGHT,
+                    value.coerceIn(MIN_TOP_BAR_HEIGHT, MAX_TOP_BAR_HEIGHT)
+                )
+                .apply()
+        }
+
     var privacyAgreed: Boolean
         get() = preferences.getBoolean(KEY_PRIVACY_AGREED, false)
         set(value) {
@@ -237,6 +255,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
+        private const val KEY_TOP_BAR_VISIBLE = "top_bar_visible"
+        private const val KEY_TOP_BAR_HEIGHT = "top_bar_height_dp"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_TEST_SERVER_ADDRESS = "test_server_address"
@@ -266,5 +286,8 @@ class DesktopPreferences(context: Context) {
         const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
         const val DEFAULT_BOTTOM_BAR_HEIGHT = 46
+        const val MIN_TOP_BAR_HEIGHT = 30
+        const val MAX_TOP_BAR_HEIGHT = 64
+        const val DEFAULT_TOP_BAR_HEIGHT = 40
     }
 }

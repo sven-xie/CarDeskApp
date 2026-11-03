@@ -60,7 +60,7 @@ class SignalBarsView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val BAR_COUNT = 4
+        const val BAR_COUNT = 5
         const val INACTIVE_ALPHA = 72
     }
 }

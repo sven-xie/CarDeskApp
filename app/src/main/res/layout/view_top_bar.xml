@@ -19,6 +19,7 @@
         android:background="@color/top_bar_scrim" />
 
     <LinearLayout
+        android:id="@+id/topBarContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
@@ -40,8 +41,9 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/dock_clock"
-                android:textColor="@color/white"
-                android:textSize="17sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/topDate"
@@ -51,8 +53,8 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/dock_date"
-                android:textColor="@color/white_70"
-                android:textSize="11sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
 
             <FrameLayout
                 android:id="@+id/topWeatherIconBg"
@@ -81,7 +83,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/weather_unavailable"
-                android:textColor="@color/white"
+                android:textColor="@color/text_primary"
                 android:textSize="12sp" />
 
             <TextView
@@ -93,8 +95,8 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/weather_loading"
-                android:textColor="@color/white_70"
-                android:textSize="10sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -105,67 +107,93 @@
 
             <ImageButton
                 android:id="@+id/topWifi"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/dock_wifi_off"
-                android:padding="6dp"
-                android:src="@drawable/ic_wifi"
+                android:padding="7dp"
+                android:src="@drawable/ic_wifi_gentle"
                 app:tint="@color/text_tertiary" />
 
             <ImageButton
                 android:id="@+id/topBluetooth"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/dock_bt_off"
-                android:padding="6dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_bluetooth"
                 app:tint="@color/text_tertiary" />
 
-            <LinearLayout
+            <FrameLayout
                 android:id="@+id/topGps"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginStart="2dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/top_gps_unavailable"
                 android:focusable="true"
-                android:gravity="center_vertical"
+                android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingHorizontal="4dp">
+                android:paddingHorizontal="1dp">
 
-                <ImageView
-                    android:id="@+id/topGpsIcon"
-                    android:layout_width="18dp"
+                <TextView
+                    android:id="@+id/topGpsLabel"
+                    android:layout_width="wrap_content"
                     android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_gps"
-                    app:tint="@color/text_tertiary" />
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="top|start"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/top_gps_label"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
                 <com.sven.cardesk.widget.SignalBarsView
                     android:id="@+id/topGpsBars"
-                    android:layout_width="14dp"
-                    android:layout_height="12dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
                     android:layout_marginStart="3dp" />
-            </LinearLayout>
+            </FrameLayout>
 
             <FrameLayout
                 android:id="@+id/topCellular"
-                android:layout_width="28dp"
-                android:layout_height="30dp"
-                android:layout_marginStart="2dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/top_cellular_unavailable"
-                android:focusable="true">
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="1dp">
+
+                <TextView
+                    android:id="@+id/topNetworkLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="top|start"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/top_network_label"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
                 <com.sven.cardesk.widget.SignalBarsView
                     android:id="@+id/topCellBars"
-                    android:layout_width="18dp"
-                    android:layout_height="14dp"
-                    android:layout_gravity="center" />
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="3dp" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>

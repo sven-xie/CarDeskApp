@@ -44,6 +44,7 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -158,6 +159,11 @@ class MainActivity : AppCompatActivity() {
         applicationContext.getSystemService(TelephonyManager::class.java)
     }
     private var gnssCallback: GnssStatus.Callback? = null
+    private var topBarLeftLightBackground = false
+    private var topBarRightLightBackground = false
+    private var topBarPaletteApplied = false
+    private var lastGpsLevel = 0
+    private var lastGpsNormal = false
 
     private val statusRunnable = object : Runnable {
         override fun run() {
@@ -193,7 +199,6 @@ class MainActivity : AppCompatActivity() {
             binding.backgroundVideo,
             binding.backgroundScrim
         )
-        glassViews.add(binding.topBar.topBarGlass)
         glassViews.add(binding.dock.dockGlass)
         mediaSessionMonitor = MediaSessionMonitor(this) { state ->
             mediaState = state
@@ -211,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         loadAppsIfNeeded()
         applyBottomBarHeight()
+        applyTopBarConfig()
         updateClockAndDate()
         renderMediaState()
         requestRuntimePermissions()
@@ -223,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         if (!privacyReady) return
         AppLog.i("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
+        applyTopBarConfig()
         refreshGlassBackdrop()
         handler.removeCallbacks(glassRefreshRunnable)
         binding.mainRoot.post {
@@ -324,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         binding.dock.root.post {
             applyBottomBarHeight()
+            applyTopBarConfig()
             applyDockScale()
         }
         binding.windowBoard.refreshSizes()
@@ -457,7 +465,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateWindowGlassViews() {
         glassViews.clear()
         glassViews.addAll(windowBindings.map { it.windowGlass })
-        glassViews.add(binding.topBar.topBarGlass)
         glassViews.add(binding.dock.dockGlass)
         refreshGlassBackdrop()
     }
@@ -632,6 +639,142 @@ class MainActivity : AppCompatActivity() {
         binding.topBar.topGps.setOnClickListener { openLocationSettings() }
         binding.topBar.topCellular.setOnClickListener { openWirelessSettings() }
     }
+
+    private fun applyTopBarConfig() {
+        val visible = preferences.topBarVisible
+        val heightDp = preferences.topBarHeightDp
+        val root = binding.topBar.root
+        root.layoutParams = (root.layoutParams ?: return).apply {
+            height = dp(heightDp)
+        }
+        root.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) {
+            applyTopBarScale(heightDp)
+        }
+        if (!topBarPaletteApplied) {
+            val isNight = (resources.configuration.uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            applyTopBarPalette(!isNight, !isNight, force = true)
+        }
+        binding.mainRoot.post { refreshGlassBackdrop() }
+    }
+
+    private fun applyTopBarScale(heightDp: Int) {
+        val ratio = heightDp / DesktopPreferences.DEFAULT_TOP_BAR_HEIGHT.toFloat()
+        val iconScale = ratio.coerceIn(0.75f, 1.6f)
+        val textScale = ratio.coerceIn(0.9f, 1.6f)
+
+        val horizontalPadding = dp((12f * iconScale).roundToInt())
+        binding.topBar.topBarContent.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+
+        resizeTopBarView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
+        resizeTopBarView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
+        resizeTopBarView(binding.topBar.topWifi, 26f, 26f, iconScale)
+        resizeTopBarView(binding.topBar.topBluetooth, 26f, 26f, iconScale)
+        resizeTopBarView(binding.topBar.topGps, 30f, 24f, iconScale)
+        resizeTopBarView(binding.topBar.topGpsBars, 20f, 20f, iconScale)
+        resizeTopBarView(binding.topBar.topCellular, 30f, 24f, iconScale)
+        resizeTopBarView(binding.topBar.topCellBars, 20f, 20f, iconScale)
+
+        val iconPadding = dp((7f * iconScale).roundToInt())
+        binding.topBar.topWifi.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
+        binding.topBar.topBluetooth.setPadding(
+            iconPadding,
+            iconPadding,
+            iconPadding,
+            iconPadding
+        )
+        val signalPadding = dp((1f * iconScale).roundToInt())
+        binding.topBar.topGps.setPadding(signalPadding, 0, signalPadding, 0)
+        binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
+
+        setTextSize(binding.topBar.topClock, 17f, textScale)
+        setTextSize(binding.topBar.topDate, 13f, textScale)
+        setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
+        setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
+        setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
+        setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
+    }
+
+    private fun resizeTopBarView(view: View, widthDp: Float, heightDp: Float, scale: Float) {
+        val params = view.layoutParams ?: return
+        params.width = dp((widthDp * scale).roundToInt())
+        params.height = dp((heightDp * scale).roundToInt())
+        view.layoutParams = params
+    }
+
+    private fun resizeTopBarHeight(view: View, heightDp: Float, scale: Float) {
+        val params = view.layoutParams ?: return
+        params.height = dp((heightDp * scale).roundToInt())
+        view.layoutParams = params
+    }
+
+    private fun applyTopBarPalette(
+        lightLeftBackground: Boolean,
+        lightRightBackground: Boolean,
+        force: Boolean = false
+    ) {
+        if (!force && topBarPaletteApplied &&
+            topBarLeftLightBackground == lightLeftBackground &&
+            topBarRightLightBackground == lightRightBackground
+        ) {
+            return
+        }
+        topBarLeftLightBackground = lightLeftBackground
+        topBarRightLightBackground = lightRightBackground
+        topBarPaletteApplied = true
+
+        val leftPrimary = ContextCompat.getColor(
+            this,
+            if (lightLeftBackground) R.color.text_primary else R.color.white
+        )
+        val leftSecondary = ContextCompat.getColor(
+            this,
+            if (lightLeftBackground) R.color.text_secondary else R.color.white_70
+        )
+        binding.topBar.topClock.setTextColor(leftPrimary)
+        binding.topBar.topWeatherTemp.setTextColor(leftPrimary)
+        binding.topBar.topDate.setTextColor(leftSecondary)
+        binding.topBar.topWeatherDesc.setTextColor(leftSecondary)
+        updateConnectivityStatus()
+        updateGpsState(lastGpsLevel, lastGpsNormal)
+    }
+
+    private fun adaptTopBarColors(bitmap: Bitmap) {
+        if (!preferences.topBarVisible) return
+        val barHeight = binding.topBar.root.height
+        val yLimit = min(bitmap.height, barHeight)
+        if (yLimit <= 0 || bitmap.width <= 0) return
+
+        val split = (bitmap.width * 0.5f).toInt().coerceIn(1, bitmap.width)
+        val leftLuminance = averageLuminance(bitmap, 0, split, yLimit)
+        val rightLuminance = averageLuminance(bitmap, split, bitmap.width, yLimit)
+        applyTopBarPalette(leftLuminance > 0.5, rightLuminance > 0.5)
+    }
+
+    private fun averageLuminance(bitmap: Bitmap, startX: Int, endX: Int, yLimit: Int): Double {
+        if (startX >= endX || yLimit <= 0) return 0.0
+        val stepX = ((endX - startX) / 16).coerceAtLeast(1)
+        val stepY = (yLimit / 8).coerceAtLeast(1)
+        var total = 0.0
+        var count = 0
+        var y = 0
+        while (y < yLimit) {
+            var x = startX
+            while (x < endX) {
+                total += ColorUtils.calculateLuminance(bitmap.getPixel(x, y))
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (count > 0) total / count else 0.0
+    }
+
+    private fun topBarInactiveColor(): Int = ContextCompat.getColor(
+        this,
+        if (topBarRightLightBackground) R.color.text_tertiary else R.color.white_40
+    )
 
     private fun setupDock() {
         dockBindings.actions.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
@@ -1338,10 +1481,11 @@ class MainActivity : AppCompatActivity() {
         unavailableRes: Int
     ) {
         button.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (connected) R.color.common_main_btn_bg else R.color.text_tertiary
-            )
+            if (connected) {
+                ContextCompat.getColor(this, R.color.common_main_btn_bg)
+            } else {
+                topBarInactiveColor()
+            }
         )
         button.contentDescription = getString(
             when {
@@ -1380,7 +1524,7 @@ class MainActivity : AppCompatActivity() {
         return runCatching {
             profiles.any { profile ->
                 runCatching { target.getProfileConnectionState(profile) }.getOrNull() ==
-                    BluetoothProfile.STATE_CONNECTED
+                        BluetoothProfile.STATE_CONNECTED
             }
         }.getOrDefault(true)
     }
@@ -1408,13 +1552,18 @@ class MainActivity : AppCompatActivity() {
     private fun setCellularSignal(level: Int, inService: Boolean, available: Boolean) {
         val safeLevel = level.coerceIn(0, 4)
         val active = available && inService && safeLevel > 0
-        val color = ContextCompat.getColor(
-            this,
-            if (active) R.color.common_main_btn_bg else R.color.text_tertiary
-        )
-        binding.topBar.topCellBars.setLevel(safeLevel, color)
+        val color = if (active) {
+            ContextCompat.getColor(this, R.color.common_main_btn_bg)
+        } else {
+            topBarInactiveColor()
+        }
+        val barLevel = if (safeLevel <= 0) 0 else {
+            ((safeLevel * 5f) / 4f).roundToInt().coerceIn(1, 5)
+        }
+        binding.topBar.topCellBars.setLevel(barLevel, color)
+        binding.topBar.topNetworkLabel.setTextColor(color)
         binding.topBar.topCellular.contentDescription = if (active) {
-            getString(R.string.top_cellular_signal, safeLevel)
+            getString(R.string.top_cellular_signal, barLevel)
         } else {
             getString(R.string.top_cellular_unavailable)
         }
@@ -1470,26 +1619,29 @@ class MainActivity : AppCompatActivity() {
         }
         val averageCn0 = if (usedInFix > 0) cn0Sum / usedInFix else 0f
         val level = when {
-            usedInFix >= 6 && averageCn0 >= 28f -> 4
+            usedInFix >= 8 && averageCn0 >= 30f -> 5
+            usedInFix >= 6 && averageCn0 >= 26f -> 4
             usedInFix >= 5 && averageCn0 >= 22f -> 3
-            usedInFix >= 4 && averageCn0 >= 16f -> 2
+            usedInFix >= 4 && averageCn0 >= 18f -> 2
             usedInFix >= 2 -> 1
             else -> 0
         }
         val providerEnabled = runCatching {
             locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
         }.getOrDefault(false)
-        val normal = providerEnabled && usedInFix >= 4 && averageCn0 >= 16f
+        val normal = providerEnabled && usedInFix >= 4 && averageCn0 >= 18f
         updateGpsState(level, normal)
     }
 
     private fun updateGpsState(level: Int, normal: Boolean) {
-        val safeLevel = level.coerceIn(0, 4)
+        val safeLevel = level.coerceIn(0, 5)
+        lastGpsLevel = safeLevel
+        lastGpsNormal = normal
         val color = ContextCompat.getColor(
             this,
             if (normal) R.color.common_main_btn_bg else R.color.accent_red
         )
-        binding.topBar.topGpsIcon.imageTintList = ColorStateList.valueOf(color)
+        binding.topBar.topGpsLabel.setTextColor(color)
         binding.topBar.topGpsBars.setLevel(safeLevel, color)
         binding.topBar.topGps.contentDescription = when {
             normal -> getString(R.string.top_gps_signal, safeLevel)
@@ -1609,6 +1761,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.backgroundScrim.draw(canvas)
+        adaptTopBarColors(bitmap)
         glassViews.forEach { it.setBackdrop(bitmap) }
         binding.windowBoard.enableWindowShadows()
         val previous = glassBackdrop

@@ -126,6 +126,7 @@ class SettingsActivity : AppCompatActivity() {
         setupNavigation()
         updateSecondaryStatus()
         setupBottomBar()
+        setupTopBar()
         setupShortcutApps()
         setupOrderAssistant()
         setupAbout()
@@ -316,6 +317,46 @@ class SettingsActivity : AppCompatActivity() {
             getString(R.string.settings_bottom_bar_height_value, height)
     }
 
+    private fun setupTopBar() {
+        val visible = preferences.topBarVisible
+        binding.topBarVisibleSwitch.isChecked = visible
+        binding.topBarVisibleSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.topBarVisible = checked
+            updateTopBarControlsEnabled(checked)
+        }
+
+        val height = preferences.topBarHeightDp
+        binding.topBarHeightSeek.min = DesktopPreferences.MIN_TOP_BAR_HEIGHT
+        binding.topBarHeightSeek.max = DesktopPreferences.MAX_TOP_BAR_HEIGHT
+        binding.topBarHeightSeek.progress = height
+        updateTopBarHeightLabel(height)
+        binding.topBarHeightSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    updateTopBarHeightLabel(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    preferences.topBarHeightDp = seekBar.progress
+                }
+            }
+        )
+        updateTopBarControlsEnabled(visible)
+    }
+
+    private fun updateTopBarHeightLabel(height: Int) {
+        binding.topBarHeightValue.text =
+            getString(R.string.settings_top_bar_height_value, height)
+    }
+
+    private fun updateTopBarControlsEnabled(enabled: Boolean) {
+        binding.topBarHeightSeek.isEnabled = enabled
+        binding.topBarHeightSeek.alpha = if (enabled) 1f else 0.45f
+        binding.topBarHeightValue.alpha = if (enabled) 1f else 0.45f
+    }
+
     private fun updateSecondaryStatus() {
         val info = SecondaryDisplayManager.getDisplayInfo(this)
         val virtualWindows = getString(
@@ -492,6 +533,7 @@ class SettingsActivity : AppCompatActivity() {
         val navs = listOf(
             binding.navAccount,
             binding.navAppearance,
+            binding.navTopBar,
             binding.navShortcut,
             binding.navDesktop,
             binding.navOrderAssistant,
@@ -501,6 +543,7 @@ class SettingsActivity : AppCompatActivity() {
         val sections = listOf(
             binding.sectionAccount,
             binding.sectionAppearance,
+            binding.sectionTopBar,
             binding.sectionShortcut,
             binding.sectionDesktop,
             binding.sectionOrderAssistant,

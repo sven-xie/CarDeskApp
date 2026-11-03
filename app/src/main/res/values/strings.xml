@@ -95,8 +95,10 @@
     <string name="top_gps_signal">GPS 信号 %1$d 格</string>
     <string name="top_gps_weak">GPS 信号弱</string>
     <string name="top_gps_unavailable">GPS 不可用</string>
+    <string name="top_gps_label">G</string>
     <string name="top_cellular_signal">通讯信号 %1$d 格</string>
     <string name="top_cellular_unavailable">通讯信号不可用</string>
+    <string name="top_network_label">N</string>
 
     <string name="apps_title">应用</string>
     <string name="app_picker_title">选择应用</string>
@@ -136,6 +138,7 @@
     <string name="settings_back">返回</string>
     <string name="settings_nav_account">账号</string>
     <string name="settings_nav_appearance">外观</string>
+    <string name="settings_nav_top_bar">标题栏</string>
     <string name="settings_nav_shortcut">快捷启动</string>
     <string name="settings_nav_desktop">桌面与副屏</string>
     <string name="settings_nav_dock">底部操作栏</string>
@@ -244,6 +247,13 @@
     <string name="settings_bottom_bar_hint">拖动滑块调整底部操作栏高度；点击底栏顶部中央的半透明按钮可收起/恢复操作栏。</string>
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
+    <string name="settings_top_bar">标题栏</string>
+    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、网络与定位状态。</string>
+    <string name="settings_top_bar_visible">显示标题栏</string>
+    <string name="settings_top_bar_visible_summary">关闭后首页不显示顶部标题栏。</string>
+    <string name="settings_top_bar_height">标题栏高度</string>
+    <string name="settings_top_bar_height_value">%1$d dp</string>
+    <string name="settings_top_bar_hint">标题栏内的文字和图标会随高度自动缩放。</string>
     <string name="settings_about">关于</string>
     <string name="settings_version_edition">版本 %1$s · 普通版</string>
     <string name="settings_test_server">测试服务器</string>
