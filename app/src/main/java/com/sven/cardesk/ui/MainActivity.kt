@@ -699,7 +699,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyTopBarScale(heightDp: Int) {
-        val ratio = heightDp / DesktopPreferences.DEFAULT_TOP_BAR_HEIGHT.toFloat()
+        val ratio = heightDp / 40.toFloat()
         val iconScale = ratio.coerceIn(0.75f, 1.6f)
         val textScale = ratio.coerceIn(0.9f, 1.6f)
 

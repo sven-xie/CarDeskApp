@@ -317,9 +317,9 @@ class DesktopPreferences(context: Context) {
         const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
         const val DEFAULT_BOTTOM_BAR_HEIGHT = 46
-        const val MIN_TOP_BAR_HEIGHT = 30
-        const val MAX_TOP_BAR_HEIGHT = 64
-        const val DEFAULT_TOP_BAR_HEIGHT = 40
+        const val MIN_TOP_BAR_HEIGHT = 20
+        const val MAX_TOP_BAR_HEIGHT = 45
+        const val DEFAULT_TOP_BAR_HEIGHT = 30
         const val TOP_BAR_STYLE_AUTO = 0
         const val TOP_BAR_STYLE_DARK = 1
         const val TOP_BAR_STYLE_LIGHT = 2

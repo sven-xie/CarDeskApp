@@ -96,28 +96,28 @@
             <com.sven.cardesk.widget.CommonButtonImageView
                 android:id="@+id/topWifi"
                 android:layout_width="36dp"
-                android:layout_height="32dp"
+                android:layout_height="28dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/dock_wifi_off"
-                android:padding="6dp"
+                android:padding="4dp"
                 android:src="@drawable/ic_wifi_gentle"
                 app:tint="@color/text_tertiary" />
 
             <com.sven.cardesk.widget.CommonButtonImageView
                 android:id="@+id/topBluetooth"
                 android:layout_width="36dp"
-                android:layout_height="32dp"
+                android:layout_height="28dp"
                 android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/dock_bt_off"
-                android:padding="6dp"
+                android:padding="4dp"
                 android:src="@drawable/ic_bluetooth"
                 app:tint="@color/text_tertiary" />
 
             <FrameLayout
                 android:id="@+id/topGps"
                 android:layout_width="36dp"
-                android:layout_height="32dp"
+                android:layout_height="28dp"
                 android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
@@ -130,9 +130,9 @@
                 <TextView
                     android:id="@+id/topGpsLabel"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="20dp"
                     android:layout_gravity="start|top"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="top|start"
                     android:includeFontPadding="false"
@@ -153,7 +153,7 @@
             <FrameLayout
                 android:id="@+id/topCellular"
                 android:layout_width="36dp"
-                android:layout_height="32dp"
+                android:layout_height="28dp"
                 android:layout_marginStart="10dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
@@ -166,9 +166,9 @@
                 <TextView
                     android:id="@+id/topNetworkLabel"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="20dp"
                     android:layout_gravity="start|top"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="top|start"
                     android:includeFontPadding="false"
