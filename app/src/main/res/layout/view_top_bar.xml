@@ -183,6 +183,13 @@
                     android:layout_gravity="end|center_vertical"
                     android:layout_marginStart="3dp" />
             </FrameLayout>
+
+            <com.sven.cardesk.widget.BatteryIndicatorView
+                android:id="@+id/topBattery"
+                android:layout_width="48dp"
+                android:layout_height="18dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/top_battery_level" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

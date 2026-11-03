@@ -24,7 +24,7 @@
     <color name="top_bar_white">#FFFFFFFF</color>
     <color name="top_bar_white_seconde">#FFf5f5f5</color>
     <color name="top_bar_black">#111111</color>
-    <color name="top_bar_black_seconde">#222222</color>
+    <color name="top_bar_black_seconde">#333333</color>
 
     <color name="wechat_green">#07C160</color>
     <color name="accent_red">#FF3B1F</color>

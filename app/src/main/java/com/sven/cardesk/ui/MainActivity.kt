@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -20,6 +21,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -158,6 +160,7 @@ class MainActivity : AppCompatActivity() {
     private val dateFormat = SimpleDateFormat("M月d日 EEEE", Locale.CHINA)
     private val performanceMonitor by lazy { PerformanceMonitor(this) }
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
+    private val batteryManager by lazy { applicationContext.getSystemService(BatteryManager::class.java) }
 
     private val wifiManager: WifiManager? by lazy {
         applicationContext.getSystemService(WifiManager::class.java)
@@ -186,6 +189,7 @@ class MainActivity : AppCompatActivity() {
             updateClockAndDate()
             updateConnectivityStatus()
             updatePerformance()
+            updateBatteryStatus()
             handler.postDelayed(this, 2_000L)
         }
     }
@@ -264,6 +268,7 @@ class MainActivity : AppCompatActivity() {
         updateClockAndDate()
         updateConnectivityStatus()
         updatePerformance()
+        updateBatteryStatus()
         updateCommonApps()
         loadAppsIfNeeded()
         binding.windowBoard.post {
@@ -739,6 +744,7 @@ class MainActivity : AppCompatActivity() {
         resizeTopBarView(binding.topBar.topCellular, 36f, 32f, iconScale)
         resizeTopBarView(binding.topBar.topCellBars, 20f, 20f, iconScale)
         resizeTopBarHeight(binding.topBar.topNetworkLabel, 20f, iconScale)
+        resizeTopBarView(binding.topBar.topBattery, 40f, 18f, iconScale)
         setTopBarLabelTopMargin(binding.topBar.topGpsLabel, 4f, iconScale)
         setTopBarLabelTopMargin(binding.topBar.topNetworkLabel, 4f, iconScale)
 
@@ -804,8 +810,22 @@ class MainActivity : AppCompatActivity() {
         binding.topBar.topWeatherTemp.setTextColor(leftPrimary)
         binding.topBar.topDate.setTextColor(leftSecondary)
         binding.topBar.topWeatherDesc.setTextColor(leftSecondary)
+        val batteryColor = ContextCompat.getColor(
+            this,
+            if (lightRightBackground) R.color.top_bar_black else R.color.top_bar_white
+        )
+        val batteryTextColor = ContextCompat.getColor(
+            this,
+            if (lightRightBackground) R.color.top_bar_white_seconde else R.color.top_bar_black_seconde
+        )
+        binding.topBar.topBattery.setColors(
+            outline = batteryColor,
+            progress = batteryColor,
+            text = batteryTextColor
+        )
         updateConnectivityStatus()
         updateGpsState(lastGpsLevel, lastGpsNormal)
+        updateBatteryStatus()
     }
 
     private fun topBarPrimaryColor(): Int = ContextCompat.getColor(
@@ -1406,6 +1426,22 @@ class MainActivity : AppCompatActivity() {
             temperature ?: 0,
             temperature?.let { "$it°C" } ?: "--°C"
         )
+    }
+
+    private fun updateBatteryStatus() {
+        var level = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (level !in 0..100) {
+            val intent = runCatching {
+                registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull()
+            val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
+        }
+        val safeLevel = level.coerceIn(0, 100)
+        binding.topBar.topBattery.setLevel(safeLevel, 100)
+        binding.topBar.topBattery.contentDescription =
+            getString(R.string.top_battery_level, safeLevel)
     }
 
     private fun updateConnectivityStatus() {
