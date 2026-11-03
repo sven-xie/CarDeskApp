@@ -750,6 +750,7 @@ class MainActivity : AppCompatActivity() {
         val horizontalPadding = dp((12f * iconScale).roundToInt())
         binding.topBar.topBarContent.setPadding(horizontalPadding, 0, horizontalPadding, 0)
 
+        resizeTopBarView(binding.topBar.topCharging, 20f, 20f, iconScale)
         resizeTopBarView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
         resizeTopBarView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
         resizeTopBarHeight(binding.topBar.topDistanceDivider, 12f, iconScale)
@@ -852,6 +853,9 @@ class MainActivity : AppCompatActivity() {
             outline = batteryColor,
             progress = batteryColor,
             text = batteryTextColor
+        )
+        binding.topBar.topCharging.imageTintList = ColorStateList.valueOf(
+            batteryColor
         )
         updateConnectivityStatus()
         updateGpsState(lastGpsLevel, lastGpsNormal)
@@ -1607,19 +1611,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateBatteryStatus() {
+        val batteryIntent = runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         var level = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
         if (level !in 0..100) {
-            val intent = runCatching {
-                registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            }.getOrNull()
-            val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val rawLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
             level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
         }
         val safeLevel = level.coerceIn(0, 100)
         binding.topBar.topBattery.setLevel(safeLevel, 100)
         binding.topBar.topBattery.contentDescription =
             getString(R.string.top_battery_level, safeLevel)
+
+        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val charging = batteryManager?.isCharging == true ||
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL ||
+                plugged != 0
+        binding.topBar.topCharging.visibility =
+            if (charging) View.VISIBLE else View.GONE
     }
 
     private fun updateConnectivityStatus() {

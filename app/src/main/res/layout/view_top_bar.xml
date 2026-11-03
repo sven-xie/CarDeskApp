@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/topBarRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -276,11 +277,20 @@
                 app:gaugeColor="@color/accent_orange"
                 app:gaugeLabel="@string/dock_temp" />
 
+            <ImageView
+                android:id="@+id/topCharging"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@string/top_charging"
+                android:src="@drawable/ic_charging"
+                android:visibility="gone"
+                app:tint="@color/order_status_green"
+                tools:visibility="visible" />
+
             <com.sven.cardesk.widget.BatteryIndicatorView
                 android:id="@+id/topBattery"
                 android:layout_width="48dp"
                 android:layout_height="18dp"
-                android:layout_marginStart="8dp"
                 android:contentDescription="@string/top_battery_level" />
         </LinearLayout>
     </LinearLayout>

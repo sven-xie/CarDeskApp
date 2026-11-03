@@ -118,6 +118,7 @@
     <string name="top_cellular_unavailable">通讯信号不可用</string>
     <string name="top_network_label">N</string>
     <string name="top_battery_level">电量 %1$d%%</string>
+    <string name="top_charging">正在充电</string>
 
     <string name="apps_title">应用</string>
     <string name="app_picker_title">选择应用</string>
