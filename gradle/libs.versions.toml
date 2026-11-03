@@ -11,6 +11,7 @@ gson = "2.10.1"
 wechat = "6.8.40"
 zxing = "3.5.3"
 alipaySdk = "15.8.42"
+glide = "4.12.0"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
@@ -28,6 +29,7 @@ gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 wechat-sdk = { group = "com.tencent.mm.opensdk", name = "wechat-sdk-android", version.ref = "wechat" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 alipay-sdk = { group = "com.alipay.sdk", name = "alipaysdk-android", version.ref = "alipaySdk" }
+glide = { group = "com.github.bumptech.glide", name = "glide", version.ref = "glide" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }

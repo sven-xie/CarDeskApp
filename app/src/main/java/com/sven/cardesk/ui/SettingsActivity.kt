@@ -30,6 +30,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.radiobutton.MaterialRadioButton
+import com.bumptech.glide.Glide
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginActivity
@@ -54,11 +55,9 @@ import com.sven.cardesk.member.MemberPurchaseDialog
 import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.member.QrCodeGenerator
-import com.sven.cardesk.utils.AvatarLoader
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,7 +76,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var shortcutAdapter: ShortcutAppsAdapter
     private var memberRefreshing = false
     private var lastMemberRefreshAt = 0L
-    private var avatarLoadJob: Job? = null
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -390,34 +388,38 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun updateAccountAvatar(loggedIn: Boolean) {
-        avatarLoadJob?.cancel()
-        if (!loggedIn) {
-            binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.wechat_green)
-            )
-            binding.accountAvatarImage.setImageResource(R.mipmap.ic_launcher)
-            return
-        }
-
         binding.accountAvatarBox.backgroundTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(this, R.color.card_surface_alt)
+            ContextCompat.getColor(
+                this,
+                if (loggedIn) R.color.card_surface_alt else R.color.wechat_green
+            )
         )
-        showDefaultAccountAvatar()
-
-        val avatar = LoginStore.avatar(this)
-        if (avatar.isNullOrBlank()) return
-        avatarLoadJob = lifecycleScope.launch {
-            val bitmap = AvatarLoader.load(avatar, dp(56))
-            if (bitmap != null) {
-                binding.accountAvatarImage.setImageBitmap(bitmap)
-                binding.accountAvatarImage.visibility = View.VISIBLE
-            }
+        val avatar = if (loggedIn) LoginStore.avatar(this) else null
+        val model: Any = if (avatar.isNullOrBlank()) {
+            R.mipmap.ic_launcher
+        } else {
+            normalizeAvatarUrl(avatar)
         }
+        Glide.with(this)
+            .load(model)
+            .placeholder(R.mipmap.ic_launcher)
+            .error(R.mipmap.ic_launcher)
+            .fallback(R.mipmap.ic_launcher)
+            .circleCrop()
+            .into(binding.accountAvatarImage)
+        binding.accountAvatarImage.visibility = View.VISIBLE
     }
 
-    private fun showDefaultAccountAvatar() {
-        binding.accountAvatarImage.setImageResource(R.mipmap.ic_launcher)
-        binding.accountAvatarImage.visibility = View.VISIBLE
+    /**
+     * 微信头像可能是 http 地址，Android 9+ 默认禁止明文流量，统一升级为 https。
+     */
+    private fun normalizeAvatarUrl(url: String): String {
+        val trimmed = url.trim()
+        return when {
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("http://") -> "https://${trimmed.removePrefix("http://")}"
+            else -> trimmed
+        }
     }
 
     private fun updateMemberUi() {

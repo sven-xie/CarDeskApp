@@ -57,11 +57,9 @@ import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.DockModuleActionsBinding
-import com.sven.cardesk.databinding.DockModuleClockBinding
 import com.sven.cardesk.databinding.DockModuleConnectivityBinding
 import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModulePerformanceBinding
-import com.sven.cardesk.databinding.DockModuleWeatherBinding
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
@@ -177,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             binding.backgroundVideo,
             binding.backgroundScrim
         )
+        glassViews.add(binding.topBar.topBarGlass)
         glassViews.add(binding.dock.dockGlass)
         mediaSessionMonitor = MediaSessionMonitor(this) { state ->
             mediaState = state
@@ -435,6 +434,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateWindowGlassViews() {
         glassViews.clear()
         glassViews.addAll(windowBindings.map { it.windowGlass })
+        glassViews.add(binding.topBar.topBarGlass)
         glassViews.add(binding.dock.dockGlass)
         refreshGlassBackdrop()
     }
@@ -536,12 +536,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private data class DockBindings(
-        val weather: DockModuleWeatherBinding,
         val actions: DockModuleActionsBinding,
         val connectivity: DockModuleConnectivityBinding,
         val performance: DockModulePerformanceBinding,
-        val media: DockModuleMediaBinding,
-        val clock: DockModuleClockBinding
+        val media: DockModuleMediaBinding
     ) : BaseBean()
 
     private fun setupDockModules() {
@@ -549,12 +547,10 @@ class MainActivity : AppCompatActivity() {
         bar.removeAllViews()
         dockDividers.clear()
 
-        val weather = DockModuleWeatherBinding.inflate(layoutInflater, bar, false)
         val actions = DockModuleActionsBinding.inflate(layoutInflater, bar, false)
         val connectivity = DockModuleConnectivityBinding.inflate(layoutInflater, bar, false)
         val performance = DockModulePerformanceBinding.inflate(layoutInflater, bar, false)
         val media = DockModuleMediaBinding.inflate(layoutInflater, bar, false)
-        val clock = DockModuleClockBinding.inflate(layoutInflater, bar, false)
 
         addDockModule(bar, actions.root, 0f)
         addDockDivider(bar)
@@ -563,18 +559,12 @@ class MainActivity : AppCompatActivity() {
         addDockModule(bar, media.root, 1f)
         addDockDivider(bar)
         addDockModule(bar, performance.root, 0f)
-        addDockDivider(bar)
-        addDockModule(bar, weather.root, 0f)
-        addDockDivider(bar)
-        addDockModule(bar, clock.root, 0f)
 
         dockBindings = DockBindings(
-            weather = weather,
             actions = actions,
             connectivity = connectivity,
             performance = performance,
-            media = media,
-            clock = clock
+            media = media
         )
     }
 
@@ -784,7 +774,6 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.actions.dockLogo, 54, 54, scale)
         resizeView(dockBindings.actions.dockSettings, 42, 42, scale)
         resizeView(dockBindings.actions.dockHide, 42, 42, scale)
-        resizeView(dockBindings.weather.dockWeatherIconBg, 38, 38, scale)
         resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
         resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
@@ -797,14 +786,8 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.performance.memGauge, 58, 44, scale)
         resizeView(dockBindings.performance.tempGauge, 58, 44, scale)
 
-        resizeIcon(dockBindings.weather.dockWeatherIcon, 19f, scale)
-
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
-        setTextSize(dockBindings.weather.dockWeatherTemp, 13f, scale)
-        setTextSize(dockBindings.weather.dockWeatherDesc, 9f, scale)
-        setTextSize(dockBindings.clock.dockDate, 10f, scale)
-        setTextSize(dockBindings.clock.dockClock, 26f, scale)
 
         val horizontalPadding = dp(10f * scale)
         dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
@@ -840,13 +823,6 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(paddingX, paddingY, paddingX, paddingY)
             view.scaleType = ImageView.ScaleType.FIT_CENTER
         }
-    }
-
-    private fun resizeIcon(view: View, baseDp: Float, scale: Float) {
-        val params = view.layoutParams ?: return
-        params.width = dp(baseDp * scale)
-        params.height = dp(baseDp * scale)
-        view.layoutParams = params
     }
 
     private fun setTextSize(view: TextView, baseSp: Float, scale: Float) {
@@ -984,18 +960,18 @@ class MainActivity : AppCompatActivity() {
             updateWeatherUi(weather)
         } else if (lastWeather == null) {
             AppLog.w("MainActivity 天气刷新失败，界面显示暂不可用")
-            dockBindings.weather.dockWeatherTemp.text = getString(R.string.weather_unavailable)
-            dockBindings.weather.dockWeatherDesc.text = getString(R.string.weather_unavailable)
+            binding.topBar.topWeatherTemp.text = getString(R.string.weather_unavailable)
+            binding.topBar.topWeatherDesc.text = ""
         }
     }
 
     private fun updateWeatherUi(weather: WeatherInfo) {
         val isSunny = weather.iconRes == R.drawable.ic_sun
-        dockBindings.weather.dockWeatherTemp.text =
+        binding.topBar.topWeatherTemp.text =
             getString(R.string.weather_temperature, weather.temperatureC)
-        dockBindings.weather.dockWeatherDesc.text = weather.description
-        dockBindings.weather.dockWeatherIcon.setImageResource(weather.iconRes)
-        dockBindings.weather.dockWeatherIcon.imageTintList = ColorStateList.valueOf(
+        binding.topBar.topWeatherDesc.text = weather.description
+        binding.topBar.topWeatherIcon.setImageResource(weather.iconRes)
+        binding.topBar.topWeatherIcon.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(this, if (isSunny) R.color.black else R.color.white)
         )
         val background = when (weather.iconRes) {
@@ -1005,10 +981,10 @@ class MainActivity : AppCompatActivity() {
             R.drawable.ic_weather_snow -> R.color.accent_cyan
             else -> R.color.accent_gray
         }
-        dockBindings.weather.dockWeatherIconBg.backgroundTintList = ColorStateList.valueOf(
+        binding.topBar.topWeatherIconBg.backgroundTintList = ColorStateList.valueOf(
             ContextCompat.getColor(this, background)
         )
-        dockBindings.weather.dockWeatherIcon.contentDescription = getString(
+        binding.topBar.topWeatherIcon.contentDescription = getString(
             R.string.weather_description_city,
             getString(R.string.weather_temperature, weather.temperatureC),
             weather.description
@@ -1234,8 +1210,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateClockAndDate() {
         val now = Date()
-        dockBindings.clock.dockClock.text = clockFormat.format(now)
-        dockBindings.clock.dockDate.text = dateFormat.format(now)
+        binding.topBar.topClock.text = clockFormat.format(now)
+        binding.topBar.topDate.text = dateFormat.format(now)
     }
 
     private fun updatePerformance() {
