@@ -116,8 +116,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
     private lateinit var dockQuickLaunchAdapter: QuickLaunchAdapter
-    private lateinit var dockDivider: View
-    private lateinit var dockEndDivider: View
+    private val dockDividerList by lazy { mutableListOf<View>() }
     private var dockScale = 1f
     private var dockTextPrimaryColor = Color.WHITE
     private var dockTextSecondaryColor = Color.WHITE
@@ -634,24 +633,31 @@ class MainActivity : AppCompatActivity() {
             isNestedScrollingEnabled = false
             clipToPadding = false
         }
-        dockDivider = View(this).apply {
-            setBackgroundColor(dockTextSecondaryColor)
-        }
-        dockEndDivider = View(this).apply {
-            setBackgroundColor(dockTextSecondaryColor)
-        }
-
-        addDockModule(bar, actions.root, 0f)
-        addDockModule(bar, controls.root, 0f)
-        addDockModule(bar, dockCommonApps, 0f)
         val dividerParams = LinearLayout.LayoutParams(dp(2), dp(25)).apply {
             marginStart = dp(20)
             marginEnd = dp(20)
         }
-        bar.addView(dockDivider, dividerParams)
+        addDockModule(bar, actions.root, 0f)
+        bar.addView(View(this).apply {
+            setBackgroundColor(dockTextSecondaryColor)
+        }.apply {
+            dockDividerList.add(this)
+        }, dividerParams)
+        addDockModule(bar, controls.root, 0f)
+        addDockModule(bar, dockCommonApps, 0f)
+
+        bar.addView(View(this).apply {
+            setBackgroundColor(dockTextSecondaryColor)
+        }.apply {
+            dockDividerList.add(this)
+        }, dividerParams)
         addDockModule(bar, media.root, 2f)
         bar.addView(
-            dockEndDivider,
+            View(this).apply {
+                setBackgroundColor(dockTextSecondaryColor)
+            }.apply {
+                dockDividerList.add(this)
+            },
             dividerParams
         )
         addDockModule(bar, traffic.root, 0f)
@@ -941,7 +947,7 @@ class MainActivity : AppCompatActivity() {
         val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
         dockScale = scale
 
-        resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
+        resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
         resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
         resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
@@ -954,9 +960,9 @@ class MainActivity : AppCompatActivity() {
         resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
         resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
 
-        listOf(dockDivider, dockEndDivider).forEach { divider ->
+        dockDividerList.forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
-                params.height = dp((26f * scale).roundToInt())
+                params.height = dp((20f * scale).roundToInt())
                 params.marginStart = dp((15f * scale).roundToInt())
                 params.marginEnd = dp((15f * scale).roundToInt())
                 divider.layoutParams = params
@@ -1011,8 +1017,6 @@ class MainActivity : AppCompatActivity() {
         dockBindings.controls.dockMenu.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
-        dockDivider.setBackgroundColor(dockTextSecondaryColor)
-        dockEndDivider.setBackgroundColor(dockTextSecondaryColor)
         renderTrafficLight(lastTrafficState)
     }
 
@@ -1032,16 +1036,18 @@ class MainActivity : AppCompatActivity() {
         view.layoutParams = params
         if (view is ImageView) {
             if (view == dockBindings.actions.dockLogo) {
-                val iconSize = min(params.width, params.height) / 2
-                val context = view.context
-                val drawable = IconUtils.rounded(
-                    context,
-                    ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!,
-                    iconSize.toFloat()
-                )
-                view.setImageDrawable(drawable)
-                view.setPadding(0, 0, 0, 0)
-                view.scaleType = ImageView.ScaleType.FIT_XY
+                view.drawable?.let {
+                    val iconSize = min(params.width, params.height) / 4F
+                    val context = view.context
+                    val drawable = IconUtils.rounded(
+                        context,
+                        it,
+                        iconSize
+                    )
+                    view.setImageDrawable(drawable)
+                    view.setPadding(0, 0, 0, 0)
+                    view.scaleType = ImageView.ScaleType.FIT_XY
+                }
                 return
             }
             if (view == dockBindings.traffic.dockTrafficLeftIcon
@@ -1049,6 +1055,20 @@ class MainActivity : AppCompatActivity() {
                 || view == dockBindings.traffic.dockTrafficRightIcon
             ) {
                 return
+            }
+            if (view == dockBindings.controls.dockMenu) {
+                view.background?.let {
+                    val iconSize = min(params.width, params.height) / 4F
+                    val context = view.context
+                    val drawable = IconUtils.rounded(
+                        context,
+                        it,
+                        iconSize
+                    )
+                    view.background = drawable
+                    view.setPadding(0, 0, 0, 0)
+                    view.scaleType = ImageView.ScaleType.FIT_XY
+                }
             }
             val iconSize = min(params.width, params.height) / 2
             val paddingX = (params.width - iconSize) / 2
