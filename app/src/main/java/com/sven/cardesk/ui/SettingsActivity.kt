@@ -4,17 +4,22 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
@@ -63,6 +68,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -76,6 +82,16 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var shortcutAdapter: ShortcutAppsAdapter
     private var memberRefreshing = false
     private var lastMemberRefreshAt = 0L
+    private val topBarSwatchColors = intArrayOf(
+        Color.TRANSPARENT,
+        Color.BLACK,
+        Color.WHITE,
+        0xFF8E8E93.toInt(),
+        0xFF6C5CE7.toInt(),
+        0xFF3D9BFF.toInt(),
+        0xFF14A89C.toInt(),
+        0xFFFF7A1A.toInt()
+    )
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -343,7 +359,116 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         )
+        setupTopBarColorStyle()
+        setupTopBarBackground()
         updateTopBarControlsEnabled(visible)
+    }
+
+    private fun setupTopBarColorStyle() {
+        when (preferences.topBarColorStyle) {
+            DesktopPreferences.TOP_BAR_STYLE_DARK -> binding.topBarStyleDark.isChecked = true
+            DesktopPreferences.TOP_BAR_STYLE_LIGHT -> binding.topBarStyleLight.isChecked = true
+            else -> binding.topBarStyleAuto.isChecked = true
+        }
+        binding.topBarColorStyleGroup.setOnCheckedChangeListener { _, checkedId ->
+            preferences.topBarColorStyle = when (checkedId) {
+                R.id.topBarStyleDark -> DesktopPreferences.TOP_BAR_STYLE_DARK
+                R.id.topBarStyleLight -> DesktopPreferences.TOP_BAR_STYLE_LIGHT
+                else -> DesktopPreferences.TOP_BAR_STYLE_AUTO
+            }
+        }
+    }
+
+    private fun setupTopBarBackground() {
+        val alpha = preferences.topBarBackgroundAlpha
+        binding.topBarBackgroundAlphaSeek.progress = alpha
+        updateTopBarBackgroundAlphaLabel(alpha)
+        binding.topBarBackgroundAlphaSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    updateTopBarBackgroundAlphaLabel(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    preferences.topBarBackgroundAlpha = seekBar.progress
+                }
+            }
+        )
+        renderTopBarColorSwatches()
+        updateTopBarBackgroundControls()
+    }
+
+    private fun renderTopBarColorSwatches() {
+        val container = binding.topBarColorSwatches
+        container.removeAllViews()
+        val selectedColor = preferences.topBarBackgroundColor
+        val size = dp(32)
+        val margin = dp(10)
+        topBarSwatchColors.forEach { color ->
+            val selected = color == selectedColor
+            val swatch = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    marginEnd = margin
+                }
+                gravity = Gravity.CENTER
+                text = if (color == Color.TRANSPARENT) {
+                    getString(R.string.settings_top_bar_background_none)
+                } else {
+                    ""
+                }
+                textSize = 11f
+                setTextColor(
+                    ContextCompat.getColor(this@SettingsActivity, R.color.text_primary)
+                )
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(color)
+                    setStroke(
+                        dp(if (selected) 2 else 1),
+                        ContextCompat.getColor(
+                            this@SettingsActivity,
+                            if (selected) R.color.common_main_btn_bg else R.color.card_stroke
+                        )
+                    )
+                }
+                contentDescription = if (color == Color.TRANSPARENT) {
+                    getString(R.string.settings_top_bar_background_none)
+                } else {
+                    String.format("#%06X", 0xFFFFFF and color)
+                }
+                setOnClickListener { selectTopBarBackgroundColor(color) }
+            }
+            container.addView(swatch)
+        }
+    }
+
+    private fun selectTopBarBackgroundColor(color: Int) {
+        preferences.topBarBackgroundColor = color
+        if (color == Color.TRANSPARENT) {
+            preferences.topBarBackgroundAlpha = 0
+        } else if (preferences.topBarBackgroundAlpha == 0) {
+            preferences.topBarBackgroundAlpha = 128
+        }
+        val alpha = preferences.topBarBackgroundAlpha
+        binding.topBarBackgroundAlphaSeek.progress = alpha
+        updateTopBarBackgroundAlphaLabel(alpha)
+        updateTopBarBackgroundControls()
+        renderTopBarColorSwatches()
+    }
+
+    private fun updateTopBarBackgroundAlphaLabel(alpha: Int) {
+        val percent = (alpha * 100f / 255f).roundToInt()
+        binding.topBarBackgroundAlphaValue.text =
+            getString(R.string.settings_top_bar_background_alpha_value, percent)
+    }
+
+    private fun updateTopBarBackgroundControls() {
+        val enabled = preferences.topBarBackgroundColor != Color.TRANSPARENT
+        binding.topBarBackgroundAlphaSeek.isEnabled = enabled
+        binding.topBarBackgroundAlphaSeek.alpha = if (enabled) 1f else 0.45f
+        binding.topBarBackgroundAlphaValue.alpha = if (enabled) 1f else 0.45f
     }
 
     private fun updateTopBarHeightLabel(height: Int) {
@@ -529,27 +654,40 @@ class SettingsActivity : AppCompatActivity() {
         }.show()
     }
 
+    private fun reorderSettingsViews(navs: List<View>, sections: List<View>) {
+        (binding.navAccount.parent as? ViewGroup)?.let { parent ->
+            reorderChildren(parent, navs)
+        }
+        reorderChildren(binding.settingsContent, sections)
+    }
+
+    private fun reorderChildren(parent: ViewGroup, views: List<View>) {
+        views.forEach { parent.removeView(it) }
+        views.forEach { parent.addView(it) }
+    }
+
     private fun setupNavigation() {
         val navs = listOf(
             binding.navAccount,
-            binding.navAppearance,
-            binding.navTopBar,
+            binding.navOrderAssistant,
             binding.navShortcut,
             binding.navDesktop,
-            binding.navOrderAssistant,
+            binding.navAppearance,
+            binding.navTopBar,
             binding.navDock,
             binding.navAbout
         )
         val sections = listOf(
             binding.sectionAccount,
-            binding.sectionAppearance,
-            binding.sectionTopBar,
+            binding.sectionOrderAssistant,
             binding.sectionShortcut,
             binding.sectionDesktop,
-            binding.sectionOrderAssistant,
+            binding.sectionAppearance,
+            binding.sectionTopBar,
             binding.sectionDock,
             binding.sectionAbout
         )
+        reorderSettingsViews(navs, sections)
         navs.forEachIndexed { index, nav ->
             nav.setOnClickListener {
                 selectNavigation(navs, index)

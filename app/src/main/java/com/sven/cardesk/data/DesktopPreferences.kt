@@ -2,6 +2,7 @@ package com.sven.cardesk.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 
 class DesktopPreferences(context: Context) {
 
@@ -87,6 +88,32 @@ class DesktopPreferences(context: Context) {
                     KEY_TOP_BAR_HEIGHT,
                     value.coerceIn(MIN_TOP_BAR_HEIGHT, MAX_TOP_BAR_HEIGHT)
                 )
+                .apply()
+        }
+
+    var topBarColorStyle: Int
+        get() = preferences.getInt(KEY_TOP_BAR_COLOR_STYLE, TOP_BAR_STYLE_AUTO)
+            .coerceIn(TOP_BAR_STYLE_AUTO, TOP_BAR_STYLE_LIGHT)
+        set(value) {
+            preferences.edit()
+                .putInt(
+                    KEY_TOP_BAR_COLOR_STYLE,
+                    value.coerceIn(TOP_BAR_STYLE_AUTO, TOP_BAR_STYLE_LIGHT)
+                )
+                .apply()
+        }
+
+    var topBarBackgroundColor: Int
+        get() = preferences.getInt(KEY_TOP_BAR_BACKGROUND_COLOR, Color.TRANSPARENT)
+        set(value) {
+            preferences.edit().putInt(KEY_TOP_BAR_BACKGROUND_COLOR, value).apply()
+        }
+
+    var topBarBackgroundAlpha: Int
+        get() = preferences.getInt(KEY_TOP_BAR_BACKGROUND_ALPHA, 0).coerceIn(0, 255)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_TOP_BAR_BACKGROUND_ALPHA, value.coerceIn(0, 255))
                 .apply()
         }
 
@@ -257,6 +284,9 @@ class DesktopPreferences(context: Context) {
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
         private const val KEY_TOP_BAR_VISIBLE = "top_bar_visible"
         private const val KEY_TOP_BAR_HEIGHT = "top_bar_height_dp"
+        private const val KEY_TOP_BAR_COLOR_STYLE = "top_bar_color_style"
+        private const val KEY_TOP_BAR_BACKGROUND_COLOR = "top_bar_background_color"
+        private const val KEY_TOP_BAR_BACKGROUND_ALPHA = "top_bar_background_alpha"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_TEST_SERVER_ADDRESS = "test_server_address"
@@ -289,5 +319,8 @@ class DesktopPreferences(context: Context) {
         const val MIN_TOP_BAR_HEIGHT = 30
         const val MAX_TOP_BAR_HEIGHT = 64
         const val DEFAULT_TOP_BAR_HEIGHT = 40
+        const val TOP_BAR_STYLE_AUTO = 0
+        const val TOP_BAR_STYLE_DARK = 1
+        const val TOP_BAR_STYLE_LIGHT = 2
     }
 }
