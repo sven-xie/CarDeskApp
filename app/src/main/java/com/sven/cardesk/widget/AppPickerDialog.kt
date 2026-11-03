@@ -71,14 +71,14 @@ class AppPickerDialog(
             )
             val metrics = context.resources.displayMetrics
             setLayout(
-                (metrics.widthPixels * 0.72f).toInt(),
-                (metrics.heightPixels * 0.75f).toInt()
+                (metrics.widthPixels * 0.85f).toInt(),
+                (metrics.heightPixels * 0.8f).toInt()
             )
         }
         setCanceledOnTouchOutside(true)
         binding.root.setOnClickListener { }
 
-        val columns = ((context.resources.configuration.screenWidthDp * 0.72f) / 100f)
+        val columns = ((context.resources.configuration.screenWidthDp * 0.85f) / 100f)
             .toInt()
             .coerceIn(4, 8)
         binding.appPickerGrid.layoutManager = GridLayoutManager(context, columns)
