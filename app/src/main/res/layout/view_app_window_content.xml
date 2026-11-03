@@ -41,7 +41,7 @@
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="100dp">
+            android:minHeight="80dp">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/quickLaunchList"
@@ -74,7 +74,8 @@
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="20dp">
+            android:paddingHorizontal="20dp"
+            android:visibility="gone">
 
             <FrameLayout
                 android:layout_width="28dp"

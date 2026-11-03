@@ -1023,7 +1023,7 @@ class AppWindowHostView @JvmOverloads constructor(
             content.allAppsRow.visibility = View.GONE
             return
         }
-        content.allAppsRow.visibility = View.VISIBLE
+        content.allAppsRow.visibility = View.GONE
         content.placeholderAppIcon.visibility = View.GONE
         val empty = quickLaunchApps.isEmpty()
         if (empty) {
@@ -1056,7 +1056,7 @@ class AppWindowHostView @JvmOverloads constructor(
         content.appPlaceholder.visibility = View.VISIBLE
         content.placeholderStatus.visibility = View.GONE
         content.placeholderAppIcon.visibility = View.GONE
-        content.allAppsRow.visibility = View.VISIBLE
+        content.allAppsRow.visibility = View.GONE
         updateQuickLaunchLayout()
     }
 

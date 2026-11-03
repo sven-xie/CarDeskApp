@@ -2,9 +2,6 @@ package com.sven.cardesk.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -37,7 +34,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -68,7 +64,7 @@ import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.DockModuleActionsBinding
-import com.sven.cardesk.databinding.DockModuleConnectivityBinding
+import com.sven.cardesk.databinding.DockModuleControlsBinding
 import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModulePerformanceBinding
 import com.sven.cardesk.databinding.WindowAppBinding
@@ -109,16 +105,19 @@ class MainActivity : AppCompatActivity() {
     private val windowBindings: List<WindowAppBinding>
         get() = binding.windowBoard.windowBindings
     private lateinit var dockBindings: DockBindings
+    private lateinit var dockCommonApps: LinearLayout
+    private lateinit var dockDivider: View
+    private lateinit var dockEndDivider: View
+    private var dockScale = 1f
+    private var dockTextPrimaryColor = Color.WHITE
+    private var dockTextSecondaryColor = Color.WHITE
     private lateinit var mediaSessionMonitor: MediaSessionMonitor
-    private val dockDividers = mutableListOf<View>()
     private var targetWindowIndex = 0
     private var allApps: List<AppInfo> = emptyList()
     private var appsLoadJob: Job? = null
     private var appsRefreshJob: Job? = null
     private var isDrawerOpen = false
-    private var isDockVisible = true
     private var fullscreenWindowIndex: Int? = null
-    private var dockAnimator: ValueAnimator? = null
     private var weatherJob: Job? = null
     private var lastWeather: WeatherInfo? = null
     private var currentCoordinates = LocationProvider.defaultLocation()
@@ -170,8 +169,8 @@ class MainActivity : AppCompatActivity() {
     private val statusRunnable = object : Runnable {
         override fun run() {
             updateClockAndDate()
-            updatePerformance()
             updateConnectivityStatus()
+            updatePerformance()
             handler.postDelayed(this, 2_000L)
         }
     }
@@ -312,7 +311,6 @@ class MainActivity : AppCompatActivity() {
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
         stopGnssUpdates()
         weatherJob?.cancel()
-        dockAnimator?.cancel()
         mediaSessionMonitor.stop()
         handler.removeCallbacksAndMessages(null)
         glassBackdrop = null
@@ -569,34 +567,55 @@ class MainActivity : AppCompatActivity() {
 
     private data class DockBindings(
         val actions: DockModuleActionsBinding,
-        val connectivity: DockModuleConnectivityBinding,
-        val performance: DockModulePerformanceBinding,
-        val media: DockModuleMediaBinding
+        val controls: DockModuleControlsBinding,
+        val media: DockModuleMediaBinding,
+        val performance: DockModulePerformanceBinding
     ) : BaseBean()
 
     private fun setupDockModules() {
         val bar = binding.dock.dockBar
         bar.removeAllViews()
-        dockDividers.clear()
 
         val actions = DockModuleActionsBinding.inflate(layoutInflater, bar, false)
-        val connectivity = DockModuleConnectivityBinding.inflate(layoutInflater, bar, false)
-        val performance = DockModulePerformanceBinding.inflate(layoutInflater, bar, false)
+        val controls = DockModuleControlsBinding.inflate(layoutInflater, bar, false)
         val media = DockModuleMediaBinding.inflate(layoutInflater, bar, false)
+        val performance = DockModulePerformanceBinding.inflate(layoutInflater, bar, false)
+        dockCommonApps = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+        }
+        dockDivider = View(this).apply {
+            setBackgroundColor(dockTextSecondaryColor)
+        }
+        dockEndDivider = View(this).apply {
+            setBackgroundColor(dockTextSecondaryColor)
+        }
 
         addDockModule(bar, actions.root, 0f)
-        addDockDivider(bar)
-        addDockModule(bar, connectivity.root, 0f)
-        addDockDivider(bar)
+        addDockModule(bar, controls.root, 0f)
+        addDockModule(bar, dockCommonApps, 0f)
+        val dividerParams = LinearLayout.LayoutParams(dp(1), dp(25)).apply {
+            marginStart = dp(8)
+            marginEnd = dp(8)
+        }
+        bar.addView(dockDivider, dividerParams)
         addDockModule(bar, media.root, 1f)
-        addDockDivider(bar)
+        bar.addView(
+            dockEndDivider,
+            LinearLayout.LayoutParams(dp(1), dp(28)).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            }
+        )
         addDockModule(bar, performance.root, 0f)
 
         dockBindings = DockBindings(
             actions = actions,
-            connectivity = connectivity,
-            performance = performance,
-            media = media
+            controls = controls,
+            media = media,
+            performance = performance
         )
     }
 
@@ -607,26 +626,6 @@ class MainActivity : AppCompatActivity() {
             weight
         )
         parent.addView(view, params)
-    }
-
-    private fun addDockDivider(parent: LinearLayout) {
-        val divider = View(this).apply {
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.divider))
-        }
-        val params = LinearLayout.LayoutParams(dp(1), dp(22))
-        params.marginStart = dp(8)
-        params.marginEnd = dp(8)
-        parent.addView(divider, params)
-        dockDividers.add(divider)
-    }
-
-    private fun updateDockDividerHeights(heightPx: Int) {
-        val dividerHeight = (heightPx * 0.3f).roundToInt().coerceAtLeast(1)
-        dockDividers.forEach { divider ->
-            val params = divider.layoutParams
-            params.height = dividerHeight
-            divider.layoutParams = params
-        }
     }
 
     private fun setResizeOverlaysVisible(visible: Boolean) {
@@ -805,12 +804,12 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun setupDock() {
-        dockBindings.actions.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
-        dockBindings.actions.dockSettings.setOnClickListener {
+        dockBindings.actions.dockLogo.setOnClickListener {
             AnalyticsTracker.track("settings_click")
-            AppLog.i("MainActivity 打开设置页")
+            AppLog.i("MainActivity 点击 Dock Logo 打开设置页")
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        dockBindings.controls.dockMenu.setOnClickListener { openAppDrawerForNextWindow() }
         dockBindings.media.dockPrevious.setOnClickListener {
             AppLog.i("MainActivity 媒体控制：上一首")
             mediaSessionMonitor.skipToPrevious()
@@ -832,167 +831,101 @@ class MainActivity : AppCompatActivity() {
                 mediaSessionMonitor.togglePlayPause()
             }
         }
-        dockBindings.connectivity.dockVolumeDown.setOnClickListener { adjustVolume(-1) }
-        dockBindings.connectivity.dockVolumeUp.setOnClickListener { adjustVolume(1) }
-        dockBindings.connectivity.dockBluetooth.setOnClickListener { toggleBluetooth() }
-        dockBindings.connectivity.dockBluetooth.setOnLongClickListener {
-            openBluetoothSettings()
-            true
-        }
-        dockBindings.connectivity.dockWifi.setOnClickListener { toggleWifi() }
-        dockBindings.connectivity.dockWifi.setOnLongClickListener {
-            openWifiSettings()
-            true
-        }
-        dockBindings.actions.dockLogo.setOnClickListener { openAppDrawerForNextWindow() }
-        dockBindings.actions.dockHide.setOnClickListener { toggleDock() }
-        binding.dockToggle.setOnClickListener {
-            if (!isDockVisible) toggleDock()
-        }
         renderMediaState()
-    }
-
-    private fun toggleDock() {
-        dockAnimator?.cancel()
-        val root = binding.dock.root
-        val targetHeight = dp(preferences.bottomBarHeightDp)
-        val collapsedHeightDp =
-            min(18 + 6, preferences.bottomBarHeightDp)
-        val collapsedHeight = dp(collapsedHeightDp)
-        val fromVisible = isDockVisible
-        val startHeight = if (fromVisible) {
-            root.height.takeIf { it > 0 } ?: targetHeight
-        } else {
-            collapsedHeight
-        }
-        val slideDistance = (if (fromVisible) startHeight - collapsedHeight else
-            targetHeight - collapsedHeight).toFloat().coerceAtLeast(0f)
-        val rootParams = root.layoutParams as? LinearLayout.LayoutParams ?: return
-
-        beginWindowResizeTransition()
-        if (!fromVisible) {
-            setCardRowBottomGap(0)
-            binding.dockToggle.visibility = View.GONE
-            isDockVisible = true
-            root.visibility = View.VISIBLE
-            rootParams.height = collapsedHeight
-            root.layoutParams = rootParams
-            root.alpha = 1f
-            root.translationY = slideDistance
-        } else {
-            root.alpha = 1f
-            root.translationY = 0f
-        }
-
-        dockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animation ->
-                val fraction = animation.animatedValue as Float
-                val height = if (fromVisible) {
-                    startHeight + (collapsedHeight - startHeight) * fraction
-                } else {
-                    collapsedHeight + (targetHeight - collapsedHeight) * fraction
-                }
-                rootParams.height = height.roundToInt().coerceAtLeast(0)
-                root.layoutParams = rootParams
-                root.alpha = 1f
-                root.translationY = if (fromVisible) {
-                    slideDistance * fraction
-                } else {
-                    slideDistance * (1f - fraction)
-                }
-                updateDockDividerHeights(rootParams.height)
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (fromVisible) {
-                        root.visibility = View.GONE
-                        root.alpha = 1f
-                        root.translationY = 0f
-                        rootParams.height = 0
-                        root.layoutParams = rootParams
-                        isDockVisible = false
-                        setCardRowBottomGap(collapsedHeightDp)
-                        binding.dockToggle.alpha = 0.55f
-                        binding.dockToggle.visibility = View.VISIBLE
-                    } else {
-                        binding.dockToggle.visibility = View.GONE
-                        root.visibility = View.VISIBLE
-                        root.alpha = 1f
-                        root.translationY = 0f
-                        rootParams.height = targetHeight
-                        root.layoutParams = rootParams
-                        isDockVisible = true
-                        setCardRowBottomGap(0)
-                    }
-                    dockAnimator = null
-                    applyDockScale()
-                    finishWindowResizeTransition()
-                }
-            })
-            start()
-        }
     }
 
     private fun applyBottomBarHeight() {
         val targetHeight = dp(preferences.bottomBarHeightDp)
-        if (isDockVisible && dockAnimator?.isRunning != true) {
-            val root = binding.dock.root
-            val params = root.layoutParams as? LinearLayout.LayoutParams
-                ?: LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    targetHeight
-                )
-            params.width = ViewGroup.LayoutParams.MATCH_PARENT
-            params.height = targetHeight
-            root.layoutParams = params
-            root.requestLayout()
-            updateDockDividerHeights(targetHeight)
-            applyDockScale()
-        } else if (!isDockVisible) {
-            setCardRowBottomGap(min(18 + 6, preferences.bottomBarHeightDp))
-        }
+        val root = binding.dock.root
+        val params = root.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                targetHeight
+            )
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT
+        params.height = targetHeight
+        root.layoutParams = params
+        root.requestLayout()
         binding.dock.root.post { applyDockScale() }
-    }
-
-    private fun setCardRowBottomGap(gapDp: Int) {
-        val params = binding.windowBoard.layoutParams as? LinearLayout.LayoutParams ?: return
-        val gap = dp(gapDp)
-        if (params.bottomMargin != gap) {
-            params.bottomMargin = gap
-            binding.windowBoard.layoutParams = params
-            binding.windowBoard.requestLayout()
-        }
     }
 
     private fun applyDockScale() {
         val dock = binding.dock
         val heightPx = dp(preferences.bottomBarHeightDp)
         val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
-        updateDockDividerHeights(heightPx)
+        dockScale = scale
 
-        resizeView(dockBindings.actions.dockLogo, 54, 54, scale)
-        resizeView(dockBindings.actions.dockSettings, 42, 42, scale)
-        resizeView(dockBindings.actions.dockHide, 42, 42, scale)
+        resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
         resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
         resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
         resizeView(dockBindings.media.dockNext, 40, 40, scale)
-        resizeView(dockBindings.connectivity.dockVolumeDown, 40, 40, scale)
-        resizeView(dockBindings.connectivity.dockVolumeUp, 40, 40, scale)
-        resizeView(dockBindings.connectivity.dockBluetooth, 40, 40, scale)
-        resizeView(dockBindings.connectivity.dockWifi, 40, 40, scale)
+        resizeView(dockBindings.controls.dockMenu, 44, 44, scale)
         resizeView(dockBindings.performance.cpuGauge, 58, 44, scale)
         resizeView(dockBindings.performance.memGauge, 58, 44, scale)
         resizeView(dockBindings.performance.tempGauge, 58, 44, scale)
 
+        listOf(dockDivider, dockEndDivider).forEach { divider ->
+            (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+                params.height = dp((28f * scale).roundToInt())
+                params.marginStart = dp((8f * scale).roundToInt())
+                params.marginEnd = dp((8f * scale).roundToInt())
+                divider.layoutParams = params
+            }
+        }
+
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
 
+        applyDockStyle()
         val horizontalPadding = dp(10f * scale)
         dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        dockCommonApps.post { renderDockCommonApps() }
     }
+
+    private fun applyDockStyle() {
+        val background = preferences.dockBackgroundColor
+        val alpha = preferences.dockBackgroundAlpha
+        binding.dock.dockScrim.setBackgroundColor(
+            ColorUtils.setAlphaComponent(background, alpha)
+        )
+
+        val themeLuminance = if (isNightMode()) 0.05 else 0.95
+        val overlayAlpha = alpha / 255.0
+        val effectiveLuminance =
+            ColorUtils.calculateLuminance(background) * overlayAlpha +
+                    themeLuminance * (1.0 - overlayAlpha)
+        val lightBackground = effectiveLuminance > 0.5
+        dockTextPrimaryColor = if (lightBackground) Color.BLACK else Color.WHITE
+        dockTextSecondaryColor = if (lightBackground) {
+            ColorUtils.setAlphaComponent(Color.BLACK, SECONDARY_ALPHA)
+        } else {
+            ColorUtils.setAlphaComponent(Color.WHITE, SECONDARY_ALPHA)
+        }
+
+        val iconBackground = preferences.dockIconBackgroundColor
+        val iconColor = preferences.dockIconColor
+
+        dockBindings.media.dockMediaTitle.setTextColor(dockTextPrimaryColor)
+        dockBindings.media.dockMediaArtist.setTextColor(dockTextSecondaryColor)
+        dockBindings.media.dockPrevious.imageTintList =
+            ColorStateList.valueOf(iconColor)
+        dockBindings.media.dockNext.imageTintList =
+            ColorStateList.valueOf(iconColor)
+
+        dockBindings.media.dockPlayPause.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.media.dockPlayPause.imageTintList = ColorStateList.valueOf(iconColor)
+        dockBindings.controls.dockMenu.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
+        dockDivider.setBackgroundColor(dockTextSecondaryColor)
+        dockEndDivider.setBackgroundColor(dockTextSecondaryColor)
+    }
+
+    private fun isNightMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
 
     private fun resizeView(
         view: View,
@@ -1455,16 +1388,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateConnectivityStatus() {
         val wifi = wifiManager
         val wifiEnabled = runCatching { wifi?.isWifiEnabled == true }.getOrDefault(false)
-        applyToggleState(
-            dockBindings.connectivity.dockWifi,
-            wifiEnabled,
-            R.color.accent_blue,
-            if (wifi == null) R.string.dock_wifi_unavailable else if (wifiEnabled) {
-                R.string.dock_wifi_on
-            } else {
-                R.string.dock_wifi_off
-            }
-        )
         val wifiConnected = isWifiConnected(wifiEnabled)
         updateTopBarConnection(
             binding.topBar.topWifi,
@@ -1477,16 +1400,6 @@ class MainActivity : AppCompatActivity() {
 
         val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
         val bluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
-        applyToggleState(
-            dockBindings.connectivity.dockBluetooth,
-            bluetoothEnabled,
-            R.color.accent_blue,
-            if (adapter == null) R.string.dock_bt_unavailable else if (bluetoothEnabled) {
-                R.string.dock_bt_on
-            } else {
-                R.string.dock_bt_off
-            }
-        )
         val bluetoothConnected = isBluetoothConnected(adapter, bluetoothEnabled)
         updateTopBarConnection(
             binding.topBar.topBluetooth,
@@ -1677,27 +1590,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyToggleState(
-        button: ImageView,
-        enabled: Boolean,
-        activeBackground: Int,
-        descriptionRes: Int
-    ) {
-        button.backgroundTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (enabled) activeBackground else R.color.dock_toggle_off_bg
-            )
-        )
-        button.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (enabled) R.color.white else R.color.dock_text_secondary
-            )
-        )
-        button.contentDescription = getString(descriptionRes)
-    }
-
     private fun commonAppCandidates(): List<AppInfo> {
         val openPackages = windowBindings
             .mapNotNull { it.appWindowHost.currentPackageName }
@@ -1727,6 +1619,64 @@ class MainActivity : AppCompatActivity() {
             )
             .take(DesktopPreferences.COMMON_APP_COUNT)
             .toList()
+
+    private fun dockQuickLaunchApps(): List<AppInfo?> {
+        val configured = preferences.commonApps()
+        val result = MutableList<AppInfo?>(DesktopPreferences.COMMON_APP_COUNT) { null }
+        val usedPackages = mutableSetOf<String>()
+        configured.forEachIndexed { index, packageName ->
+            if (packageName.isNullOrBlank()) return@forEachIndexed
+            val app = allApps.firstOrNull { it.packageName == packageName }
+            if (app != null) {
+                result[index] = app
+                usedPackages += app.packageName
+            }
+        }
+        val fallback = allApps.asSequence()
+            .filterNot { it.isSystem || it.packageName in usedPackages }
+            .sortedWith(
+                compareByDescending<AppInfo> { it.popularity }
+                    .thenBy { it.label }
+            )
+            .iterator()
+        result.indices.forEach { index ->
+            if (result[index] == null && fallback.hasNext()) {
+                val app = fallback.next()
+                result[index] = app
+                usedPackages += app.packageName
+            }
+        }
+        return result
+    }
+
+    private fun renderDockCommonApps() {
+        if (!::dockCommonApps.isInitialized) return
+        val scale = dockScale
+        val itemWidth = dp((56f * scale).roundToInt()).coerceAtLeast(dp(40))
+        val apps = dockQuickLaunchApps()
+
+        dockCommonApps.removeAllViews()
+        apps.forEach { app ->
+            if (app == null) return@forEach
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { launchApp(app) }
+            }
+            val iconSize = dp((34f * scale).roundToInt())
+            val icon = ImageView(this).apply {
+                setImageDrawable(IconUtils.roundedForDisplay(this@MainActivity, app.icon))
+                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+            }
+            item.addView(icon)
+            dockCommonApps.addView(
+                item,
+                LinearLayout.LayoutParams(itemWidth, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+        }
+    }
 
     private fun updateCommonApps() {
         val apps = commonAppCandidates()
@@ -1763,6 +1713,9 @@ class MainActivity : AppCompatActivity() {
             binding.commonAppsContainer.addView(chip, params)
         }
         updateQuickLaunchForEmptyWindows(apps)
+        if (::dockCommonApps.isInitialized) {
+            dockCommonApps.post { renderDockCommonApps() }
+        }
     }
 
     private fun refreshGlassBackdrop() {

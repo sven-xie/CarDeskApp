@@ -1415,11 +1415,11 @@
                             android:layout_width="match_parent"
                             android:layout_height="34dp"
                             android:layout_marginTop="4dp"
-                            android:max="160"
-                            android:min="72"
+                            android:max="100"
+                            android:min="30"
                             android:minHeight="34dp"
                             android:paddingHorizontal="2dp"
-                            android:progress="104"
+                            android:progress="65"
                             android:progressDrawable="@drawable/seekbar_progress"
                             android:splitTrack="false"
                             android:thumb="@drawable/seekbar_thumb" />
@@ -1450,6 +1450,110 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:text="@string/settings_bottom_bar_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="18dp"
+                            android:background="@color/divider" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_dock_background_color"
+                            android:textColor="@color/text_primary"
+                            android:textSize="17sp" />
+
+                        <LinearLayout
+                            android:id="@+id/dockBackgroundColorSwatches"
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/settings_dock_background_alpha"
+                                android:textColor="@color/text_primary"
+                                android:textSize="17sp" />
+
+                            <TextView
+                                android:id="@+id/dockBackgroundAlphaValue"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:textColor="@color/accent_cyan"
+                                android:textSize="17sp" />
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/dockBackgroundAlphaSeek"
+                            android:layout_width="match_parent"
+                            android:layout_height="34dp"
+                            android:layout_marginTop="4dp"
+                            android:max="255"
+                            android:min="0"
+                            android:minHeight="34dp"
+                            android:paddingHorizontal="2dp"
+                            android:progress="179"
+                            android:progressDrawable="@drawable/seekbar_progress"
+                            android:splitTrack="false"
+                            android:thumb="@drawable/seekbar_thumb" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="18dp"
+                            android:background="@color/divider" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_dock_icon_background"
+                            android:textColor="@color/text_primary"
+                            android:textSize="17sp" />
+
+                        <LinearLayout
+                            android:id="@+id/dockIconBackgroundColorSwatches"
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:text="@string/settings_dock_icon_color"
+                            android:textColor="@color/text_primary"
+                            android:textSize="17sp" />
+
+                        <LinearLayout
+                            android:id="@+id/dockIconColorSwatches"
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="@string/settings_dock_style_hint"
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>

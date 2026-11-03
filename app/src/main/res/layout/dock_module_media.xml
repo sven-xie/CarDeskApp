@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="0dp"
+    android:layout_width="260dp"
     android:layout_height="match_parent"
     android:gravity="center_vertical"
     android:orientation="horizontal"
@@ -13,6 +13,7 @@
         android:id="@+id/dockAlbumArt"
         android:layout_width="40dp"
         android:layout_height="40dp"
+        android:layout_marginStart="10dp"
         android:background="@drawable/bg_album_art"
         android:clipToOutline="true"
         android:outlineProvider="background">
@@ -31,7 +32,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="7dp"
+        android:layout_marginStart="8dp"
         android:layout_weight="1"
         android:orientation="vertical">
 

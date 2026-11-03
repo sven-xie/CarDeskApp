@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.MultiAppAdapter
 import com.sven.cardesk.databinding.DialogMultiAppPickerBinding
 import com.sven.cardesk.utils.ToastUtils
@@ -24,7 +25,7 @@ class MultiAppPickerDialog(
     context: Context,
     private val initialApps: List<AppInfo>,
     private val initialSelected: List<String>,
-    private val maxSelection: Int = 3,
+    private val maxSelection: Int = DesktopPreferences.COMMON_APP_COUNT,
     private val onConfirm: (List<String>) -> Unit
 ) : Dialog(context) {
 
@@ -66,7 +67,7 @@ class MultiAppPickerDialog(
             onMaxReached = {
                 ToastUtils.show(
                     context,
-                    if (maxSelection == 3) {
+                    if (maxSelection == DesktopPreferences.COMMON_APP_COUNT) {
                         context.getString(R.string.shortcut_max_reached)
                     } else {
                         context.getString(R.string.order_assistant_max_selected, maxSelection)

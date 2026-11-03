@@ -92,6 +92,34 @@ class SettingsActivity : AppCompatActivity() {
         0xFF14A89C.toInt(),
         0xFFFF7A1A.toInt()
     )
+    private val dockBackgroundSwatchColors = intArrayOf(
+        0xFF1B1C21.toInt(),
+        Color.BLACK,
+        0xFF3A3A3D.toInt(),
+        Color.WHITE,
+        0xFF6C5CE7.toInt(),
+        0xFF3D9BFF.toInt(),
+        0xFF14A89C.toInt(),
+        0xFFFF7A1A.toInt()
+    )
+    private val dockIconBackgroundSwatchColors = intArrayOf(
+        0xFF6C5CE7.toInt(),
+        Color.BLACK,
+        Color.WHITE,
+        0xFF8E8E93.toInt(),
+        0xFF3D9BFF.toInt(),
+        0xFF14A89C.toInt(),
+        0xFFFF7A1A.toInt()
+    )
+    private val dockIconColorSwatchColors = intArrayOf(
+        Color.WHITE,
+        Color.BLACK,
+        0xFF8E8E93.toInt(),
+        0xFF6C5CE7.toInt(),
+        0xFF3D9BFF.toInt(),
+        0xFF14A89C.toInt(),
+        0xFFFF7A1A.toInt()
+    )
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -326,6 +354,60 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         )
+        setupDockStyle()
+    }
+
+    private fun setupDockStyle() {
+        val alpha = preferences.dockBackgroundAlpha
+        binding.dockBackgroundAlphaSeek.progress = alpha
+        updateDockAlphaLabel(alpha)
+        binding.dockBackgroundAlphaSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    updateDockAlphaLabel(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    preferences.dockBackgroundAlpha = seekBar.progress
+                }
+            }
+        )
+        renderDockColorSwatches()
+    }
+
+    private fun renderDockColorSwatches() {
+        renderColorSwatches(
+            binding.dockBackgroundColorSwatches,
+            dockBackgroundSwatchColors,
+            preferences.dockBackgroundColor
+        ) {
+            preferences.dockBackgroundColor = it
+            renderDockColorSwatches()
+        }
+        renderColorSwatches(
+            binding.dockIconBackgroundColorSwatches,
+            dockIconBackgroundSwatchColors,
+            preferences.dockIconBackgroundColor
+        ) {
+            preferences.dockIconBackgroundColor = it
+            renderDockColorSwatches()
+        }
+        renderColorSwatches(
+            binding.dockIconColorSwatches,
+            dockIconColorSwatchColors,
+            preferences.dockIconColor
+        ) {
+            preferences.dockIconColor = it
+            renderDockColorSwatches()
+        }
+    }
+
+    private fun updateDockAlphaLabel(alpha: Int) {
+        val percent = (alpha * 100f / 255f).roundToInt()
+        binding.dockBackgroundAlphaValue.text =
+            getString(R.string.settings_dock_background_alpha_value, percent)
     }
 
     private fun updateBottomBarHeightLabel(height: Int) {
@@ -401,12 +483,23 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun renderTopBarColorSwatches() {
-        val container = binding.topBarColorSwatches
+        renderColorSwatches(
+            binding.topBarColorSwatches,
+            topBarSwatchColors,
+            preferences.topBarBackgroundColor
+        ) { selectTopBarBackgroundColor(it) }
+    }
+
+    private fun renderColorSwatches(
+        container: LinearLayout,
+        colors: IntArray,
+        selectedColor: Int,
+        onSelect: (Int) -> Unit
+    ) {
         container.removeAllViews()
-        val selectedColor = preferences.topBarBackgroundColor
         val size = dp(32)
         val margin = dp(10)
-        topBarSwatchColors.forEach { color ->
+        colors.forEach { color ->
             val selected = color == selectedColor
             val swatch = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(size, size).apply {
@@ -438,7 +531,7 @@ class SettingsActivity : AppCompatActivity() {
                 } else {
                     String.format("#%06X", 0xFFFFFF and color)
                 }
-                setOnClickListener { selectTopBarBackgroundColor(color) }
+                setOnClickListener { onSelect(color) }
             }
             container.addView(swatch)
         }
@@ -772,7 +865,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun setupShortcutApps() {
         shortcutAdapter = ShortcutAppsAdapter { showShortcutPicker() }
-        binding.shortcutAppsList.layoutManager = GridLayoutManager(this, 3)
+        binding.shortcutAppsList.layoutManager = GridLayoutManager(this, 5)
         binding.shortcutAppsList.adapter = shortcutAdapter
         val callback = object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
@@ -857,14 +950,14 @@ class SettingsActivity : AppCompatActivity() {
             apps,
             preferences.commonApps()
         ) { selectedPackages ->
-            repeat(3) { index ->
+            repeat(DesktopPreferences.COMMON_APP_COUNT) { index ->
                 preferences.setCommonApp(index, selectedPackages.getOrNull(index))
             }
             updateShortcutApps()
         }
 
     private fun updateShortcutApps() {
-        val slots = (0 until 3).map { index ->
+        val slots = (0 until DesktopPreferences.COMMON_APP_COUNT).map { index ->
             preferences.commonApp(index)?.let { packageName ->
                 allApps.firstOrNull { it.packageName == packageName }
             }
@@ -877,7 +970,7 @@ class SettingsActivity : AppCompatActivity() {
         val ordered = shortcutAdapter.currentItems()
             .filterNotNull()
             .map { it.packageName }
-        repeat(3) { index ->
+        repeat(DesktopPreferences.COMMON_APP_COUNT) { index ->
             preferences.setCommonApp(index, ordered.getOrNull(index))
         }
     }

@@ -12,7 +12,7 @@ class ShortcutAppsAdapter(
     private val onChoose: () -> Unit
 ) : RecyclerView.Adapter<ShortcutAppsAdapter.ViewHolder>() {
 
-    private val items = mutableListOf<AppInfo?>(null, null, null)
+    private val items = MutableList<AppInfo?>(DesktopPreferences.COMMON_APP_COUNT) { null }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = ItemShortcutAppBinding.inflate(
@@ -31,7 +31,7 @@ class ShortcutAppsAdapter(
 
     fun submit(slots: List<AppInfo?>) {
         items.clear()
-        items.addAll((0 until 3).map { slots.getOrNull(it) })
+        items.addAll((0 until DesktopPreferences.COMMON_APP_COUNT).map { slots.getOrNull(it) })
         notifyDataSetChanged()
     }
 

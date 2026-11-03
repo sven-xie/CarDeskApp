@@ -73,6 +73,36 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    var dockBackgroundColor: Int
+        get() = preferences.getInt(KEY_DOCK_BACKGROUND_COLOR, DEFAULT_DOCK_BACKGROUND_COLOR)
+        set(value) {
+            preferences.edit().putInt(KEY_DOCK_BACKGROUND_COLOR, value).apply()
+        }
+
+    var dockBackgroundAlpha: Int
+        get() = preferences.getInt(KEY_DOCK_BACKGROUND_ALPHA, DEFAULT_DOCK_BACKGROUND_ALPHA)
+            .coerceIn(0, 255)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_DOCK_BACKGROUND_ALPHA, value.coerceIn(0, 255))
+                .apply()
+        }
+
+    var dockIconBackgroundColor: Int
+        get() = preferences.getInt(
+            KEY_DOCK_ICON_BACKGROUND_COLOR,
+            DEFAULT_DOCK_ICON_BACKGROUND_COLOR
+        )
+        set(value) {
+            preferences.edit().putInt(KEY_DOCK_ICON_BACKGROUND_COLOR, value).apply()
+        }
+
+    var dockIconColor: Int
+        get() = preferences.getInt(KEY_DOCK_ICON_COLOR, DEFAULT_DOCK_ICON_COLOR)
+        set(value) {
+            preferences.edit().putInt(KEY_DOCK_ICON_COLOR, value).apply()
+        }
+
     var topBarVisible: Boolean
         get() = preferences.getBoolean(KEY_TOP_BAR_VISIBLE, true)
         set(value) {
@@ -283,6 +313,10 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
+        private const val KEY_DOCK_BACKGROUND_COLOR = "dock_background_color"
+        private const val KEY_DOCK_BACKGROUND_ALPHA = "dock_background_alpha"
+        private const val KEY_DOCK_ICON_BACKGROUND_COLOR = "dock_icon_background_color"
+        private const val KEY_DOCK_ICON_COLOR = "dock_icon_color"
         private const val KEY_TOP_BAR_VISIBLE = "top_bar_visible"
         private const val KEY_TOP_BAR_HEIGHT = "top_bar_height_dp"
         private const val KEY_TOP_BAR_COLOR_STYLE = "top_bar_color_style"
@@ -309,14 +343,18 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"
-        const val COMMON_APP_COUNT = 3
+        const val COMMON_APP_COUNT = 5
         private const val MAX_RECENT_APPS = 12
 
         const val DEFAULT_WINDOW_COUNT = 3
         const val MIN_WINDOW_COUNT = 3
         const val MIN_BOTTOM_BAR_HEIGHT = 30
         const val MAX_BOTTOM_BAR_HEIGHT = 100
-        const val DEFAULT_BOTTOM_BAR_HEIGHT = 46
+        const val DEFAULT_BOTTOM_BAR_HEIGHT = 65
+        const val DEFAULT_DOCK_BACKGROUND_COLOR = 0xFF1B1C21.toInt()
+        const val DEFAULT_DOCK_BACKGROUND_ALPHA = 179
+        const val DEFAULT_DOCK_ICON_BACKGROUND_COLOR = 0xFF6C5CE7.toInt()
+        const val DEFAULT_DOCK_ICON_COLOR = Color.WHITE
         const val MIN_TOP_BAR_HEIGHT = 20
         const val MAX_TOP_BAR_HEIGHT = 45
         const val DEFAULT_TOP_BAR_HEIGHT = 30

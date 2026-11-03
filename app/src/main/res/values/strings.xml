@@ -116,7 +116,7 @@
     <string name="apps_already_open">该应用已在窗口 %1$d 打开：%2$s</string>
 
     <string name="window_default_title">窗口 %1$d</string>
-    <string name="quick_launch_title">快捷启动</string>
+    <string name="quick_launch_title">猜你想要</string>
     <string name="quick_launch_empty">暂无常用应用</string>
     <string name="all_apps">全部应用</string>
     <string name="window_empty_title">选择应用</string>
@@ -219,16 +219,16 @@
     <string name="settings_background_type_image">图片 / GIF</string>
     <string name="settings_background_type_video">视频</string>
     <string name="settings_common_apps">快捷启动应用</string>
-    <string name="settings_common_apps_summary">最多设置 3 个；已打开的 APP 不显示在快捷启动列表</string>
+    <string name="settings_common_apps_summary">固定 5 个；未设置时默认显示已安装的第三方 APP</string>
     <string name="settings_common_app_unset">未设置</string>
     <string name="settings_common_app_choose">选择</string>
     <string name="settings_common_app_clear">清除</string>
     <string name="settings_common_apps_clear_all">清空快捷启动应用</string>
     <string name="settings_choose_shortcut_apps">请选择应用</string>
-    <string name="shortcut_selected_none">已选 0/3</string>
-    <string name="shortcut_selected_count">已选 %1$d/3</string>
-    <string name="shortcut_selected_list">已选 %1$d/3：%2$s</string>
-    <string name="shortcut_max_reached">最多选择 3 个应用</string>
+    <string name="shortcut_selected_none">已选 0/5</string>
+    <string name="shortcut_selected_count">已选 %1$d/5</string>
+    <string name="shortcut_selected_list">已选 %1$d/5：%2$s</string>
+    <string name="shortcut_max_reached">最多选择 5 个应用</string>
     <string name="shortcut_empty">未设置</string>
     <string name="shortcut_clear">清空</string>
     <string name="shortcut_confirm">确定</string>
@@ -244,7 +244,13 @@
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>
     <string name="settings_bottom_bar_height_value">%1$d dp</string>
-    <string name="settings_bottom_bar_hint">拖动滑块调整底部操作栏高度；点击底栏顶部中央的半透明按钮可收起/恢复操作栏。</string>
+    <string name="settings_bottom_bar_hint">拖动滑块调整底部操作栏高度。</string>
+    <string name="settings_dock_background_color">背景颜色</string>
+    <string name="settings_dock_background_alpha">背景透明度</string>
+    <string name="settings_dock_background_alpha_value">%1$d%%</string>
+    <string name="settings_dock_icon_background">图标按钮背景色</string>
+    <string name="settings_dock_icon_color">图标颜色</string>
+    <string name="settings_dock_style_hint">默认深色背景、70% 透明度；可分别设置底部图标按钮的背景色与图标颜色。</string>
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_top_bar">标题栏</string>
