@@ -25,6 +25,7 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+my_app_key
 
 # Generated root/Magisk packages
 /system/build/
