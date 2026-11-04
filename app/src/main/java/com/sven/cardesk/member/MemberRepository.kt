@@ -50,9 +50,31 @@ object MemberRepository {
         info
     }
 
+    /**
+     * 通知服务端退出登录（删除 token）。
+     * 本地登录态由调用方先行清理，服务端调用失败不影响退出结果。
+     */
+    suspend fun logout(token: String, userName: String): Boolean = withContext(Dispatchers.IO) {
+        if (token.isBlank() || userName.isBlank()) {
+            return@withContext true
+        }
+        val envelope = runCatching {
+            api().logout(token = token, request = LogoutRequest(userName = userName))
+        }.onFailure {
+            AppLog.w("MemberRepository 退出登录请求失败：${it.message}")
+        }.getOrNull()
+        val success = envelope?.code == 200
+        if (success) {
+            AppLog.i("MemberRepository 服务端退出登录成功")
+        } else {
+            AppLog.w("MemberRepository 服务端退出登录失败：code=${envelope?.code} msg=${envelope?.msg}")
+        }
+        success
+    }
+
     suspend fun loadConfig(): MemberConfig? = withContext(Dispatchers.IO) {
         val envelope = runCatching {
-            api().getConfig(MemberEmptyRequest())
+            api().getConfig(ConfigRequest())
         }.onFailure {
             AppLog.w("MemberRepository 加载会员价格失败：${it.message}")
         }.getOrNull()

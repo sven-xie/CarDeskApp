@@ -24,7 +24,7 @@ object LoginStore {
     fun openId(context: Context): String? = prefs(context).getString(KEY_OPEN_ID, null)
 
     /**
-     * 会员接口使用的用户标识，与服务端 my_car_user_info.user_name 对齐：
+     * 会员接口使用的用户标识，与服务端 car_user_info.user_name 对齐：
      * 优先 unionId，未绑定开放平台时回退 openId。
      */
     fun userName(context: Context): String? =

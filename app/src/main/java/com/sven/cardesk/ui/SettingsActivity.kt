@@ -607,10 +607,17 @@ class SettingsActivity : AppCompatActivity() {
                 ),
                 onConfirm = {
                     AppLog.i("SettingsActivity 用户确认退出登录")
-                    LoginStore.clear(this)
-                    MemberStore.clear(this)
+                    val token = LoginStore.token(this@SettingsActivity)
+                    val userName = LoginStore.userName(this@SettingsActivity)
+                    LoginStore.clear(this@SettingsActivity)
+                    MemberStore.clear(this@SettingsActivity)
                     lastMemberRefreshAt = 0L
                     updateAccount()
+                    if (!token.isNullOrBlank() && !userName.isNullOrBlank()) {
+                        lifecycleScope.launch {
+                            MemberRepository.logout(token = token, userName = userName)
+                        }
+                    }
                 }
             )
         }

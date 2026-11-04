@@ -15,7 +15,7 @@ object AppConfig {
     const val WECHAT_SCOPE = "snsapi_userinfo"
 
     private const val DEFAULT_BASE_URL = "https://www.imycar.cn/"
-    private const val TEST_SERVER_PORT = 8089
+    private const val TEST_SERVER_PORT = 8090
 
     /**
      * 当前接口 baseUrl。
@@ -42,7 +42,7 @@ object AppConfig {
     }
 
     private fun normalizeTestServer(input: String): String? {
-        val trimmed = input.trim()
+        var trimmed = input.trim()
         if (trimmed.isEmpty()) return null
 
         val hasScheme = trimmed.startsWith("http://", true) ||
@@ -54,7 +54,8 @@ object AppConfig {
             val hostPart = if (slash < 0) trimmed else trimmed.substring(0, slash)
             val pathPart = if (slash < 0) "" else trimmed.substring(slash + 1)
             // 参考 CarPhoneExtention：只填 IP / 主机时默认使用 8089 端口。
-            val hostWithPort = if (hostPart.contains(':')) hostPart else "$hostPart:$TEST_SERVER_PORT"
+            val hostWithPort =
+                if (hostPart.contains(':')) hostPart else "$hostPart:$TEST_SERVER_PORT"
             buildString {
                 append("http://")
                 append(hostWithPort)

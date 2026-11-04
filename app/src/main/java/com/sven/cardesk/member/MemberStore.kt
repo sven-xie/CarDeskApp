@@ -9,7 +9,7 @@ import java.util.Locale
 
 /**
  * 会员状态本地缓存。
- * 服务端 checkMyCarOrder 返回后写入，设置页 / 购买页读取后立即展示。
+ * 服务端 getMemberInfo 返回后写入，设置页 / 购买页读取后立即展示。
  */
 object MemberStore {
 

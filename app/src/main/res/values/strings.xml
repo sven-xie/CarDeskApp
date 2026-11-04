@@ -296,7 +296,7 @@
     <string name="settings_test_server_summary">仅调试版本可用，设置后重启 APP 生效</string>
     <string name="settings_test_server_empty">未设置（使用正式服务器）</string>
     <string name="settings_test_server_saved">测试服务器已保存，重启 APP 后生效</string>
-    <string name="settings_test_server_hint">例如：192.168.1.10 或 192.168.1.10:8089</string>
+    <string name="settings_test_server_hint">例如：192.168.1.10 或 192.168.1.10:8090</string>
     <string name="about_check_update">检查更新</string>
     <string name="about_feedback">建议与反馈</string>
     <string name="about_how_to">怎么用</string>

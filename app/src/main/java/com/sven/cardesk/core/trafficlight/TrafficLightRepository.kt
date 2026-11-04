@@ -10,8 +10,8 @@ import com.sven.cardesk.member.TrafficActiveRequest
 /**
  * 红绿灯领航服务配置与激活。
  *
- * 配置来自 cardesk/member/getMyCarConfig 返回的 trafficLight 授权 key；
- * 激活复用 cardesk/mycar/activeTraffic，返回服务端分配的 deviceId。
+ * 配置来自 cardesk/car/getConfigByKey 返回的 trafficLight 授权 key；
+ * 激活复用 cardesk/car/activeTraffic，返回服务端分配的 deviceId。
  */
 object TrafficLightRepository {
 

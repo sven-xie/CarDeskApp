@@ -24,7 +24,7 @@ data class MemberCheckEnvelope(
 ) : BaseBean()
 
 /**
- * 服务端 MyCarCheckDeviceVo。
+ * 服务端 CarMemberInfoVo。
  * memberTime / currentTime 均为毫秒时间戳。
  */
 data class MemberInfo(
@@ -47,7 +47,7 @@ data class MemberConfigEnvelope(
 ) : BaseBean()
 
 /**
- * member/getMyCarConfig 返回的 data 是一段 JSON 字符串，需要二次解析。
+ * car/getConfigByKey 返回的 data 是一段 JSON 字符串，需要二次解析。
  */
 data class MemberConfig(
     val prices: List<MemberPrice>? = null,
@@ -91,8 +91,19 @@ data class MemberOrderData(
     val nonceStr: String? = null
 ) : BaseBean()
 
-data class MemberEmptyRequest(
-    val placeholder: String = ""
+/** /car/getConfigByKey 请求体。 */
+data class ConfigRequest(
+    val configKey: String = "car_common_config"
+) : BaseBean()
+
+/** /car/logout 请求体。 */
+data class LogoutRequest(
+    val userName: String
+) : BaseBean()
+
+data class LogoutEnvelope(
+    val code: Int?,
+    val msg: String?
 ) : BaseBean()
 
 data class TrafficActiveRequest(
@@ -107,7 +118,7 @@ data class TrafficActiveEnvelope(
 
 /**
  * 服务端 MyTrafficLightVo。
- * deviceId 是服务端 my_car_user_info 的自增 ID，原生 SDK 初始化时使用。
+ * deviceId 是服务端 car_user_info 的自增 ID，原生 SDK 初始化时使用。
  */
 data class TrafficActiveData(
     val sn: String? = null,
@@ -120,14 +131,14 @@ data class TrafficActiveData(
 
 interface MemberApi {
 
-    @POST("cardesk/mycar/checkMyCarOrder")
+    @POST("cardesk/car/getMemberInfo")
     suspend fun checkMember(
         @Header("token") token: String,
         @Body request: MemberCheckRequest
     ): MemberCheckEnvelope
 
-    @POST("cardesk/member/getMyCarConfig")
-    suspend fun getConfig(@Body request: MemberEmptyRequest): MemberConfigEnvelope
+    @POST("cardesk/car/getConfigByKey")
+    suspend fun getConfig(@Body request: ConfigRequest): MemberConfigEnvelope
 
     @POST("cardesk/mycar/alipay/createOrder")
     suspend fun createOrder(
@@ -135,11 +146,17 @@ interface MemberApi {
         @Body request: MemberOrderRequest
     ): MemberOrderEnvelope
 
-    @POST("cardesk/mycar/activeTraffic")
+    @POST("cardesk/car/activeTraffic")
     suspend fun activeTraffic(
         @Header("token") token: String?,
         @Body request: TrafficActiveRequest
     ): TrafficActiveEnvelope
+
+    @POST("cardesk/car/logout")
+    suspend fun logout(
+        @Header("token") token: String,
+        @Body request: LogoutRequest
+    ): LogoutEnvelope
 
     companion object {
         fun create(): MemberApi = Retrofit.Builder()
