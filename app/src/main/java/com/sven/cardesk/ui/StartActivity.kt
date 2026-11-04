@@ -122,7 +122,7 @@ class StartActivity : AppCompatActivity() {
                         ds.isUnderlineText = false
                         ds.color = ContextCompat.getColor(
                             this@StartActivity,
-                            R.color.accent_cyan
+                            R.color.accent_blue
                         )
                     }
                 },
