@@ -807,12 +807,12 @@ internal class OrderResultManager(
     }
 
     private fun playNewOrderTtsIfNeeded(window: OrderAssistantWindow) {
-        if (host.assistantPreferences?.orderAssistantNewOrderTts != true) return
+        if (!OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) return
         val now = System.currentTimeMillis()
         if (now - lastNewOrderTtsAt < NEW_ORDER_TTS_COOLDOWN_MS) return
         lastNewOrderTtsAt = now
         MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
-        host.assistantPreferences?.orderAssistantNewOrderTts = false
+        OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = false
         EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
     }
 

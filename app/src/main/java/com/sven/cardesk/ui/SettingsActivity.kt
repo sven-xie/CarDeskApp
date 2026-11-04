@@ -989,7 +989,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.orderAssistantVoiceSwitch.isChecked = preferences.orderAssistantVoiceInput
         binding.orderAssistantAutoConfirmPhoneSwitch.isChecked =
             preferences.orderAssistantAutoConfirmPhone
-        binding.orderAssistantTtsSwitch.isChecked = preferences.orderAssistantNewOrderTts
+        binding.orderAssistantTtsSwitch.isChecked = OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
         binding.orderAssistantMediaKeySwitch.isChecked =
             preferences.orderAssistantMediaKeyCompat
 
@@ -1033,7 +1033,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.orderAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
-            preferences.orderAssistantNewOrderTts = checked
+            OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = checked
         }
 
         binding.orderAssistantMediaKeySwitch.setOnCheckedChangeListener { _, checked ->
@@ -1069,7 +1069,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
             enabled && preferences.orderAssistantVoiceInput
         binding.orderAssistantTtsSwitch.isEnabled = enabled
-        binding.orderAssistantTtsSwitch.isChecked = preferences.orderAssistantNewOrderTts
+        binding.orderAssistantTtsSwitch.isChecked = OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
         binding.orderAssistantMediaKeySwitch.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.text =

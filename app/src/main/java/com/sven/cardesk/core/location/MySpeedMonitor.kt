@@ -9,11 +9,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
+import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.utils.Utils
 import org.greenrobot.eventbus.EventBus
@@ -176,7 +178,12 @@ object MySpeedMonitor : LocationListener {
             return
         }
 
-        if (!parkedNotified && now - parkedSince >= PARKED_DURATION_MS) {
+        val parkTime = if (BuildConfig.DEBUG) {
+            60 * 1000L
+        } else {
+            PARKED_DURATION_MS
+        }
+        if (!parkedNotified && now - parkedSince >= parkTime) {
             parkedNotified = true
             AppLog.i("$TAG 停车已满 5 分钟，自动开启来单语音提示")
             enableNewOrderTts()
@@ -187,11 +194,11 @@ object MySpeedMonitor : LocationListener {
     private fun enableNewOrderTts() {
         val context = appContext ?: return
         mainHandler.post {
-            if (preferences.orderAssistantNewOrderTts) {
+            if (OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) {
                 AppLog.i("$TAG 来单语音提示已开启，无需重复开启")
                 return@post
             }
-            preferences.orderAssistantNewOrderTts = true
+            OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = true
             EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
             AppLog.i("$TAG 已自动打开 orderAssistantNewOrderTts")
         }

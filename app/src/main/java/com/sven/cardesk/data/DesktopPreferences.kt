@@ -209,12 +209,6 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, value).apply()
         }
 
-    var orderAssistantNewOrderTts: Boolean
-        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_NEW_ORDER_TTS, false)
-        set(value) {
-            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_NEW_ORDER_TTS, value).apply()
-        }
-
     var orderAssistantMediaKeyCompat: Boolean
         get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT, false)
         set(value) {

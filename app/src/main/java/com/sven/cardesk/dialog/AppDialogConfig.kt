@@ -2,6 +2,7 @@ package com.sven.cardesk.dialog
 
 import androidx.annotation.ColorInt
 import com.sven.cardesk.data.BaseBean
+import java.util.UUID
 
 /**
  * 全局提示弹窗的配置。
@@ -35,5 +36,6 @@ data class AppDialogConfig(
     /** 点击弹窗外部是否关闭。 */
     val dismissOnTouchOutside: Boolean = true,
     /** 返回键是否关闭。 */
-    val dismissOnBack: Boolean = true
+    val dismissOnBack: Boolean = true,
+    val token: String = UUID.randomUUID().toString(),
 ) : BaseBean()

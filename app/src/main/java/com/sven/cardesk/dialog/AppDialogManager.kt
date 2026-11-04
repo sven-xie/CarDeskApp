@@ -27,7 +27,7 @@ object AppDialogManager {
 
     private val callbacks = HashMap<String, Callbacks>()
     private val contentProviders = HashMap<String, (LayoutInflater, ViewGroup) -> View>()
-    private var currentFragment: AppDialogFragment? = null
+    private val currentFragments = HashMap<String, AppDialogFragment>()
 
     /**
      * 显示标准提示弹窗（标题 / 正文 / 一或两个按钮）。
@@ -40,7 +40,7 @@ object AppDialogManager {
         onCancel: (() -> Unit)? = null,
         onConfirm: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
-    ): Boolean = show(activity, config, null, onCancel, onConfirm, onDismiss)
+    ): String = show(activity, config, null, onCancel, onConfirm, onDismiss)
 
     /**
      * 不传 Activity 的全局版本：自动使用 [LifecycleUtils] 获取当前最上面的 Activity。
@@ -51,8 +51,8 @@ object AppDialogManager {
         onCancel: (() -> Unit)? = null,
         onConfirm: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
-    ): Boolean {
-        val activity = LifecycleUtils.getTopFragmentActivity() ?: return false
+    ): String {
+        val activity = LifecycleUtils.getTopFragmentActivity() ?: return ""
         return showConfirm(activity, config, onCancel, onConfirm, onDismiss)
     }
 
@@ -69,7 +69,7 @@ object AppDialogManager {
         onCancel: (() -> Unit)? = null,
         onConfirm: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
-    ): Boolean = show(activity, config, content, onCancel, onConfirm, onDismiss)
+    ): String = show(activity, config, content, onCancel, onConfirm, onDismiss)
 
     /** [showCustom] 的全局版本，自动使用当前最上面的 Activity。 */
     fun showCustom(
@@ -78,19 +78,26 @@ object AppDialogManager {
         onCancel: (() -> Unit)? = null,
         onConfirm: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
-    ): Boolean {
-        val activity = LifecycleUtils.getTopFragmentActivity() ?: return false
+    ): String {
+        val activity = LifecycleUtils.getTopFragmentActivity() ?: return ""
         return showCustom(activity, config, content, onCancel, onConfirm, onDismiss)
     }
 
     /** 关闭当前弹窗。 */
-    fun dismiss() {
-        val fragment = currentFragment
-        currentFragment = null
-        runCatching { fragment?.dismissAllowingStateLoss() }
+    fun dismiss(token: String) {
+        val fragment = currentFragments[token]
+        fragment ?: return
+        runCatching { fragment.dismissAllowingStateLoss() }
     }
 
-    fun isShowing(): Boolean = currentFragment?.isAdded == true
+
+    fun dismissAll() {
+        for ((_, value) in currentFragments) {
+            value.dismissAllowingStateLoss()
+        }
+    }
+
+    fun isShowing(token: String): Boolean = currentFragments[token]?.isAdded == true
 
     // ---------------------------------------------------------------- 内部实现
 
@@ -100,25 +107,27 @@ object AppDialogManager {
         content: ((LayoutInflater, ViewGroup) -> View)?,
         onCancel: (() -> Unit)?,
         onConfirm: (() -> Unit)?,
-        onDismiss: (() -> Unit)?
-    ): Boolean {
-        if (activity.isFinishing || activity.isDestroyed) return false
+        onDismiss: (() -> Unit)?,
+    ): String {
+        if (activity.isFinishing || activity.isDestroyed) return ""
         // 与参考实现一致：同一时间只展示一个提示弹窗。
-        dismiss()
 
-        val token = UUID.randomUUID().toString()
+        val token = config.token
+
+        dismiss(token)
+
         callbacks[token] = Callbacks(onCancel, onConfirm, onDismiss)
         if (content != null) {
             contentProviders[token] = content
         }
 
         val fragment = AppDialogFragment.newInstance(config, token)
-        currentFragment = fragment
         activity.supportFragmentManager
             .beginTransaction()
             .add(fragment, "$TAG_PREFIX$token")
             .commitAllowingStateLoss()
-        return true
+        currentFragments[token] = fragment
+        return token
     }
 
     internal fun obtainContentView(
@@ -138,9 +147,7 @@ object AppDialogManager {
     internal fun onDialogDismissed(token: String) {
         val dismissed = callbacks.remove(token)
         contentProviders.remove(token)
-        if (currentFragment?.dialogToken == token) {
-            currentFragment = null
-        }
+        currentFragments.remove(token)
         dismissed?.onDismiss?.invoke()
     }
 }

@@ -13,6 +13,8 @@ import com.sven.cardesk.core.log.AppLog
  */
 object OrderAccessibilityHelper {
 
+    var orderAssistantNewOrderWarnTips = false
+
     private fun componentName(context: Context): ComponentName =
         ComponentName(context.packageName, OrderAccessibilityService::class.java.name)
 
