@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
 import com.sven.cardesk.utils.LifecycleUtils
 import com.sven.cardesk.data.BaseBean
-import java.util.UUID
 
 /**
  * 全局提示弹窗管理类。

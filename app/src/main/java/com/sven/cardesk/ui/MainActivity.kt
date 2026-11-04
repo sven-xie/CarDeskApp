@@ -102,7 +102,6 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.time.times
 
 class MainActivity : AppCompatActivity() {
 
@@ -134,7 +133,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTrafficState = TrafficLightUiState()
     private var lastSpeedKmh = 0f
     private val speedListener = object : MySpeedMonitor.Listener {
-        override fun onSpeedChanged(speedKmh: Float) {
+        override fun onSpeedChanged(speedKmh: Float, distanceKm: Double) {
             renderCurrentSpeed(speedKmh)
         }
     }
@@ -1343,6 +1342,12 @@ class MainActivity : AppCompatActivity() {
             R.string.top_speed_description,
             speed
         )
+
+        val distanceKm = TrafficLightManager.getDistanceKm()
+        val distance = String.format(Locale.US, "%.2f", distanceKm)
+        binding.topBar.topCruiseDistance.text =
+            getString(R.string.top_traffic_distance_value, distance)
+        binding.topBar.topCruiseDistance.setTextColor(topBarPrimaryColor())
     }
 
     private fun startWeatherUpdates() {

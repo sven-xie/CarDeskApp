@@ -10,13 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.sven.cardesk.BuildConfig
-import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
+import com.sven.cardesk.core.trafficlight.TrafficLightManager
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
-import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.utils.Utils
 import org.greenrobot.eventbus.EventBus
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,7 +41,7 @@ object MySpeedMonitor : LocationListener {
 
     /** 车速 / 停车状态监听。 */
     interface Listener {
-        fun onSpeedChanged(speedKmh: Float) = Unit
+        fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
 
         /** 停车达到阈值并已自动开启来单语音提示。 */
         fun onParkedTimeout() = Unit
@@ -138,7 +137,9 @@ object MySpeedMonitor : LocationListener {
     override fun onLocationChanged(location: Location) {
         // GPS 速度单位是 m/s，转换为 km/h。
         val speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
-        handleSpeed(speedKmh)
+        TrafficLightManager.onLocationChangedInternal(location)
+        val distanceKm = TrafficLightManager.getDistanceKm()
+        handleSpeed(speedKmh, distanceKm)
     }
 
     @Deprecated("Deprecated in Java", ReplaceWith("Unit"))
@@ -157,10 +158,10 @@ object MySpeedMonitor : LocationListener {
 
     // ---------------------------------------------------------------- 停车检测
 
-    private fun handleSpeed(speedKmh: Float) {
+    private fun handleSpeed(speedKmh: Float, distanceKm: Double) {
         val now = SystemClock.elapsedRealtime()
         currentSpeedKmh = speedKmh
-        listeners.forEach { it.onSpeedChanged(speedKmh) }
+        listeners.forEach { it.onSpeedChanged(speedKmh, distanceKm) }
 
         if (parkedSince == 0L) {
             if (speedKmh <= PARKED_SPEED_THRESHOLD_KMH) {

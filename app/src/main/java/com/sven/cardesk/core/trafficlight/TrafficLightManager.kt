@@ -68,7 +68,7 @@ object TrafficLightManager {
         publish(lastState)
 
         if (initialized) {
-            startLocationUpdates()
+//            startLocationUpdates()
             startPolling()
             return
         }
@@ -86,7 +86,7 @@ object TrafficLightManager {
         sessionJob?.cancel()
         sessionJob = null
         stopPolling()
-        stopLocationUpdates()
+//        stopLocationUpdates()
     }
 
     /**
@@ -176,7 +176,7 @@ object TrafficLightManager {
         runCatching { LightHandler.getInstance().nativeSetTTSLevel(2) }
         initialized = true
         if (started) {
-            startLocationUpdates()
+//            startLocationUpdates()
             startPolling()
             lastState = lastState.copy(active = true)
             publish(lastState)
@@ -188,69 +188,72 @@ object TrafficLightManager {
         publish(lastState)
     }
 
-    @Synchronized
-    private fun startLocationUpdates() {
-        if (locationListener != null) return
-        val context = appContext ?: return
-        if (!LocationProvider.hasPermission(context)) {
-            AppLog.w("TrafficLightManager 缺少定位权限，暂停红绿灯位置上报")
+//    @Synchronized
+//    private fun startLocationUpdates() {
+//        if (locationListener != null) return
+//        val context = appContext ?: return
+//        if (!LocationProvider.hasPermission(context)) {
+//            AppLog.w("TrafficLightManager 缺少定位权限，暂停红绿灯位置上报")
+//            return
+//        }
+//        val manager = context.getSystemService(LocationManager::class.java) ?: return
+//        val provider = when {
+//            runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }
+//                .getOrDefault(false) -> LocationManager.GPS_PROVIDER
+//
+//            runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }
+//                .getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
+//
+//            else -> {
+//                AppLog.w("TrafficLightManager 没有可用的定位提供者")
+//                return
+//            }
+//        }
+//
+//        val callback = object : LocationListener {
+//            override fun onLocationChanged(location: Location) {
+//                onLocationChangedInternal(location)
+//            }
+//
+//            override fun onProviderEnabled(provider: String) = Unit
+//
+//            override fun onProviderDisabled(provider: String) = Unit
+//
+//            @Deprecated("Deprecated in Java")
+//            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+//        }
+//
+//        val registered = runCatching {
+//            manager.requestLocationUpdates(
+//                provider,
+//                LOCATION_INTERVAL_MS,
+//                0f,
+//                callback,
+//                Looper.getMainLooper()
+//            )
+//        }.onFailure {
+//            AppLog.w("TrafficLightManager 注册定位失败：${it.message}")
+//        }.isSuccess
+//        if (registered) {
+//            locationListener = callback
+//            AppLog.i("TrafficLightManager 开始上报定位：$provider")
+//        }
+//    }
+
+//    @Synchronized
+//    private fun stopLocationUpdates() {
+//        val callback = locationListener ?: return
+//        locationListener = null
+//        runCatching {
+//            appContext?.getSystemService(LocationManager::class.java)
+//                ?.removeUpdates(callback)
+//        }
+//    }
+
+    fun onLocationChangedInternal(location: Location) {
+        if (!initialized) {
             return
         }
-        val manager = context.getSystemService(LocationManager::class.java) ?: return
-        val provider = when {
-            runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }
-                .getOrDefault(false) -> LocationManager.GPS_PROVIDER
-
-            runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }
-                .getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
-
-            else -> {
-                AppLog.w("TrafficLightManager 没有可用的定位提供者")
-                return
-            }
-        }
-
-        val callback = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                onLocationChangedInternal(location)
-            }
-
-            override fun onProviderEnabled(provider: String) = Unit
-
-            override fun onProviderDisabled(provider: String) = Unit
-
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-        }
-
-        val registered = runCatching {
-            manager.requestLocationUpdates(
-                provider,
-                LOCATION_INTERVAL_MS,
-                0f,
-                callback,
-                Looper.getMainLooper()
-            )
-        }.onFailure {
-            AppLog.w("TrafficLightManager 注册定位失败：${it.message}")
-        }.isSuccess
-        if (registered) {
-            locationListener = callback
-            AppLog.i("TrafficLightManager 开始上报定位：$provider")
-        }
-    }
-
-    @Synchronized
-    private fun stopLocationUpdates() {
-        val callback = locationListener ?: return
-        locationListener = null
-        runCatching {
-            appContext?.getSystemService(LocationManager::class.java)
-                ?.removeUpdates(callback)
-        }
-    }
-
-    private fun onLocationChangedInternal(location: Location) {
         locationUpdateCount++
         val longitude = (location.longitude * 10.0.pow(7.0)).toInt()
         val latitude = (location.latitude * 10.0.pow(7.0)).toInt()
@@ -276,6 +279,7 @@ object TrafficLightManager {
         val thread = Thread({ pollLoop() }, "TrafficLightPoller")
         pollThread = thread
         thread.start()
+        AppLog.w("TrafficLightManager startPolling start")
     }
 
     @Synchronized
@@ -358,6 +362,10 @@ object TrafficLightManager {
             if (!started) return@post
             listener?.invoke(state)
         }
+    }
+
+    fun getDistanceKm(): Double {
+        return distanceCalculator.getDistanceKm()
     }
 
     /**
