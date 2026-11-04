@@ -995,6 +995,9 @@ class MainActivity : AppCompatActivity() {
         setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 22f, scale)
         setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 22f, scale)
         setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 22f, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftCountdown, 24, 24, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightCountdown, 24, 24, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightCountdown, 24, 24, scale)
 
         applyDockStyle()
         val horizontalPadding = dp(10f * scale)
