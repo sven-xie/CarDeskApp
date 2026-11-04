@@ -1288,12 +1288,12 @@ class MainActivity : AppCompatActivity() {
             )
         }
         background.backgroundTintList = ColorStateList.valueOf(backgroundColor)
-        arrow.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (signal.state == 3 || signal.state == 4) R.color.black else R.color.white
-            )
-        )
+//        arrow.imageTintList = ColorStateList.valueOf(
+//            ContextCompat.getColor(
+//                this,
+//                if (signal.state == 3 || signal.state == 4) R.color.black else R.color.white
+//            )
+//        )
 
         val seconds = signal.remainingSeconds
         countdown.text = if (hasData && seconds >= 0) {
