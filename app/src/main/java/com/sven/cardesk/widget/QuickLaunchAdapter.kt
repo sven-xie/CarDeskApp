@@ -2,6 +2,7 @@ package com.sven.cardesk.widget
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.ItemQuickLaunchBinding
@@ -50,11 +51,17 @@ class QuickLaunchAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val app = apps[position]
         val item = holder.binding
-        item.quickLaunchIcon.setImageDrawable(IconUtils.roundedForDisplay(item.quickLaunchIcon.context, app.icon))
+        item.quickLaunchIcon.setImageDrawable(
+            IconUtils.roundedForDisplay(
+                item.quickLaunchIcon.context,
+                app.icon
+            )
+        )
         item.quickLaunchIcon.layoutParams = item.quickLaunchIcon.layoutParams.apply {
             width = iconSize
             height = iconSize
         }
+        item.quickLaunchIcon.scaleType = ImageView.ScaleType.FIT_CENTER
         item.quickLaunchLabel.text = app.label
         item.root.setPadding(
             itemPadding,

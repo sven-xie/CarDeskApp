@@ -13,7 +13,6 @@
         android:id="@+id/dockAlbumArt"
         android:layout_width="40dp"
         android:layout_height="40dp"
-        android:layout_marginStart="10dp"
         android:background="@drawable/bg_album_art"
         android:clipToOutline="true"
         android:outlineProvider="background">

@@ -48,6 +48,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -101,6 +102,7 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.time.times
 
 class MainActivity : AppCompatActivity() {
 
@@ -633,34 +635,29 @@ class MainActivity : AppCompatActivity() {
             isNestedScrollingEnabled = false
             clipToPadding = false
         }
-        val dividerParams = LinearLayout.LayoutParams(dp(2), dp(25)).apply {
-            marginStart = dp(20)
-            marginEnd = dp(20)
-        }
-        addDockModule(bar, actions.root, 0f)
-        bar.addView(View(this).apply {
+        addDockModule(bar, actions.root, marginStart = 6, marginEnd = 10)
+        addDockModule(bar, View(this).apply {
             setBackgroundColor(dockTextSecondaryColor)
         }.apply {
             dockDividerList.add(this)
-        }, dividerParams)
-        addDockModule(bar, controls.root, 0f)
-        addDockModule(bar, dockCommonApps, 0f)
+        }, width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addDockModule(bar, controls.root, marginStart = 12, marginEnd = 12)
+        addDockModule(bar, dockCommonApps, marginStart = 5, marginEnd = 10)
 
-        bar.addView(View(this).apply {
+        addDockModule(bar, View(this).apply {
             setBackgroundColor(dockTextSecondaryColor)
         }.apply {
             dockDividerList.add(this)
-        }, dividerParams)
-        addDockModule(bar, media.root, 2f)
-        bar.addView(
-            View(this).apply {
-                setBackgroundColor(dockTextSecondaryColor)
-            }.apply {
-                dockDividerList.add(this)
-            },
-            dividerParams
-        )
-        addDockModule(bar, traffic.root, 0f)
+        }, width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addDockModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 10)
+
+        addDockModule(bar, View(this).apply {
+            setBackgroundColor(dockTextSecondaryColor)
+        }.apply {
+            dockDividerList.add(this)
+        }, width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+
+        addDockModule(bar, traffic.root, marginStart = 10, marginEnd = 12)
 
         dockBindings = DockBindings(
             actions = actions,
@@ -670,12 +667,23 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun addDockModule(parent: LinearLayout, view: View, weight: Float) {
+    private fun addDockModule(
+        parent: LinearLayout,
+        view: View,
+        width: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        height: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        weight: Float = 0F,
+        marginStart: Int = 0,
+        marginEnd: Int = 0,
+    ) {
         val params = LinearLayout.LayoutParams(
-            if (weight > 0f) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            width,
+            height,
             weight
         )
+        AppLog.i("setTag marginStart = ${marginStart};marginEnd=${marginEnd}")
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_START, marginStart)
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_END, marginEnd)
         parent.addView(view, params)
     }
 
@@ -963,11 +971,24 @@ class MainActivity : AppCompatActivity() {
         dockDividerList.forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
                 params.height = dp((20f * scale).roundToInt())
-                params.marginStart = dp((15f * scale).roundToInt())
-                params.marginEnd = dp((15f * scale).roundToInt())
                 divider.layoutParams = params
             }
         }
+
+        for (child in binding.dock.dockBar.children) {
+            val params = child.layoutParams
+            if (params is LinearLayout.LayoutParams) {
+                child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) ?: return
+                val marginStart = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) as Int
+                val marginEnd = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_END) as Int
+                params.marginStart = dp((marginStart * scale).roundToInt())
+                params.marginEnd = dp((marginEnd * scale).roundToInt())
+                AppLog.i("params.marginStart = ${params.marginStart};params.marginEnd=${params.marginEnd}")
+                child.layoutParams = params
+            }
+        }
+
+
 
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
@@ -2077,7 +2098,8 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.getColor(this@MainActivity, R.color.white)
                 )
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+                val padding = (dp(10f) * dockScale).toInt()
+                setPadding(padding, padding, padding, padding)
             }
         }
 

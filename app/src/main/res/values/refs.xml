@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="TAG_DOCKER_ACTION_MARGIN_START" type="id" />
+    <item name="TAG_DOCKER_ACTION_MARGIN_END" type="id" />
+</resources>
