@@ -74,6 +74,31 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
+            // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
+            // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
+            optimization {
+                enable = true
+                keepRules {
+                    includeDefault = true
+                }
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            ndk {
+                // 这里要加上，否则 debug 包会出问题；后面三个为可选，x86 建议加上不然部分模拟器会报错
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
+        }
+
         release {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
@@ -87,7 +112,16 @@ android {
                     includeDefault = true
                 }
             }
-            proguardFiles("proguard-rules.pro")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            ndk {
+                // 这里要加上，否则 debug 包会出问题；后面三个为可选，x86 建议加上不然部分模拟器会报错
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
         }
     }
     compileOptions {
