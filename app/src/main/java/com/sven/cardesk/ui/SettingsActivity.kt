@@ -62,6 +62,7 @@ import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.member.QrCodeGenerator
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.widget.MaxHeightScrollView
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -596,33 +597,133 @@ class SettingsActivity : AppCompatActivity() {
             AppLog.i("SettingsActivity 跳转登录页")
             startActivity(Intent(this, LoginActivity::class.java))
         }
-        binding.accountActionQuit.setOnClickListener {
-            AppDialogManager.showConfirm(
-                this,
-                AppDialogConfig(
-                    title = getString(R.string.settings_logout),
-                    message = getString(R.string.settings_logout_confirm),
-                    cancelText = getString(android.R.string.cancel),
-                    confirmText = getString(R.string.settings_logout)
-                ),
-                onConfirm = {
-                    AppLog.i("SettingsActivity 用户确认退出登录")
-                    val token = LoginStore.token(this@SettingsActivity)
-                    val userName = LoginStore.userName(this@SettingsActivity)
-                    LoginStore.clear(this@SettingsActivity)
-                    MemberStore.clear(this@SettingsActivity)
-                    lastMemberRefreshAt = 0L
-                    updateAccount()
-                    if (!token.isNullOrBlank() && !userName.isNullOrBlank()) {
-                        lifecycleScope.launch {
-                            MemberRepository.logout(token = token, userName = userName)
-                        }
-                    }
-                }
-            )
+        binding.accountActionManager.setOnClickListener {
+            showAccountManagement()
         }
         binding.memberQrButton.setOnClickListener { showMemberQr() }
         binding.memberBuyButton.setOnClickListener { showMemberPurchase() }
+    }
+
+    private fun showAccountManagement() {
+        if (!LoginStore.isLoggedIn(this)) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            return
+        }
+        val nickname = LoginStore.nickname(this)
+            ?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.settings_logged_in_as, "")
+        val memberTimeText = MemberStore.memberTimeText(this, MemberStore.get(this))
+        val qrUserName = LoginStore.userName(this)
+        val token = ACCOUNT_MANAGE_DIALOG_TOKEN
+        AppDialogManager.showCustom(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.settings_account_manage),
+                widthDp = 450,
+                token = token
+            ),
+            content = { inflater, parent ->
+                val view = inflater.inflate(
+                    R.layout.dialog_account_management,
+                    parent,
+                    false
+                )
+                view.findViewById<MaxHeightScrollView>(R.id.accountManageScroll).maxHeight =
+                    (resources.displayMetrics.heightPixels * 0.62f).toInt()
+                view.findViewById<TextView>(R.id.accountManageName).text = nickname
+                val memberTimeView =
+                    view.findViewById<TextView>(R.id.accountManageMemberTime)
+                memberTimeView.text = memberTimeText
+                refreshMemberInfo(force = true) {
+                    memberTimeView.text = MemberStore.memberTimeText(
+                        this@SettingsActivity,
+                        MemberStore.get(this@SettingsActivity)
+                    )
+                }
+                loadAccountAvatar(view.findViewById(R.id.accountManageAvatar))
+
+                val qrImage = view.findViewById<ImageView>(R.id.accountManageQr)
+                val qrUnavailable = view.findViewById<TextView>(R.id.accountManageQrUnavailable)
+                val qrBitmap = if (qrUserName.isNullOrBlank()) {
+                    null
+                } else {
+                    QrCodeGenerator.create(
+                        qrUserName,
+                        DisplayUtils.dip2px(this, 130f)
+                    )
+                }
+                if (qrBitmap != null) {
+                    qrImage.setImageBitmap(qrBitmap)
+                    qrUnavailable.visibility = View.GONE
+                } else {
+                    qrImage.setImageDrawable(null)
+                    qrUnavailable.visibility = View.VISIBLE
+                }
+                view.findViewById<View>(R.id.accountActionDelete).setOnClickListener {
+                    confirmDeleteAccount()
+                }
+                view.findViewById<View>(R.id.accountActionQuit).setOnClickListener {
+                    confirmLogout()
+                }
+                view
+            },
+        )
+    }
+
+    private fun confirmLogout() {
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.settings_logout),
+                message = getString(R.string.settings_logout_confirm),
+                cancelText = getString(android.R.string.cancel),
+                confirmText = getString(R.string.settings_logout)
+            ),
+            onConfirm = {
+                AppLog.i("SettingsActivity 用户确认退出登录")
+                val token = LoginStore.token(this@SettingsActivity)
+                val userName = LoginStore.userName(this@SettingsActivity)
+                clearLocalAccount()
+                if (!token.isNullOrBlank() && !userName.isNullOrBlank()) {
+                    lifecycleScope.launch {
+                        MemberRepository.logout(token = token, userName = userName)
+                    }
+                }
+            }
+        )
+    }
+
+    private fun confirmDeleteAccount() {
+        AppDialogManager.showConfirm(
+            this,
+            AppDialogConfig(
+                title = getString(R.string.settings_account_delete_confirm_title),
+                message = getString(R.string.settings_account_delete_confirm_message),
+                cancelText = getString(android.R.string.cancel),
+                confirmText = getString(R.string.settings_account_delete)
+            ),
+            onConfirm = {
+                AppLog.i("SettingsActivity 用户确认注销账号")
+                AppDialogManager.dismiss(ACCOUNT_MANAGE_DIALOG_TOKEN)
+                this@SettingsActivity.lifecycleScope.launch {
+                    val success = MemberRepository.deleteAccount(this@SettingsActivity)
+                    if (success) {
+                        clearLocalAccount()
+                        toast(getString(R.string.settings_account_delete_success))
+                    } else {
+                        toast(getString(R.string.settings_account_delete_failed))
+                    }
+                }
+            }
+        )
+    }
+
+    private fun clearLocalAccount() {
+        AppDialogManager.dismiss(ACCOUNT_MANAGE_DIALOG_TOKEN)
+        LoginStore.clear(this)
+        MemberStore.clear(this)
+        lastMemberRefreshAt = 0L
+        updateAccount()
     }
 
     private fun updateAccount() {
@@ -633,12 +734,13 @@ class SettingsActivity : AppCompatActivity() {
         if (loggedIn) {
             binding.accountName.text = nickname ?: getString(R.string.settings_logged_in_as, "")
             binding.accountSubtitle.text = getString(R.string.settings_account_logged_in_hint)
-            binding.accountAction.text = getString(R.string.settings_logout)
+            binding.accountAction.text = getString(R.string.settings_account_manage)
             binding.accountAction.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.card_surface_alt)
             )
             binding.accountAction.visibility = View.GONE
-            binding.accountActionQuit.visibility = View.VISIBLE
+            binding.accountActionManager.text = getString(R.string.settings_account_manage)
+            binding.accountActionManager.visibility = View.VISIBLE
             updateMemberUi()
         } else {
             binding.accountName.text = getString(R.string.settings_account_unlogged)
@@ -648,7 +750,7 @@ class SettingsActivity : AppCompatActivity() {
                 ContextCompat.getColor(this, R.color.common_main_btn_bg)
             )
             binding.accountAction.visibility = View.VISIBLE
-            binding.accountActionQuit.visibility = View.GONE
+            binding.accountActionManager.visibility = View.GONE
         }
     }
 
@@ -659,6 +761,14 @@ class SettingsActivity : AppCompatActivity() {
                 if (loggedIn) R.color.card_surface_alt else R.color.wechat_green
             )
         )
+        loadAccountAvatar(binding.accountAvatarImage, loggedIn)
+        binding.accountAvatarImage.visibility = View.VISIBLE
+    }
+
+    private fun loadAccountAvatar(
+        target: ImageView,
+        loggedIn: Boolean = LoginStore.isLoggedIn(this)
+    ) {
         val avatar = if (loggedIn) LoginStore.avatar(this) else null
         val model: Any = if (avatar.isNullOrBlank()) {
             R.mipmap.ic_launcher
@@ -671,8 +781,7 @@ class SettingsActivity : AppCompatActivity() {
             .error(R.mipmap.ic_launcher)
             .fallback(R.mipmap.ic_launcher)
             .circleCrop()
-            .into(binding.accountAvatarImage)
-        binding.accountAvatarImage.visibility = View.VISIBLE
+            .into(target)
     }
 
     /**
@@ -696,7 +805,10 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun refreshMemberInfo(force: Boolean = false) {
+    private fun refreshMemberInfo(
+        force: Boolean = false,
+        onUpdated: (() -> Unit)? = null
+    ) {
         if (!LoginStore.isLoggedIn(this) || memberRefreshing) return
         val now = System.currentTimeMillis()
         if (!force && now - lastMemberRefreshAt < 15_000L) return
@@ -710,6 +822,7 @@ class SettingsActivity : AppCompatActivity() {
             } else if (MemberStore.get(this@SettingsActivity) == null) {
                 binding.memberTimeValue.setText(R.string.settings_member_load_failed)
             }
+            onUpdated?.invoke()
         }
     }
 
@@ -989,7 +1102,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.orderAssistantVoiceSwitch.isChecked = preferences.orderAssistantVoiceInput
         binding.orderAssistantAutoConfirmPhoneSwitch.isChecked =
             preferences.orderAssistantAutoConfirmPhone
-        binding.orderAssistantTtsSwitch.isChecked = OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
+        binding.orderAssistantTtsSwitch.isChecked =
+            OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
         binding.orderAssistantMediaKeySwitch.isChecked =
             preferences.orderAssistantMediaKeyCompat
 
@@ -1069,7 +1183,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
             enabled && preferences.orderAssistantVoiceInput
         binding.orderAssistantTtsSwitch.isEnabled = enabled
-        binding.orderAssistantTtsSwitch.isChecked = OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
+        binding.orderAssistantTtsSwitch.isChecked =
+            OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
         binding.orderAssistantMediaKeySwitch.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.text =
@@ -1419,5 +1534,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun toast(message: String) {
         ToastUtils.show(this, message)
+    }
+
+    private companion object {
+        const val ACCOUNT_MANAGE_DIALOG_TOKEN = "settings_account_manage"
     }
 }

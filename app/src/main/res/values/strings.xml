@@ -170,6 +170,17 @@
     <string name="settings_account_hint">微信登录后可同步桌面配置</string>
     <string name="settings_login_wechat">开始登录</string>
     <string name="settings_logout">退出登录</string>
+    <string name="settings_account_manage">账号管理</string>
+    <string name="settings_account_manage_subtitle">微信账号</string>
+    <string name="settings_account_manage_member_label">会员有效期</string>
+    <string name="settings_account_manage_qr_label">会员二维码</string>
+    <string name="settings_account_manage_qr_hint">请向店员出示此二维码</string>
+    <string name="settings_account_manage_qr_unavailable">二维码暂不可用</string>
+    <string name="settings_account_delete">注销账号</string>
+    <string name="settings_account_delete_confirm_title">注销账号</string>
+    <string name="settings_account_delete_confirm_message">注销后账号将被停用，会员信息与设备绑定将被清除，且无法恢复。确定注销？</string>
+    <string name="settings_account_delete_success">账号已注销</string>
+    <string name="settings_account_delete_failed">注销失败，请稍后重试</string>
     <string name="settings_logout_confirm">确定退出当前微信账号？</string>
     <string name="settings_account_logged_in_hint">已登录，可查看会员信息与桌面配置</string>
     <string name="settings_member_time_label">会员有效期</string>

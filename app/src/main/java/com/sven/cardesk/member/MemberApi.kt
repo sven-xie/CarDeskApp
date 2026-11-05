@@ -158,6 +158,12 @@ interface MemberApi {
         @Body request: LogoutRequest
     ): LogoutEnvelope
 
+    @POST("cardesk/car/deleteAccount")
+    suspend fun deleteAccount(
+        @Header("token") token: String,
+        @Body request: LogoutRequest
+    ): LogoutEnvelope
+
     companion object {
         fun create(): MemberApi = Retrofit.Builder()
             .baseUrl(AppConfig.LOGIN_BASE_URL)

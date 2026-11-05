@@ -284,13 +284,13 @@
                                 app:iconTint="@color/white" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/accountActionQuit"
+                                android:id="@+id/accountActionManager"
                                 android:layout_width="wrap_content"
-                                android:layout_height="32dp"
-                                android:text="@string/settings_logout"
+                                android:layout_height="36dp"
+                                android:text="@string/settings_account_manage"
                                 android:textAllCaps="false"
                                 android:textColor="@color/text_primary"
-                                android:textSize="11sp"
+                                android:textSize="12sp"
                                 android:textStyle="normal"
                                 android:visibility="gone"
                                 app:backgroundTint="@color/card_surface_alt"

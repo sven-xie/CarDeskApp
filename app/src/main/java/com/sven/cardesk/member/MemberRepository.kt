@@ -72,6 +72,30 @@ object MemberRepository {
         success
     }
 
+    /**
+     * 注销账号：服务端将账号标记为注销并删除当前 token。
+     * 本地登录态由调用方在成功后清理。
+     */
+    suspend fun deleteAccount(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val token = LoginStore.token(context)
+        val userName = LoginStore.userName(context)
+        if (token.isNullOrBlank() || userName.isNullOrBlank()) {
+            return@withContext true
+        }
+        val envelope = runCatching {
+            api().deleteAccount(token = token, request = LogoutRequest(userName = userName))
+        }.onFailure {
+            AppLog.w("MemberRepository 注销账号请求失败：${it.message}")
+        }.getOrNull()
+        val success = envelope?.code == 200
+        if (success) {
+            AppLog.i("MemberRepository 注销账号成功")
+        } else {
+            AppLog.w("MemberRepository 注销账号失败：code=${envelope?.code} msg=${envelope?.msg}")
+        }
+        success
+    }
+
     suspend fun loadConfig(): MemberConfig? = withContext(Dispatchers.IO) {
         val envelope = runCatching {
             api().getConfig(ConfigRequest())
