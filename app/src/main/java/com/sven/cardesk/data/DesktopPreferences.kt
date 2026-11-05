@@ -97,6 +97,12 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putInt(KEY_DOCK_ICON_BACKGROUND_COLOR, value).apply()
         }
 
+    var deviceUUID: String?
+        get() = preferences.getString(KEY_DEVICE_UUID, null)
+        set(value) {
+            preferences.edit().putString(KEY_DEVICE_UUID, value).apply()
+        }
+
     var dockIconColor: Int
         get() = preferences.getInt(KEY_DOCK_ICON_COLOR, DEFAULT_DOCK_ICON_COLOR)
         set(value) {
@@ -355,6 +361,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_ORDER_ASSISTANT_TEACH_SHOWN = "order_assistant_teach_shown"
         private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =
             "order_assistant_disabled_packages"
+
+        private const val KEY_DEVICE_UUID = "device_uuid"
 
         const val DEFAULT_ORDER_ASSISTANT_WELCOME_TEXT =
             "欢迎您乘坐，为了您的安全，请系好安全带"

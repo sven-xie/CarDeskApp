@@ -26,7 +26,6 @@ class AppDrawerController(
     private val binding: ActivityMainBinding,
     private val windowUi: WindowUiManager
 ) {
-
     var onAppsChanged: ((List<AppInfo>) -> Unit)? = null
 
     private val appRepository by lazy { AppRepository.get(activity) }

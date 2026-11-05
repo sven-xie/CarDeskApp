@@ -31,5 +31,6 @@
         android:layout_marginTop="10dp"
         android:text="@string/settings_member_qr_hint"
         android:textColor="@color/text_secondary"
+        android:visibility="gone"
         android:textSize="12sp" />
 </LinearLayout>

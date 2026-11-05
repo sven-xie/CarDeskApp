@@ -3,14 +3,12 @@ package com.sven.cardesk.core.trafficlight
 import android.content.Context
 import android.location.Location
 import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.sven.cardesk.account.LoginStore
-import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.utils.DeviceIdUtil
 import com.xlsyn.light.LightHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,20 +129,21 @@ object TrafficLightManager {
 
         val now = System.currentTimeMillis()
         if (deviceId <= 0L || expireTime - now < ACTIVATE_AHEAD_MS) {
-            val userName = LoginStore.userName(context)
-            if (userName.isNullOrBlank()) {
+            val token = LoginStore.token(context)
+            if (token.isNullOrBlank()) {
                 AppLog.w("TrafficLightManager 未登录，跳过红绿灯服务激活")
-            } else {
-                val activeData = TrafficLightRepository.activate(
-                    userName,
-                    LoginStore.token(context)
-                )
-                if (activeData != null) {
-                    deviceId = activeData.deviceId
-                    expireTime = activeData.expireTime
-                    preferences.trafficLightDeviceId = deviceId
-                    preferences.trafficLightExpireTime = expireTime
-                }
+                return
+            }
+            val deviceUUID = DeviceIdUtil.getAndroidId()
+            val activeData = TrafficLightRepository.activate(
+                deviceUUID,
+                token
+            )
+            if (activeData != null) {
+                deviceId = activeData.deviceId
+                expireTime = activeData.expireTime
+                preferences.trafficLightDeviceId = deviceId
+                preferences.trafficLightExpireTime = expireTime
             }
         }
 

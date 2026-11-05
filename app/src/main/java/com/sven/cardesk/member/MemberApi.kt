@@ -107,7 +107,7 @@ data class LogoutEnvelope(
 ) : BaseBean()
 
 data class TrafficActiveRequest(
-    val userName: String
+    val deviceUUID: String
 ) : BaseBean()
 
 data class TrafficActiveEnvelope(
