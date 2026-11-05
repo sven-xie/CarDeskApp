@@ -12,6 +12,7 @@ import android.location.GnssStatus
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
@@ -234,8 +235,13 @@ class DesktopMonitorManager(
     private fun readConnectivity(): ConnectivityStatus {
         val wifi = wifiManager
         val wifiEnabled = runCatching { wifi?.isWifiEnabled == true }.getOrDefault(false)
-        val wifiConnected = isWifiConnected(wifiEnabled)
-        val wifiLevel = if (wifiConnected) readWifiLevel(wifi) else 0
+        val wifiInfo = runCatching { wifi?.connectionInfo }.getOrNull()
+        val wifiLinkConnected = wifiEnabled && wifiInfo != null &&
+                (wifiInfo.networkId != -1 ||
+                        wifiInfo.supplicantState == SupplicantState.COMPLETED) &&
+                wifiInfo.rssi < 0
+        val wifiConnected = isWifiConnected(wifiEnabled) || wifiLinkConnected
+        val wifiLevel = if (wifiConnected) readWifiLevel(wifi, wifiInfo) else 0
 
         val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
         val bluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
@@ -280,10 +286,14 @@ class DesktopMonitorManager(
     }
 
     @Suppress("DEPRECATION")
-    private fun readWifiLevel(wifi: WifiManager?): Int {
+    private fun readWifiLevel(
+        wifi: WifiManager?,
+        wifiInfo: android.net.wifi.WifiInfo? = null
+    ): Int {
         val manager = wifi ?: return 0
-        val rssi = runCatching { manager.connectionInfo?.rssi }.getOrNull() ?: return 0
-        if (rssi <= -127) return 0
+        val info = wifiInfo ?: runCatching { manager.connectionInfo }.getOrNull() ?: return 0
+        val rssi = info.rssi
+        if (rssi >= 0 || rssi <= -127) return 0
         return runCatching {
             WifiManager.calculateSignalLevel(rssi, WIFI_LEVEL_COUNT) + 1
         }.getOrDefault(1).coerceIn(1, WIFI_LEVEL_COUNT)

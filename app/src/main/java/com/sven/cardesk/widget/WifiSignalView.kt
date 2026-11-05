@@ -66,11 +66,13 @@ class WifiSignalView @JvmOverloads constructor(
             return
         }
 
-        paint.strokeWidth = max(dp(1.8f), size * 0.085f)
+        paint.strokeWidth = max(dp(1.8f), size * 0.08f)
         val inactiveColor = ColorUtils.setAlphaComponent(iconColor, INACTIVE_ALPHA)
-        val dotRadius = max(dp(1.2f), size * 0.065f)
-        val maxRadius = size * 0.43f
-        val minRadius = size * 0.17f
+        val dotRadius = max(dp(1.4f), size * 0.07f)
+        // 外圈半径大于视图宽度的一半，弧线会被左右裁切，
+        // 视觉上才能像系统 WiFi 图标一样铺满整个图标区域。
+        val maxRadius = size * 0.90f
+        val minRadius = size * 0.30f
         val step = (maxRadius - minRadius) / (LEVEL_COUNT - 1).coerceAtLeast(1)
 
         for (index in 0 until LEVEL_COUNT) {
@@ -92,9 +94,9 @@ class WifiSignalView @JvmOverloads constructor(
     }
 
     private fun drawNoSignal(canvas: Canvas, centerX: Float, centerY: Float, size: Float) {
-        val half = size * 0.18f
+        val half = size * 0.26f
         paint.color = iconColor
-        paint.strokeWidth = max(dp(1.8f), size * 0.09f)
+        paint.strokeWidth = max(dp(1.8f), size * 0.10f)
         canvas.drawLine(
             centerX - half,
             centerY - half,

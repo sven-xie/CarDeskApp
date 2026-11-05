@@ -378,7 +378,7 @@ class TopBarUiManager(
         resizeView(binding.topBar.memGauge, 48f, 26f, iconScale)
         resizeView(binding.topBar.tempGauge, 48f, 26f, iconScale)
 
-        resizeView(binding.topBar.topWifi, 32f, 32f, iconScale)
+        resizeView(binding.topBar.topWifi, 24f, 24f, iconScale)
         resizeView(binding.topBar.topBluetooth, 32f, 32f, iconScale)
 
         resizeView(binding.topBar.topGps, 36f, 32f, iconScale)

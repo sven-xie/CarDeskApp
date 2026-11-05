@@ -159,7 +159,7 @@ class ActionBarUiManager(
         resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
         resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
         resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
-        resizeView(dockBindings.rightActions.dockHome, 48, 48, scale)
+        resizeView(dockBindings.rightActions.dockHome, 44, 44, scale)
 
         dockDividerList.forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->

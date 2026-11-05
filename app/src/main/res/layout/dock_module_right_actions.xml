@@ -14,6 +14,6 @@
         android:backgroundTint="@color/common_main_btn_bg"
         android:contentDescription="@string/dock_home"
         android:padding="8dp"
-        android:src="@drawable/ic_car"
+        android:src="@drawable/ic_home"
         app:tint="@color/dock_action_icon" />
 </LinearLayout>
