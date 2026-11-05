@@ -1,11 +1,13 @@
 package com.sven.cardesk.ui
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -55,6 +57,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     private lateinit var monitorManager: DesktopMonitorManager
 
     private val mainEventHelper by lazy { MainEventHelper() }
+
+    /** 内部页面 / 系统设置跳转时允许 MainActivity 暂时离开前台。 */
+    private var allowTemporaryLeave = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +116,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     override fun onResume() {
         super.onResume()
         if (!privacyReady) return
+        allowTemporaryLeave = false
         AppLog.i("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
         topBarUi.applyConfig()
@@ -155,6 +161,52 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         }
     }
 
+    override fun startActivity(intent: Intent) {
+        allowTemporaryLeave = true
+        try {
+            super.startActivity(intent)
+        } catch (error: Exception) {
+            allowTemporaryLeave = false
+            throw error
+        }
+    }
+
+    override fun startActivity(intent: Intent, options: Bundle?) {
+        if (!isVirtualDisplayLaunch(options)) {
+            allowTemporaryLeave = true
+        }
+        try {
+            super.startActivity(intent, options)
+        } catch (error: Exception) {
+            allowTemporaryLeave = false
+            throw error
+        }
+    }
+
+    private fun isVirtualDisplayLaunch(options: Bundle?): Boolean {
+        val displayId = options?.getInt(LAUNCH_DISPLAY_ID_KEY, Display.DEFAULT_DISPLAY)
+            ?: Display.DEFAULT_DISPLAY
+        return displayId != Display.DEFAULT_DISPLAY
+    }
+
+    /**
+     * 用户按 Home / 最近任务离开桌面时，将自身任务拉回前台。
+     * 从桌面主动打开设置页等页面时由 [startActivity] 放行，不做拦截。
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!privacyReady || allowTemporaryLeave || isFinishing) return
+        AppLog.i("MainActivity 拦截 Home 离开，保持桌面在前台")
+//        window.decorView.postDelayed({ bringTaskToFront() }, HOME_BLOCK_DELAY_MS)
+    }
+
+    private fun bringTaskToFront() {
+        if (!privacyReady || allowTemporaryLeave || isFinishing) return
+        val manager = getSystemService(ActivityManager::class.java) ?: return
+        runCatching { manager.moveTaskToFront(taskId, 0) }
+            .onFailure { AppLog.w("MainActivity 拉回任务失败：${it.message}") }
+    }
+
     override fun onPause() {
         super.onPause()
         if (!privacyReady) return
@@ -178,6 +230,10 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_HOME) {
+            AppLog.i("MainActivity 屏蔽 Home 键")
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             if (OrderAssistantEngine.handleMediaKeyEvent(event.keyCode, event.action)) {
                 return true
@@ -283,11 +339,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // 返回键只用于关闭应用抽屉，不退出桌面。
                 if (appDrawerUi.isOpen) {
                     appDrawerUi.close()
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                    AppLog.i("MainActivity 屏蔽返回键")
                 }
             }
         })
@@ -330,5 +386,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
     private companion object {
         const val REQUEST_RUNTIME_PERMISSIONS = 1001
+        const val HOME_BLOCK_DELAY_MS = 150L
+        const val LAUNCH_DISPLAY_ID_KEY = "android.activity.launchDisplayId"
     }
 }
