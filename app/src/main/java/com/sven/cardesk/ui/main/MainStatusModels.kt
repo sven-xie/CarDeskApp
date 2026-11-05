@@ -6,6 +6,7 @@ import com.sven.cardesk.data.BaseBean
 data class ConnectivityStatus(
     val wifiAvailable: Boolean = false,
     val wifiConnected: Boolean = false,
+    val wifiLevel: Int = 0,
     val bluetoothAvailable: Boolean = false,
     val bluetoothConnected: Boolean = false,
     val cellularAvailable: Boolean = false,

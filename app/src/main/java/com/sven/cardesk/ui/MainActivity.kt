@@ -332,6 +332,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         }
         actionBarUi.onRequestAppDrawer = { appDrawerUi.openForNextWindow() }
         actionBarUi.onLaunchApp = { app -> appDrawerUi.launchApp(app) }
+        actionBarUi.onReturnHome = { openSystemHome() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
     }
@@ -347,6 +348,14 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
                 }
             }
         })
+    }
+
+    private fun openSystemHome() {
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(homeIntent) }
+            .onFailure { AppLog.w("MainActivity 打开平板桌面失败：${it.message}") }
     }
 
     private fun requestRuntimePermissions() {

@@ -162,15 +162,15 @@
             android:orientation="horizontal">
 
 
-            <com.sven.cardesk.widget.CommonButtonImageView
+            <com.sven.cardesk.widget.WifiSignalView
                 android:id="@+id/topWifi"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
                 android:contentDescription="@string/dock_wifi_off"
-                android:padding="4dp"
-                android:src="@drawable/ic_wifi_gentle"
-                app:tint="@color/text_tertiary" />
+                android:focusable="true"
+                android:padding="4dp" />
 
             <com.sven.cardesk.widget.CommonButtonImageView
                 android:id="@+id/topBluetooth"

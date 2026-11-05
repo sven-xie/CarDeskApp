@@ -35,6 +35,7 @@ import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.DockModuleActionsBinding
 import com.sven.cardesk.databinding.DockModuleControlsBinding
 import com.sven.cardesk.databinding.DockModuleMediaBinding
+import com.sven.cardesk.databinding.DockModuleRightActionsBinding
 import com.sven.cardesk.databinding.DockModuleTrafficBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
@@ -65,7 +66,8 @@ class ActionBarUiManager(
         val actions: DockModuleActionsBinding,
         val controls: DockModuleControlsBinding,
         val media: DockModuleMediaBinding,
-        val traffic: DockModuleTrafficBinding
+        val traffic: DockModuleTrafficBinding,
+        val rightActions: DockModuleRightActionsBinding,
     ) : BaseBean()
 
     var allAppsProvider: (() -> List<AppInfo>)? = null
@@ -73,6 +75,7 @@ class ActionBarUiManager(
     var onCommonAppsChanged: ((List<AppInfo>) -> Unit)? = null
     var onRequestAppDrawer: (() -> Unit)? = null
     var onLaunchApp: ((AppInfo) -> Unit)? = null
+    var onReturnHome: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
@@ -156,6 +159,7 @@ class ActionBarUiManager(
         resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
         resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
         resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
+        resizeView(dockBindings.rightActions.dockHome, 48, 48, scale)
 
         dockDividerList.forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
@@ -230,6 +234,9 @@ class ActionBarUiManager(
         dockBindings.controls.dockMenu.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockHome.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockHome.imageTintList = ColorStateList.valueOf(iconColor)
         renderTrafficLight(lastTrafficState)
     }
 
@@ -243,6 +250,8 @@ class ActionBarUiManager(
         val controls = DockModuleControlsBinding.inflate(activity.layoutInflater, bar, false)
         val media = DockModuleMediaBinding.inflate(activity.layoutInflater, bar, false)
         val traffic = DockModuleTrafficBinding.inflate(activity.layoutInflater, bar, false)
+        val rightActions =
+            DockModuleRightActionsBinding.inflate(activity.layoutInflater, bar, false)
         quickLaunchAdapter = QuickLaunchAdapter { app -> launchAppToTarget(app) }
         dockCommonApps = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(
@@ -264,12 +273,15 @@ class ActionBarUiManager(
         addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 10)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
         addModule(bar, traffic.root, marginStart = 10, marginEnd = 12)
+        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addModule(bar, rightActions.root, marginStart = 10, marginEnd = 12)
 
         dockBindings = DockBindings(
             actions = actions,
             controls = controls,
             media = media,
-            traffic = traffic
+            traffic = traffic,
+            rightActions = rightActions,
         )
     }
 
@@ -297,10 +309,19 @@ class ActionBarUiManager(
         dockBindings.actions.dockLogo.setOnClickListener {
             AnalyticsTracker.track("settings_click")
             AppLog.i("ActionBarUiManager 点击 Dock Logo 打开设置页")
-            activity.startActivity(android.content.Intent(activity, com.sven.cardesk.ui.SettingsActivity::class.java))
+            activity.startActivity(
+                android.content.Intent(
+                    activity,
+                    com.sven.cardesk.ui.SettingsActivity::class.java
+                )
+            )
         }
         dockBindings.controls.dockMenu.setOnClickListener {
             onRequestAppDrawer?.invoke()
+        }
+        dockBindings.rightActions.dockHome.setOnClickListener {
+            AppLog.i("ActionBarUiManager 点击小汽车按钮返回平板桌面")
+            onReturnHome?.invoke()
         }
         dockBindings.media.dockPrevious.setOnClickListener {
             AppLog.i("ActionBarUiManager 媒体控制：上一首")
@@ -543,7 +564,10 @@ class ActionBarUiManager(
                 seconds
             )
         } else {
-            activity.getString(R.string.top_traffic_signal_desc_no_data, activity.getString(labelRes))
+            activity.getString(
+                R.string.top_traffic_signal_desc_no_data,
+                activity.getString(labelRes)
+            )
         }
     }
 
@@ -764,7 +788,9 @@ class ActionBarUiManager(
             ) {
                 return
             }
-            if (view == dockBindings.controls.dockMenu) {
+            if (view == dockBindings.controls.dockMenu
+                || view == dockBindings.rightActions.dockHome
+            ) {
                 view.background?.let {
                     val iconSize = min(params.width, params.height) / 4F
                     val drawable = IconUtils.rounded(activity, it, iconSize)

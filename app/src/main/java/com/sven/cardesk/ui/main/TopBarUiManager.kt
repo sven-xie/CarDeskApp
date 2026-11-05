@@ -94,14 +94,7 @@ class TopBarUiManager(
 
     fun renderConnectivity(status: ConnectivityStatus) {
         lastConnectivity = status
-        updateConnection(
-            binding.topBar.topWifi,
-            status.wifiConnected,
-            status.wifiAvailable,
-            R.string.dock_wifi_on,
-            R.string.dock_wifi_off,
-            R.string.dock_wifi_unavailable
-        )
+        renderWifi(status)
         updateConnection(
             binding.topBar.topBluetooth,
             status.bluetoothConnected,
@@ -214,7 +207,8 @@ class TopBarUiManager(
         val barLevel = if (status.cellularLevel <= 0) 0 else {
             ((status.cellularLevel * 5f) / 4f).roundToInt().coerceIn(1, 5)
         }
-        binding.topBar.topCellBars.setLevel(barLevel, primary)
+        val barColor = if (status.cellularActive) primary else inactiveColor()
+        binding.topBar.topCellBars.setLevel(barLevel, barColor)
         binding.topBar.topNetworkLabel.setTextColor(
             if (status.cellularActive) primary else inactiveColor()
         )
@@ -223,6 +217,21 @@ class TopBarUiManager(
         } else {
             activity.getString(R.string.top_cellular_unavailable)
         }
+    }
+
+    private fun renderWifi(status: ConnectivityStatus) {
+        binding.topBar.topWifi.setState(
+            level = status.wifiLevel,
+            color = if (status.wifiConnected) primaryColor() else inactiveColor(),
+            connected = status.wifiConnected
+        )
+        binding.topBar.topWifi.contentDescription = activity.getString(
+            when {
+                !status.wifiAvailable -> R.string.dock_wifi_unavailable
+                status.wifiConnected -> R.string.dock_wifi_on
+                else -> R.string.dock_wifi_off
+            }
+        )
     }
 
     private fun renderDistance(distanceKm: Double) {

@@ -235,6 +235,7 @@ class DesktopMonitorManager(
         val wifi = wifiManager
         val wifiEnabled = runCatching { wifi?.isWifiEnabled == true }.getOrDefault(false)
         val wifiConnected = isWifiConnected(wifiEnabled)
+        val wifiLevel = if (wifiConnected) readWifiLevel(wifi) else 0
 
         val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
         val bluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
@@ -261,6 +262,7 @@ class DesktopMonitorManager(
         return ConnectivityStatus(
             wifiAvailable = wifi != null,
             wifiConnected = wifiConnected,
+            wifiLevel = wifiLevel,
             bluetoothAvailable = adapter != null,
             bluetoothConnected = bluetoothConnected,
             cellularAvailable = cellularAvailable,
@@ -275,6 +277,16 @@ class DesktopMonitorManager(
         val network = manager.activeNetwork ?: return false
         val capabilities = manager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readWifiLevel(wifi: WifiManager?): Int {
+        val manager = wifi ?: return 0
+        val rssi = runCatching { manager.connectionInfo?.rssi }.getOrNull() ?: return 0
+        if (rssi <= -127) return 0
+        return runCatching {
+            WifiManager.calculateSignalLevel(rssi, WIFI_LEVEL_COUNT) + 1
+        }.getOrDefault(1).coerceIn(1, WIFI_LEVEL_COUNT)
     }
 
     private fun isBluetoothConnected(adapter: BluetoothAdapter?, enabled: Boolean): Boolean {
@@ -468,5 +480,6 @@ class DesktopMonitorManager(
         const val WEATHER_RETRY_MS = 60_000L
         const val LYRIC_SYNC_INTERVAL_MS = 250L
         const val VIDEO_BACKGROUND_REFRESH_MS = 1_500L
+        const val WIFI_LEVEL_COUNT = 4
     }
 }
