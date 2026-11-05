@@ -800,8 +800,8 @@ class ActionBarUiManager(
                 }
             }
             val iconSize = min(params.width, params.height) / 2
-            val paddingX = (params.width - iconSize) / 2
-            val paddingY = (params.height - iconSize) / 2
+            val paddingX = (params.width - iconSize) / 3
+            val paddingY = (params.height - iconSize) / 3
             view.setPadding(paddingX, paddingY, paddingX, paddingY)
             view.scaleType = ImageView.ScaleType.FIT_CENTER
         }
