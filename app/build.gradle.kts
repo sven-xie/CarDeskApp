@@ -37,8 +37,8 @@ android {
         applicationId = "com.sven.cardesk"
         minSdk = 29
         targetSdk = 29
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.0.2"
 
         buildConfigField("String", "MAIL_SMTP_HOST", "\"${mailConfig("mail.smtp.host")}\"")
         buildConfigField("String", "MAIL_SMTP_PORT", "\"${mailConfig("mail.smtp.port")}\"")

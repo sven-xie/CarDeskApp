@@ -20,6 +20,7 @@ fi
 
 METADATA="$ROOT_DIR/app/build/outputs/apk/release/output-metadata.json"
 VERSION_NAME="local"
+VERSION_CODE="1"
 if [[ -f "$METADATA" ]]; then
     VERSION_NAME="$(
         grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' "$METADATA" \
@@ -27,6 +28,12 @@ if [[ -f "$METADATA" ]]; then
             | sed 's/.*"\([^"]*\)"$/\1/'
     )"
     [[ -n "$VERSION_NAME" ]] || VERSION_NAME="local"
+    PARSED_CODE="$(
+        grep -o '"versionCode"[[:space:]]*:[[:space:]]*[0-9]*' "$METADATA" \
+            | head -1 \
+            | grep -o '[0-9]*$'
+    )"
+    [[ -n "$PARSED_CODE" ]] && VERSION_CODE="$PARSED_CODE"
 fi
 
 WORK_DIR="$(mktemp -d)"
@@ -39,12 +46,14 @@ mkdir -p "$MODULE_DIR/system/etc/default-permissions"
 cp "$APK" "$MODULE_DIR/system/priv-app/MyCarDesk/MyCarDesk.apk"
 cp "$PERMISSIONS" "$MODULE_DIR/system/etc/permissions/"
 cp "$DEFAULT_PERMISSIONS" "$MODULE_DIR/system/etc/default-permissions/"
+cp "$SCRIPT_DIR/service.sh" "$MODULE_DIR/service.sh"
+chmod 755 "$MODULE_DIR/service.sh"
 
 cat > "$MODULE_DIR/module.prop" <<EOF
 id=$MODULE_ID
 name=MyCarDesk System Privileges
 version=$VERSION_NAME
-versionCode=1
+versionCode=$VERSION_CODE
 author=MyCarDesk
 description=Installs com.sven.cardesk as a privileged system app with allowlisted signature permissions.
 EOF
@@ -52,9 +61,10 @@ EOF
 mkdir -p "$OUT_DIR"
 OUTPUT="$OUT_DIR/MyCarDesk-system-$VERSION_NAME.zip"
 rm -f "$OUTPUT"
+# Magisk / KernelSU 要求 module.prop 位于 zip 根目录，不能多包一层模块目录。
 (
-    cd "$WORK_DIR"
-    zip -qr "$OUTPUT" "$MODULE_ID"
+    cd "$MODULE_DIR"
+    zip -qr "$OUTPUT" .
 )
 
 echo "$OUTPUT"

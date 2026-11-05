@@ -28,5 +28,9 @@
         <!-- 启用媒体会话的通知监听回退方案。 -->
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
+        <!-- 读取窗口内容，用于窗口预览 / 内容感知。 -->
+        <permission name="android.permission.RETRIEVE_WINDOW_CONTENT" />
+        <!-- 新版合并清单引入；缺失会导致 user 构建 system_server 启动崩溃。 -->
+        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     </privapp-permissions>
 </permissions>

@@ -135,6 +135,10 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
+# app_process 入口：通过 InputServer::class.java.name 反射启动，
+# R8 不能混淆类名或裁剪 main，否则 root 输入服务启动即崩。
+-keep class com.sven.cardesk.input.InputServer { *; }
+
 -keep class com.sven.cardesk.ui.BootReceiver { *; }
 -keep class com.sven.cardesk.update.UpdateInstallReceiver { *; }
 -keep class com.sven.cardesk.media.MediaNotificationListenerService { *; }
