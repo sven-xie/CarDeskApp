@@ -58,12 +58,19 @@ object TrafficLightManager {
 
     private var sessionJob: Job? = null
     private var pollThread: Thread? = null
+    private var pollHandler: Handler? = null
+    private var pollRunnable: Runnable? = null
     private var locationListener: LocationListener? = null
 
     @Synchronized
-    fun start(context: Context, onState: (TrafficLightUiState) -> Unit) {
+    fun start(
+        context: Context,
+        pollHandler: Handler? = null,
+        onState: (TrafficLightUiState) -> Unit
+    ) {
         appContext = context.applicationContext
         listener = onState
+        this.pollHandler = pollHandler
         started = true
         publish(lastState)
 
@@ -275,7 +282,23 @@ object TrafficLightManager {
 
     @Synchronized
     private fun startPolling() {
-        if (!started || !initialized || pollThread != null) return
+        if (!started || !initialized) return
+        val handler = pollHandler
+        if (handler != null) {
+            if (pollRunnable != null) return
+            val runnable = object : Runnable {
+                override fun run() {
+                    if (!started || !initialized) return
+                    pollOnce()
+                    handler.postDelayed(this, POLL_INTERVAL_MS)
+                }
+            }
+            pollRunnable = runnable
+            handler.post(runnable)
+            AppLog.w("TrafficLightManager startPolling on handler")
+            return
+        }
+        if (pollThread != null) return
         val thread = Thread({ pollLoop() }, "TrafficLightPoller")
         pollThread = thread
         thread.start()
@@ -284,30 +307,39 @@ object TrafficLightManager {
 
     @Synchronized
     private fun stopPolling() {
+        pollRunnable?.let { runnable ->
+            pollHandler?.removeCallbacks(runnable)
+        }
+        pollRunnable = null
+        pollHandler = null
         pollThread?.interrupt()
         pollThread = null
     }
 
     private fun pollLoop() {
         while (started && initialized && !Thread.currentThread().isInterrupted) {
-            val state = if (locationUpdateCount >= MIN_LOCATION_UPDATE_COUNT) {
-                runCatching { readLightState() }
-                    .onFailure { AppLog.w("TrafficLightManager 读取灯态失败：${it.message}") }
-                    .getOrNull()
-            } else {
-                null
-            }
-            val nextState = (state ?: lastState).copy(
-                distanceKm = distanceCalculator.getDistanceKm()
-            )
-            lastState = nextState
-            publish(nextState)
+            pollOnce()
             try {
                 Thread.sleep(POLL_INTERVAL_MS)
             } catch (interrupted: InterruptedException) {
                 break
             }
         }
+    }
+
+    private fun pollOnce() {
+        val state = if (locationUpdateCount >= MIN_LOCATION_UPDATE_COUNT) {
+            runCatching { readLightState() }
+                .onFailure { AppLog.w("TrafficLightManager 读取灯态失败：${it.message}") }
+                .getOrNull()
+        } else {
+            null
+        }
+        val nextState = (state ?: lastState).copy(
+            distanceKm = distanceCalculator.getDistanceKm()
+        )
+        lastState = nextState
+        publish(nextState)
     }
 
     private fun readLightState(): TrafficLightUiState {

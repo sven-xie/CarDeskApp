@@ -1,0 +1,472 @@
+package com.sven.cardesk.ui.main
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.GnssStatus
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.telephony.ServiceState
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.location.LocationProvider
+import com.sven.cardesk.core.location.MySpeedMonitor
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.PerformanceMonitor
+import com.sven.cardesk.core.trafficlight.TrafficLightManager
+import com.sven.cardesk.core.trafficlight.TrafficLightUiState
+import com.sven.cardesk.core.weather.WeatherInfo
+import com.sven.cardesk.core.weather.WeatherRepository
+import com.sven.cardesk.data.DesktopPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * 桌面所有定时检测与刷新任务的总调度器。
+ *
+ * 所有周期任务（时间、连接状态、性能、电量、GPS、天气、红绿灯、车速、
+ * 歌词轮播、视频背景磨砂刷新）都在同一个 HandlerThread 上执行，
+ * 采样结果统一通过 [Listener] 回到主线程交给 Activity 刷新 UI。
+ */
+class DesktopMonitorManager(
+    context: Context,
+    private val listener: Listener
+) {
+
+    interface Listener {
+        fun onClockChanged(time: String, date: String) = Unit
+        fun onConnectivityChanged(status: ConnectivityStatus) = Unit
+        fun onGpsChanged(status: GpsStatus) = Unit
+        fun onPerformanceChanged(status: PerformanceStatus) = Unit
+        fun onBatteryChanged(status: BatteryStatus) = Unit
+        fun onWeatherChanged(weather: WeatherInfo?) = Unit
+        fun onTrafficLightChanged(state: TrafficLightUiState) = Unit
+        fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
+        fun onLyricTick() = Unit
+        fun onVideoBackgroundTick() = Unit
+    }
+
+    private val appContext = context.applicationContext
+    private val preferences = DesktopPreferences(appContext)
+    private val performanceMonitor = PerformanceMonitor(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val workerThread = HandlerThread("DesktopMonitor").apply { start() }
+    private val workerHandler = Handler(workerThread.looper)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("M月d日 EEEE", Locale.CHINA)
+
+    private val batteryManager by lazy {
+        appContext.getSystemService(BatteryManager::class.java)
+    }
+    private val wifiManager by lazy {
+        appContext.getSystemService(WifiManager::class.java)
+    }
+    private val bluetoothManager by lazy {
+        appContext.getSystemService(BluetoothManager::class.java)
+    }
+    private val connectivityManager by lazy {
+        appContext.getSystemService(ConnectivityManager::class.java)
+    }
+    private val locationManager by lazy {
+        appContext.getSystemService(LocationManager::class.java)
+    }
+    private val telephonyManager by lazy {
+        appContext.getSystemService(TelephonyManager::class.java)
+    }
+
+    @Volatile
+    private var running = false
+
+    private var currentCoordinates = LocationProvider.defaultLocation()
+    private var lastWeather: WeatherInfo? = null
+    private var weatherLoading = false
+    private var lastGps: GpsStatus? = null
+    private var gnssCallback: GnssStatus.Callback? = null
+    private var weatherTask: Runnable? = null
+
+    private val speedListener = object : MySpeedMonitor.Listener {
+        override fun onSpeedChanged(speedKmh: Float, distanceKm: Double) {
+            workerHandler.post {
+                notifyListener {
+                    onSpeedChanged(speedKmh, TrafficLightManager.getDistanceKm())
+                }
+            }
+        }
+    }
+
+    private val statusTask = object : Runnable {
+        override fun run() {
+            if (!running) return
+            refreshStatus()
+            workerHandler.postDelayed(this, STATUS_REFRESH_MS)
+        }
+    }
+
+    private val lyricTask = object : Runnable {
+        override fun run() {
+            if (!running) return
+            notifyListener { onLyricTick() }
+            workerHandler.postDelayed(this, LYRIC_SWITCH_MS)
+        }
+    }
+
+    private val videoBackgroundTask = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO) {
+                notifyListener { onVideoBackgroundTick() }
+            }
+            workerHandler.postDelayed(this, VIDEO_BACKGROUND_REFRESH_MS)
+        }
+    }
+
+    fun start() {
+        workerHandler.post {
+            if (running) return@post
+            running = true
+            AppLog.i("DesktopMonitorManager 启动统一定时任务线程")
+
+            refreshStatus()
+            workerHandler.postDelayed(statusTask, STATUS_REFRESH_MS)
+
+            startGnssUpdates()
+            startTrafficLightUpdates()
+            MySpeedMonitor.start(appContext)
+            MySpeedMonitor.addListener(speedListener)
+            notifyListener {
+                onSpeedChanged(
+                    MySpeedMonitor.currentSpeedKmh,
+                    TrafficLightManager.getDistanceKm()
+                )
+            }
+
+            workerHandler.postDelayed(lyricTask, LYRIC_SWITCH_MS)
+            workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
+            requestCurrentLocation()
+            scheduleWeather(0L)
+        }
+    }
+
+    fun stop() {
+        workerHandler.post {
+            if (!running) return@post
+            running = false
+            AppLog.i("DesktopMonitorManager 停止统一定时任务线程")
+            weatherTask?.let { workerHandler.removeCallbacks(it) }
+            weatherTask = null
+            weatherLoading = false
+            workerHandler.removeCallbacks(statusTask)
+            workerHandler.removeCallbacks(lyricTask)
+            workerHandler.removeCallbacks(videoBackgroundTask)
+            stopGnssUpdates()
+            MySpeedMonitor.removeListener(speedListener)
+            TrafficLightManager.stop()
+        }
+    }
+
+    fun release() {
+        stop()
+        ioScope.cancel()
+        workerHandler.post {
+            TrafficLightManager.release()
+            workerThread.quitSafely()
+        }
+    }
+
+    /** 权限授予 / 页面恢复后立即刷新所有数据。 */
+    fun refreshAll() {
+        workerHandler.post {
+            if (!running) return@post
+            refreshStatus()
+            startGnssUpdates()
+            startTrafficLightUpdates()
+            MySpeedMonitor.start(appContext)
+            requestCurrentLocation()
+            scheduleWeather(0L)
+        }
+    }
+
+    // ------------------------------------------------------------ 状态 / 性能 / 电量
+
+    private fun refreshStatus() {
+        val now = Date()
+        val time = clockFormat.format(now)
+        val date = dateFormat.format(now)
+        val connectivity = readConnectivity()
+        val performance = performanceMonitor.sample()
+        val battery = readBattery()
+
+        notifyListener {
+            onClockChanged(time, date)
+            onConnectivityChanged(connectivity)
+            onPerformanceChanged(
+                PerformanceStatus(
+                    cpuPercent = performance.cpuPercent,
+                    memoryPercent = performance.memoryPercent,
+                    temperatureC = performance.temperatureC?.roundToInt()?.coerceIn(0, 100)
+                )
+            )
+            onBatteryChanged(battery)
+        }
+    }
+
+    private fun readConnectivity(): ConnectivityStatus {
+        val wifi = wifiManager
+        val wifiEnabled = runCatching { wifi?.isWifiEnabled == true }.getOrDefault(false)
+        val wifiConnected = isWifiConnected(wifiEnabled)
+
+        val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
+        val bluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        val bluetoothConnected = isBluetoothConnected(adapter, bluetoothEnabled)
+
+        val manager = telephonyManager
+        val permissionGranted = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        val serviceState = if (manager != null && permissionGranted) {
+            runCatching { manager.serviceState }.getOrNull()
+        } else {
+            null
+        }
+        val inService = serviceState?.state == ServiceState.STATE_IN_SERVICE
+        val cellularLevel = if (inService) {
+            runCatching { manager?.signalStrength?.level ?: 0 }.getOrDefault(0)
+        } else {
+            0
+        }
+        val cellularAvailable = manager != null && permissionGranted
+
+        return ConnectivityStatus(
+            wifiAvailable = wifi != null,
+            wifiConnected = wifiConnected,
+            bluetoothAvailable = adapter != null,
+            bluetoothConnected = bluetoothConnected,
+            cellularAvailable = cellularAvailable,
+            cellularActive = cellularAvailable && inService && cellularLevel > 0,
+            cellularLevel = cellularLevel.coerceIn(0, 4)
+        )
+    }
+
+    private fun isWifiConnected(wifiEnabled: Boolean): Boolean {
+        if (!wifiEnabled) return false
+        val manager = connectivityManager ?: return true
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    private fun isBluetoothConnected(adapter: BluetoothAdapter?, enabled: Boolean): Boolean {
+        if (!enabled) return false
+        val target = adapter ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        val profiles = intArrayOf(
+            BluetoothProfile.HEADSET,
+            BluetoothProfile.A2DP,
+            BluetoothProfile.GATT,
+            BluetoothProfile.GATT_SERVER
+        )
+        return runCatching {
+            profiles.any { profile ->
+                runCatching { target.getProfileConnectionState(profile) }.getOrNull() ==
+                        BluetoothProfile.STATE_CONNECTED
+            }
+        }.getOrDefault(true)
+    }
+
+    private fun readBattery(): BatteryStatus {
+        val batteryIntent = runCatching {
+            appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        var level = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (level !in 0..100) {
+            val rawLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
+        }
+        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val charging = batteryManager?.isCharging == true ||
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL ||
+                plugged != 0
+        return BatteryStatus(level.coerceIn(0, 100), charging)
+    }
+
+    // ------------------------------------------------------------ GPS
+
+    private fun startGnssUpdates() {
+        if (gnssCallback != null) return
+        val manager = locationManager
+        if (manager == null || ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            publishGps(GpsStatus())
+            return
+        }
+        val callback = object : GnssStatus.Callback() {
+            override fun onSatelliteStatusChanged(status: GnssStatus) {
+                updateGpsFromStatus(status)
+            }
+
+            override fun onStopped() {
+                publishGps(GpsStatus())
+            }
+        }
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.registerGnssStatusCallback(callback, workerHandler)
+            } else {
+                manager.registerGnssStatusCallback(callback)
+            }
+        }.onFailure {
+            AppLog.w("DesktopMonitorManager 注册 GPS 状态监听失败：${it.message}")
+        }.isSuccess
+        if (!registered) {
+            publishGps(GpsStatus())
+            return
+        }
+        gnssCallback = callback
+        publishGps(GpsStatus())
+    }
+
+    private fun stopGnssUpdates() {
+        val callback = gnssCallback ?: return
+        gnssCallback = null
+        runCatching { locationManager?.unregisterGnssStatusCallback(callback) }
+    }
+
+    private fun updateGpsFromStatus(status: GnssStatus) {
+        var usedInFix = 0
+        var cn0Sum = 0f
+        for (index in 0 until status.satelliteCount) {
+            if (status.usedInFix(index)) {
+                usedInFix++
+                cn0Sum += status.getCn0DbHz(index)
+            }
+        }
+        val averageCn0 = if (usedInFix > 0) cn0Sum / usedInFix else 0f
+        val level = when {
+            usedInFix >= 8 && averageCn0 >= 30f -> 5
+            usedInFix >= 6 && averageCn0 >= 26f -> 4
+            usedInFix >= 5 && averageCn0 >= 22f -> 3
+            usedInFix >= 4 && averageCn0 >= 18f -> 2
+            usedInFix >= 2 -> 1
+            else -> 0
+        }
+        val providerEnabled = runCatching {
+            locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        }.getOrDefault(false)
+        val normal = providerEnabled && usedInFix >= 4 && averageCn0 >= 18f
+        publishGps(GpsStatus(level.coerceIn(0, 5), normal))
+    }
+
+    private fun publishGps(status: GpsStatus) {
+        if (status == lastGps) return
+        lastGps = status
+        notifyListener { onGpsChanged(status) }
+    }
+    // ------------------------------------------------------------ 天气
+
+    private fun requestCurrentLocation() {
+        LocationProvider.requestCurrent(appContext) { coordinates ->
+            if (coordinates != null) {
+                workerHandler.post {
+                    currentCoordinates = coordinates
+                    scheduleWeather(0L)
+                }
+            } else {
+                AppLog.w("DesktopMonitorManager 未能获取当前位置，使用默认位置")
+            }
+        }
+    }
+
+    private fun scheduleWeather(delayMs: Long) {
+        if (!running) return
+        weatherTask?.let { workerHandler.removeCallbacks(it) }
+        val task = Runnable { fetchWeather() }
+        weatherTask = task
+        workerHandler.postDelayed(task, delayMs)
+    }
+
+    private fun fetchWeather() {
+        if (!running || weatherLoading) return
+        weatherLoading = true
+        LocationProvider.getLastKnown(appContext)?.let { currentCoordinates = it }
+        val latitude = currentCoordinates.latitude
+        val longitude = currentCoordinates.longitude
+        ioScope.launch {
+            val weather = WeatherRepository.fetchCurrent(appContext, latitude, longitude)
+            workerHandler.post {
+                weatherLoading = false
+                if (!running) return@post
+                if (weather != null) {
+                    lastWeather = weather
+                    notifyListener { onWeatherChanged(weather) }
+                    scheduleWeather(WEATHER_REFRESH_MS)
+                } else {
+                    if (lastWeather == null) {
+                        notifyListener { onWeatherChanged(null) }
+                    }
+                    scheduleWeather(WEATHER_RETRY_MS)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 红绿灯
+
+    private fun startTrafficLightUpdates() {
+        TrafficLightManager.start(appContext, workerHandler) { state ->
+            workerHandler.post {
+                notifyListener { onTrafficLightChanged(state) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 回调
+
+    private fun notifyListener(block: Listener.() -> Unit) {
+        mainHandler.post {
+            if (running) listener.block()
+        }
+    }
+
+    private companion object {
+        const val STATUS_REFRESH_MS = 2_000L
+        const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
+        const val WEATHER_RETRY_MS = 60_000L
+        const val LYRIC_SWITCH_MS = 4_000L
+        const val VIDEO_BACKGROUND_REFRESH_MS = 1_500L
+    }
+}

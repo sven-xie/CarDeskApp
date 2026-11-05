@@ -13,7 +13,6 @@
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/common_main_btn_bg"
         android:contentDescription="@string/dock_menu"
-        android:elevation="2dp"
         android:padding="11dp"
         android:src="@drawable/ic_apps"
         app:tint="@color/dock_action_icon" />

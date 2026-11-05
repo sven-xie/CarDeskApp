@@ -1,0 +1,195 @@
+package com.sven.cardesk.ui.main
+
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
+import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.AppAdapter
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.AppRepository
+import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.widget.AppPickerDialog
+import androidx.core.widget.doAfterTextChanged
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * 应用抽屉 UI 管理类：负责应用列表加载 / 刷新、搜索、抽屉动画以及应用选择弹窗。
+ */
+class AppDrawerController(
+    private val activity: AppCompatActivity,
+    private val binding: ActivityMainBinding,
+    private val windowUi: WindowUiManager
+) {
+
+    var onAppsChanged: ((List<AppInfo>) -> Unit)? = null
+
+    private val appRepository by lazy { AppRepository.get(activity) }
+    private lateinit var appAdapter: AppAdapter
+    private var allApps: List<AppInfo> = emptyList()
+    private var appsLoadJob: Job? = null
+    private var appsRefreshJob: Job? = null
+
+    val apps: List<AppInfo>
+        get() = allApps
+
+    var isOpen = false
+        private set
+
+    fun setup() {
+        appAdapter = AppAdapter { app -> launchApp(app) }
+        val spanCount = (activity.resources.configuration.screenWidthDp / 130).coerceIn(4, 8)
+        binding.appGrid.layoutManager = GridLayoutManager(activity, spanCount)
+        binding.appGrid.adapter = appAdapter
+
+        binding.appDrawerClose.setOnClickListener { close() }
+        binding.appDrawer.setOnClickListener { close() }
+        binding.appSearch.doAfterTextChanged { filterApps(it?.toString().orEmpty()) }
+    }
+
+    fun open() {
+        if (isOpen) return
+        AnalyticsTracker.track("app_drawer_open")
+        AppLog.i("AppDrawerController 打开应用抽屉")
+        isOpen = true
+        binding.appDrawer.animate().cancel()
+        binding.appDrawer.visibility = View.VISIBLE
+        binding.appDrawer.alpha = 0f
+        binding.appDrawer.animate().alpha(1f).setDuration(180L).start()
+        binding.appSearch.setText("")
+        refreshAppsInBackground()
+        onAppsChanged?.invoke(allApps)
+    }
+
+    fun close() {
+        if (!isOpen) return
+        isOpen = false
+        hideKeyboard()
+        binding.appDrawer.animate().cancel()
+        binding.appDrawer.animate()
+            .alpha(0f)
+            .setDuration(150L)
+            .withEndAction { binding.appDrawer.visibility = View.GONE }
+            .start()
+    }
+
+    fun openForNextWindow() {
+        showAllAppsPicker(windowUi.requestNextWindowIndex())
+    }
+
+    fun showAllAppsPicker(index: Int) {
+        val windowIndex = index.coerceIn(0, windowUi.windowBindings.size - 1)
+        AppLog.i("AppDrawerController 打开应用选择器，目标窗口=${windowIndex + 1}")
+        activity.lifecycleScope.launch {
+            var apps = allApps
+            if (apps.isEmpty()) {
+                apps = appRepository.loadCachedApps()
+                if (apps.isNotEmpty()) applyApps(apps)
+            }
+            val dialog = if (apps.isNotEmpty()) {
+                AppPickerDialog(activity, apps) { app ->
+                    launchAppToWindow(windowIndex, app)
+                }.also { it.show() }
+            } else {
+                null
+            }
+
+            // 打开完整应用列表时总是强制刷新并更新缓存，
+            // 这样桌面运行期间新安装的应用无需重启即可被选中。
+            val refreshed = appRepository.refreshApps()
+            if (refreshed.isEmpty()) {
+                AppLog.w("AppDrawerController 应用列表刷新结果为空")
+                if (dialog == null) toast(activity.getString(R.string.apps_empty))
+                return@launch
+            }
+            applyApps(refreshed)
+            if (dialog == null) {
+                AppPickerDialog(activity, refreshed) { app ->
+                    launchAppToWindow(windowIndex, app)
+                }.show()
+            } else if (dialog.isShowing) {
+                dialog.submitApps(refreshed)
+            }
+        }
+    }
+
+    fun loadAppsIfNeeded() {
+        if (appsLoadJob?.isActive == true) return
+        appsLoadJob = activity.lifecycleScope.launch {
+            val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
+            if (cached.isNotEmpty()) applyApps(cached)
+            val refreshed = appRepository.refreshIfStale()
+            AppLog.i("AppDrawerController 首屏应用加载完成：缓存 ${cached.size} 个，刷新后 ${refreshed.size} 个")
+            applyApps(refreshed)
+        }
+    }
+
+    /**
+     * 用户打开完整应用列表时强制扫描并更新缓存，
+     * 让桌面运行期间新安装的应用立即出现。
+     */
+    private fun refreshAppsInBackground() {
+        if (appsRefreshJob?.isActive == true) return
+        appsRefreshJob = activity.lifecycleScope.launch {
+            val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
+            if (cached.isNotEmpty()) applyApps(cached)
+            val refreshed = appRepository.refreshApps()
+            AppLog.i("AppDrawerController 应用抽屉刷新完成：${refreshed.size} 个应用")
+            applyApps(refreshed)
+        }
+    }
+
+    fun launchApp(app: AppInfo) {
+        windowUi.launchApp(app)
+        close()
+    }
+
+    private fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
+        val launched = windowUi.launchAppToWindow(index, app)
+        close()
+        return launched
+    }
+
+    private fun applyApps(apps: List<AppInfo>) {
+        if (apps.isEmpty() || sameApps(allApps, apps)) return
+        allApps = apps
+        filterApps(binding.appSearch.text?.toString().orEmpty())
+        onAppsChanged?.invoke(apps)
+    }
+
+    private fun sameApps(oldApps: List<AppInfo>, newApps: List<AppInfo>): Boolean {
+        if (oldApps.size != newApps.size) return false
+        return oldApps.indices.all { index ->
+            val old = oldApps[index]
+            val new = newApps[index]
+            old.packageName == new.packageName &&
+                    old.label == new.label &&
+                    old.isSystem == new.isSystem
+        }
+    }
+
+    private fun filterApps(query: String) {
+        val filtered = if (query.isBlank()) {
+            allApps
+        } else {
+            allApps.filter { it.label.contains(query, ignoreCase = true) }
+        }
+        appAdapter.submitList(filtered)
+        binding.appsEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun hideKeyboard() {
+        val inputMethodManager =
+            activity.getSystemService(InputMethodManager::class.java) ?: return
+        inputMethodManager.hideSoftInputFromWindow(binding.appSearch.windowToken, 0)
+    }
+
+    private fun toast(message: String) {
+        ToastUtils.show(activity, message)
+    }
+}

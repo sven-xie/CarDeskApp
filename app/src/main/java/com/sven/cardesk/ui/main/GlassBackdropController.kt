@@ -1,0 +1,97 @@
+package com.sven.cardesk.ui.main
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.widget.GlassView
+import kotlin.math.max
+
+/**
+ * 桌面磨砂玻璃底图控制器。
+ *
+ * 窗口 / 操作栏的 GlassView 共用同一张当前桌面背景快照，
+ * 图片、视频帧与遮罩变化后由这里统一重建，避免各模块重复截图。
+ */
+class GlassBackdropController(
+    private val binding: ActivityMainBinding
+) {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var windowGlasses: List<GlassView> = emptyList()
+    private var dockGlass: GlassView? = null
+    private var backdrop: Bitmap? = null
+
+    fun setWindowGlasses(glasses: List<GlassView>) {
+        windowGlasses = glasses
+    }
+
+    fun setDockGlass(glass: GlassView) {
+        dockGlass = glass
+    }
+
+    fun refresh() {
+        val glasses = buildList {
+            addAll(windowGlasses)
+            dockGlass?.let { add(it) }
+        }
+        if (glasses.isEmpty()) return
+
+        val root = binding.mainRoot
+        val width = root.width
+        val height = root.height
+        if (width <= 0 || height <= 0) return
+
+        val bitmap = runCatching {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return
+
+        val canvas = Canvas(bitmap)
+        root.background?.let { background ->
+            background.setBounds(0, 0, width, height)
+            background.draw(canvas)
+        }
+        if (binding.backgroundImage.visibility == View.VISIBLE) {
+            binding.backgroundImage.draw(canvas)
+        }
+        if (binding.backgroundVideo.visibility == View.VISIBLE) {
+            binding.backgroundVideo.snapshot()?.let { frame ->
+                drawCover(canvas, frame, width, height)
+            }
+        }
+        binding.backgroundScrim.draw(canvas)
+        glasses.forEach { it.setBackdrop(bitmap) }
+        binding.windowBoard.enableWindowShadows()
+
+        val previous = backdrop
+        backdrop = bitmap
+        if (previous != null && previous !== bitmap) {
+            handler.postDelayed({ previous.recycle() }, 1_000L)
+        }
+    }
+
+    fun release() {
+        handler.removeCallbacksAndMessages(null)
+        backdrop?.recycle()
+        backdrop = null
+        windowGlasses = emptyList()
+        dockGlass = null
+    }
+
+    private fun drawCover(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int) {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return
+        val scale = max(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        val dx = (width - bitmap.width * scale) / 2f
+        val dy = (height - bitmap.height * scale) / 2f
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, dy)
+        }
+        canvas.drawBitmap(bitmap, matrix, glassBitmapPaint)
+    }
+}

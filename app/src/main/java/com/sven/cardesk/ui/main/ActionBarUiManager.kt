@@ -1,0 +1,744 @@
+package com.sven.cardesk.ui.main
+
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.children
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.trafficlight.TrafficLightSignal
+import com.sven.cardesk.core.trafficlight.TrafficLightUiState
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.BaseBean
+import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.databinding.DockModuleActionsBinding
+import com.sven.cardesk.databinding.DockModuleControlsBinding
+import com.sven.cardesk.databinding.DockModuleMediaBinding
+import com.sven.cardesk.databinding.DockModuleTrafficBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.media.LyricsRepository
+import com.sven.cardesk.media.MediaNotificationAccess
+import com.sven.cardesk.media.MediaSessionMonitor
+import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.IconUtils
+import com.sven.cardesk.widget.QuickLaunchAdapter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * 底部操作栏 UI 管理类：负责 Dock 模块装配、缩放、配色、快捷启动、
+ * 媒体播放 / 歌词轮播以及红绿灯灯态展示。
+ */
+class ActionBarUiManager(
+    private val activity: AppCompatActivity,
+    private val binding: ActivityMainBinding,
+    private val preferences: DesktopPreferences,
+    private val glass: GlassBackdropController
+) {
+
+    private data class DockBindings(
+        val actions: DockModuleActionsBinding,
+        val controls: DockModuleControlsBinding,
+        val media: DockModuleMediaBinding,
+        val traffic: DockModuleTrafficBinding
+    ) : BaseBean()
+
+    var allAppsProvider: (() -> List<AppInfo>)? = null
+    var openPackagesProvider: (() -> Set<String>)? = null
+    var onCommonAppsChanged: ((List<AppInfo>) -> Unit)? = null
+    var onRequestAppDrawer: (() -> Unit)? = null
+    var onLaunchApp: ((AppInfo) -> Unit)? = null
+
+    private lateinit var dockBindings: DockBindings
+    private lateinit var dockCommonApps: RecyclerView
+    private lateinit var quickLaunchAdapter: QuickLaunchAdapter
+    private val dockDividerList = mutableListOf<View>()
+    private var dockScale = 1f
+    private var dockTextPrimaryColor = Color.WHITE
+    private var dockTextSecondaryColor = Color.WHITE
+    private var lastTrafficState = TrafficLightUiState()
+    var commonApps: List<AppInfo> = emptyList()
+        private set
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mediaSessionMonitor = MediaSessionMonitor(activity) { state ->
+        mediaState = state
+        renderMediaState()
+    }
+    private var mediaState: MediaSessionMonitor.MediaState? = null
+    private var lyricIndex = 0
+    private var lyricSongKey: String? = null
+    private var dockLyrics: List<String> = emptyList()
+    private var lyricFetchJob: Job? = null
+
+    fun setup() {
+        setupModules()
+        setupListeners()
+        glass.setDockGlass(binding.dock.dockGlass)
+        renderMediaState()
+    }
+
+    fun start() {
+        mediaSessionMonitor.start()
+        renderMediaState()
+    }
+
+    fun stop() {
+        mediaSessionMonitor.stop()
+        lyricFetchJob?.cancel()
+        lyricFetchJob = null
+    }
+
+    fun release() {
+        stop()
+        mediaState = null
+        dockLyrics = emptyList()
+        lyricSongKey = null
+    }
+
+    // ------------------------------------------------------------ 尺寸 / 样式
+
+    fun applyHeight() {
+        val targetHeight = dp(preferences.bottomBarHeightDp)
+        val root = binding.dock.root
+        val params = root.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                targetHeight
+            )
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT
+        params.height = targetHeight
+        root.layoutParams = params
+        root.requestLayout()
+        root.post { applyScale() }
+    }
+
+    fun applyScale() {
+        if (!::dockBindings.isInitialized) return
+        val heightPx = dp(preferences.bottomBarHeightDp)
+        val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
+        dockScale = scale
+
+        resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
+        resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
+        resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
+        resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
+        resizeView(dockBindings.media.dockNext, 40, 40, scale)
+        resizeView(dockBindings.controls.dockMenu, 44, 44, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftIcon, 30, 30, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
+
+        dockDividerList.forEach { divider ->
+            (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+                params.height = dp((20f * scale).roundToInt())
+                divider.layoutParams = params
+            }
+        }
+
+        for (child in binding.dock.dockBar.children) {
+            val params = child.layoutParams
+            if (params is LinearLayout.LayoutParams) {
+                val marginStart = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) as? Int
+                    ?: continue
+                val marginEnd = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_END) as? Int
+                    ?: continue
+                params.marginStart = dp((marginStart * scale).roundToInt())
+                params.marginEnd = dp((marginEnd * scale).roundToInt())
+                child.layoutParams = params
+            }
+        }
+
+        setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
+        setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
+        setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 22f, scale)
+        setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 22f, scale)
+        setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 22f, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftCountdown, 24, 24, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightCountdown, 24, 24, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightCountdown, 24, 24, scale)
+
+        applyStyle()
+        val horizontalPadding = dp(10f * scale)
+        binding.dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        if (::dockCommonApps.isInitialized) {
+            dockCommonApps.post { renderDockCommonApps(allAppsProvider?.invoke().orEmpty()) }
+        }
+    }
+
+    private fun applyStyle() {
+        val background = preferences.dockBackgroundColor
+        val alpha = preferences.dockBackgroundAlpha
+        binding.dock.dockScrim.setBackgroundColor(
+            ColorUtils.setAlphaComponent(background, alpha)
+        )
+
+        val themeLuminance = if (isNightMode()) 0.05 else 0.95
+        val overlayAlpha = alpha / 255.0
+        val effectiveLuminance =
+            ColorUtils.calculateLuminance(background) * overlayAlpha +
+                    themeLuminance * (1.0 - overlayAlpha)
+        val lightBackground = effectiveLuminance > 0.5
+        dockTextPrimaryColor = if (lightBackground) Color.BLACK else Color.WHITE
+        dockTextSecondaryColor = if (lightBackground) {
+            ColorUtils.setAlphaComponent(Color.BLACK, SECONDARY_ALPHA)
+        } else {
+            ColorUtils.setAlphaComponent(Color.WHITE, SECONDARY_ALPHA)
+        }
+
+        val iconBackground = preferences.dockIconBackgroundColor
+        val iconColor = preferences.dockIconColor
+
+        dockBindings.media.dockMediaTitle.setTextColor(dockTextPrimaryColor)
+        dockBindings.media.dockMediaArtist.setTextColor(dockTextSecondaryColor)
+        dockBindings.media.dockPrevious.imageTintList =
+            ColorStateList.valueOf(iconColor)
+        dockBindings.media.dockNext.imageTintList =
+            ColorStateList.valueOf(iconColor)
+
+        dockBindings.media.dockPlayPause.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.media.dockPlayPause.imageTintList = ColorStateList.valueOf(iconColor)
+        dockBindings.controls.dockMenu.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
+        renderTrafficLight(lastTrafficState)
+    }
+
+    // ------------------------------------------------------------ Dock 模块
+
+    private fun setupModules() {
+        val bar = binding.dock.dockBar
+        bar.removeAllViews()
+
+        val actions = DockModuleActionsBinding.inflate(activity.layoutInflater, bar, false)
+        val controls = DockModuleControlsBinding.inflate(activity.layoutInflater, bar, false)
+        val media = DockModuleMediaBinding.inflate(activity.layoutInflater, bar, false)
+        val traffic = DockModuleTrafficBinding.inflate(activity.layoutInflater, bar, false)
+        quickLaunchAdapter = QuickLaunchAdapter { app -> launchAppToTarget(app) }
+        dockCommonApps = RecyclerView(activity).apply {
+            layoutManager = LinearLayoutManager(
+                activity,
+                LinearLayoutManager.HORIZONTAL,
+                false
+            )
+            adapter = quickLaunchAdapter
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isNestedScrollingEnabled = false
+            clipToPadding = false
+        }
+        addModule(bar, actions.root, marginStart = 6, marginEnd = 10)
+        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addModule(bar, controls.root, marginStart = 12, marginEnd = 12)
+        addModule(bar, dockCommonApps, marginStart = 5, marginEnd = 10)
+        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 10)
+        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
+        addModule(bar, traffic.root, marginStart = 10, marginEnd = 12)
+
+        dockBindings = DockBindings(
+            actions = actions,
+            controls = controls,
+            media = media,
+            traffic = traffic
+        )
+    }
+
+    private fun divider(): View = View(activity).apply {
+        setBackgroundColor(dockTextSecondaryColor)
+        dockDividerList.add(this)
+    }
+
+    private fun addModule(
+        parent: LinearLayout,
+        view: View,
+        width: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        height: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        weight: Float = 0F,
+        marginStart: Int = 0,
+        marginEnd: Int = 0
+    ) {
+        val params = LinearLayout.LayoutParams(width, height, weight)
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_START, marginStart)
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_END, marginEnd)
+        parent.addView(view, params)
+    }
+
+    private fun setupListeners() {
+        dockBindings.actions.dockLogo.setOnClickListener {
+            AnalyticsTracker.track("settings_click")
+            AppLog.i("ActionBarUiManager 点击 Dock Logo 打开设置页")
+            activity.startActivity(android.content.Intent(activity, com.sven.cardesk.ui.SettingsActivity::class.java))
+        }
+        dockBindings.controls.dockMenu.setOnClickListener {
+            onRequestAppDrawer?.invoke()
+        }
+        dockBindings.media.dockPrevious.setOnClickListener {
+            AppLog.i("ActionBarUiManager 媒体控制：上一首")
+            mediaSessionMonitor.skipToPrevious()
+        }
+        dockBindings.media.dockNext.setOnClickListener {
+            AppLog.i("ActionBarUiManager 媒体控制：下一首")
+            mediaSessionMonitor.skipToNext()
+        }
+        dockBindings.media.dockPlayPause.setOnClickListener {
+            if (!MediaNotificationAccess.isEnabled(activity)) {
+                AppLog.w("ActionBarUiManager 未开启通知使用权，提示授权后可控制媒体")
+                showMediaAccessDialog()
+                return@setOnClickListener
+            }
+            AppLog.i("ActionBarUiManager 媒体控制：播放/暂停")
+            if (mediaState == null) {
+                dispatchMediaPlayKey()
+            } else {
+                mediaSessionMonitor.togglePlayPause()
+            }
+        }
+    }
+
+    private fun launchAppToTarget(app: AppInfo) {
+        onLaunchApp?.invoke(app)
+    }
+
+    // ------------------------------------------------------------ 快捷启动 / 常用应用
+
+    fun updateCommonApps() {
+        val allApps = allAppsProvider?.invoke().orEmpty()
+        val openPackages = openPackagesProvider?.invoke().orEmpty()
+        val apps = commonAppCandidates(allApps, openPackages)
+        commonApps = apps
+        renderCommonAppChips(apps)
+        onCommonAppsChanged?.invoke(apps)
+        if (::dockCommonApps.isInitialized) {
+            dockCommonApps.post { renderDockCommonApps(allApps) }
+        }
+    }
+
+    private fun commonAppCandidates(
+        allApps: List<AppInfo>,
+        openPackages: Set<String>
+    ): List<AppInfo> {
+        val configured = preferences.commonApps().filterNot { it in openPackages }
+        if (configured.isEmpty()) {
+            return defaultCommonApps(allApps, openPackages)
+        }
+        val recent = preferences.recentApps()
+            .filterNot { it in openPackages || it in configured }
+        val packages = (configured + recent)
+            .distinct()
+            .take(DesktopPreferences.COMMON_APP_COUNT)
+        return packages.mapNotNull { packageName ->
+            allApps.firstOrNull { it.packageName == packageName }
+        }
+    }
+
+    private fun defaultCommonApps(
+        allApps: List<AppInfo>,
+        excludePackages: Set<String>
+    ): List<AppInfo> = allApps.asSequence()
+        .filterNot { it.packageName in excludePackages }
+        .sortedWith(
+            compareBy<AppInfo> { it.isSystem }
+                .thenByDescending { it.popularity }
+                .thenBy { it.label }
+        )
+        .take(DesktopPreferences.COMMON_APP_COUNT)
+        .toList()
+
+    private fun dockQuickLaunchApps(allApps: List<AppInfo>): List<AppInfo?> {
+        val configured = preferences.commonApps()
+        val result = MutableList<AppInfo?>(DesktopPreferences.COMMON_APP_COUNT) { null }
+        val usedPackages = mutableSetOf<String>()
+        configured.forEachIndexed { index, packageName ->
+            if (packageName.isNullOrBlank()) return@forEachIndexed
+            val app = allApps.firstOrNull { it.packageName == packageName }
+            if (app != null) {
+                result[index] = app
+                usedPackages += app.packageName
+            }
+        }
+        val fallback = allApps.asSequence()
+            .filterNot { it.isSystem || it.packageName in usedPackages }
+            .sortedWith(
+                compareByDescending<AppInfo> { it.popularity }
+                    .thenBy { it.label }
+            )
+            .iterator()
+        result.indices.forEach { index ->
+            if (result[index] == null && fallback.hasNext()) {
+                val app = fallback.next()
+                result[index] = app
+                usedPackages += app.packageName
+            }
+        }
+        return result
+    }
+
+    private fun renderDockCommonApps(allApps: List<AppInfo>) {
+        if (!::dockCommonApps.isInitialized) return
+        val scale = dockScale
+        val iconSize = dp((44f * scale).roundToInt())
+        val itemPadding = dp((3f * scale).roundToInt())
+        val itemWidth = iconSize + itemPadding * 2
+        val gap = dp((12f * scale).roundToInt())
+        dockCommonApps.minimumWidth =
+            itemWidth * DesktopPreferences.COMMON_APP_COUNT +
+                    gap * (DesktopPreferences.COMMON_APP_COUNT - 1)
+        quickLaunchAdapter.updateMetrics(
+            iconSizePx = iconSize,
+            itemWidthPx = itemWidth,
+            itemPaddingPx = itemPadding,
+            gapPx = gap
+        )
+        quickLaunchAdapter.submit(dockQuickLaunchApps(allApps).filterNotNull())
+    }
+
+    private fun renderCommonAppChips(apps: List<AppInfo>) {
+        binding.commonAppsContainer.removeAllViews()
+        binding.commonAppsSection.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        val gap = dp(8)
+        apps.forEachIndexed { index, app ->
+            val chip = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(activity, R.drawable.bg_preview)
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+            }
+            val icon = ImageView(activity).apply {
+                setImageDrawable(IconUtils.roundedForDisplay(context, app.icon))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            }
+            val label = TextView(activity).apply {
+                text = app.label
+                setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+                textSize = 12f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply { marginStart = dp(6) }
+            }
+            chip.addView(icon)
+            chip.addView(label)
+            chip.setOnClickListener { launchAppToTarget(app) }
+            val params = LinearLayout.LayoutParams(0, dp(54), 1f)
+            if (index < apps.lastIndex) params.marginEnd = gap
+            binding.commonAppsContainer.addView(chip, params)
+        }
+    }
+
+    // ------------------------------------------------------------ 红绿灯
+
+    fun renderTrafficLight(state: TrafficLightUiState) {
+        lastTrafficState = state
+        if (!::dockBindings.isInitialized) return
+        renderTrafficLightSignal(
+            dockBindings.traffic.dockTrafficLeftBg,
+            dockBindings.traffic.dockTrafficLeftIcon,
+            dockBindings.traffic.dockTrafficLeftCountdown,
+            state.left,
+            R.string.top_traffic_left
+        )
+        renderTrafficLightSignal(
+            dockBindings.traffic.dockTrafficStraightBg,
+            dockBindings.traffic.dockTrafficStraightIcon,
+            dockBindings.traffic.dockTrafficStraightCountdown,
+            state.straight,
+            R.string.top_traffic_straight
+        )
+        renderTrafficLightSignal(
+            dockBindings.traffic.dockTrafficRightBg,
+            dockBindings.traffic.dockTrafficRightIcon,
+            dockBindings.traffic.dockTrafficRightCountdown,
+            state.right,
+            R.string.top_traffic_right
+        )
+    }
+
+    private fun renderTrafficLightSignal(
+        background: FrameLayout,
+        arrow: ImageView,
+        countdown: TextView,
+        signal: TrafficLightSignal,
+        labelRes: Int
+    ) {
+        val hasData = signal.state in 1..4
+        val stateColorRes = when (signal.state) {
+            1 -> R.color.accent_red
+            2 -> R.color.order_status_green
+            3, 4 -> R.color.accent_yellow
+            else -> null
+        }
+        val backgroundColor = if (stateColorRes != null) {
+            ContextCompat.getColor(activity, stateColorRes)
+        } else {
+            ColorUtils.setAlphaComponent(
+                ContextCompat.getColor(activity, R.color.text_tertiary),
+                0x66
+            )
+        }
+        background.backgroundTintList = ColorStateList.valueOf(backgroundColor)
+
+        val seconds = signal.remainingSeconds
+        countdown.text = if (hasData && seconds >= 0) {
+            seconds.toString()
+        } else {
+            activity.getString(R.string.top_traffic_no_data)
+        }
+        countdown.setTextColor(
+            if (stateColorRes != null) {
+                ContextCompat.getColor(activity, stateColorRes)
+            } else {
+                dockTextSecondaryColor
+            }
+        )
+
+        val stateName = activity.getString(
+            when (signal.state) {
+                1 -> R.string.top_traffic_state_red
+                2 -> R.string.top_traffic_state_green
+                3 -> R.string.top_traffic_state_yellow
+                4 -> R.string.top_traffic_state_flash_yellow
+                else -> R.string.top_traffic_state_unknown
+            }
+        )
+        background.contentDescription = if (hasData && seconds >= 0) {
+            activity.getString(
+                R.string.top_traffic_signal_desc,
+                activity.getString(labelRes),
+                stateName,
+                seconds
+            )
+        } else {
+            activity.getString(R.string.top_traffic_signal_desc_no_data, activity.getString(labelRes))
+        }
+    }
+
+    // ------------------------------------------------------------ 媒体 / 歌词
+
+    private fun renderMediaState() {
+        if (!::dockBindings.isInitialized) return
+        val state = mediaState
+        val title = state?.title?.takeIf { it.isNotBlank() }
+            ?: activity.getString(R.string.media_none_title)
+        val artist = state?.artist?.takeIf { it.isNotBlank() }
+            ?: activity.getString(R.string.media_none_artist)
+
+        if (state == null) {
+            lyricFetchJob?.cancel()
+            lyricSongKey = null
+            dockLyrics = emptyList()
+            lyricIndex = 0
+            dockBindings.media.dockMediaArtist.text = artist
+        } else {
+            val songKey = "${state.title}|${state.artist.orEmpty()}"
+            if (songKey != lyricSongKey) {
+                lyricSongKey = songKey
+                dockLyrics = state.lyrics
+                lyricIndex = 0
+                dockBindings.media.dockMediaArtist.text = artist
+                if (dockLyrics.isEmpty()) {
+                    fetchLyrics(state, songKey)
+                }
+            } else if (dockLyrics.isEmpty() && state.lyrics.isNotEmpty()) {
+                dockLyrics = state.lyrics
+            }
+        }
+
+        dockBindings.media.dockMediaTitle.text = title
+        dockBindings.media.dockAlbumArtImage.contentDescription = title
+
+        val artwork = state?.artwork
+        if (artwork != null) {
+            dockBindings.media.dockAlbumArtImage.apply {
+                setImageBitmap(artwork)
+                imageTintList = null
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setPadding(0, 0, 0, 0)
+            }
+        } else {
+            dockBindings.media.dockAlbumArtImage.apply {
+                setImageResource(R.drawable.ic_music)
+                imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(activity, R.color.white)
+                )
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                val padding = (dp(10f) * dockScale).toInt()
+                setPadding(padding, padding, padding, padding)
+            }
+        }
+
+        val playing = state?.isPlaying == true
+        dockBindings.media.dockPlayPause.setImageResource(
+            if (playing) R.drawable.ic_pause else R.drawable.ic_play
+        )
+        dockBindings.media.dockPlayPause.contentDescription = activity.getString(
+            if (playing) R.string.media_pause else R.string.media_play
+        )
+        val hasSession = state != null
+        listOf(dockBindings.media.dockPrevious, dockBindings.media.dockNext).forEach { control ->
+            control.isEnabled = hasSession
+            control.alpha = if (hasSession) 1f else 0.4f
+        }
+        dockBindings.media.dockPlayPause.isEnabled = true
+        dockBindings.media.dockPlayPause.alpha = 1f
+    }
+
+    private fun fetchLyrics(state: MediaSessionMonitor.MediaState, songKey: String) {
+        val title = state.title.trim()
+        if (title.isEmpty()) return
+        lyricFetchJob?.cancel()
+        lyricFetchJob = activity.lifecycleScope.launch {
+            val lines = LyricsRepository.fetch(title, state.artist)
+            if (lyricSongKey != songKey) return@launch
+            dockLyrics = lines
+            lyricIndex = 0
+            AppLog.i("ActionBarUiManager 歌词加载完成：${lines.size} 行")
+        }
+    }
+
+    fun onLyricTick() {
+        if (!::dockBindings.isInitialized) return
+        val state = mediaState
+        val artist = state?.artist?.takeIf { it.isNotBlank() }
+            ?: activity.getString(R.string.media_none_artist)
+        val lyrics = state?.lyrics.orEmpty().ifEmpty { dockLyrics }
+        if (lyrics.isEmpty() || state?.isPlaying != true) {
+            lyricIndex = 0
+            dockBindings.media.dockMediaArtist.text = artist
+            return
+        }
+        when {
+            lyricIndex <= 0 -> {
+                lyricIndex = 1
+                dockBindings.media.dockMediaArtist.text = lyrics.first()
+            }
+
+            lyricIndex >= lyrics.size -> {
+                lyricIndex = 0
+                dockBindings.media.dockMediaArtist.text = artist
+            }
+
+            else -> {
+                dockBindings.media.dockMediaArtist.text = lyrics[lyricIndex]
+                lyricIndex++
+            }
+        }
+    }
+
+    private fun showMediaAccessDialog() {
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.media_access_dialog_title),
+                message = activity.getString(R.string.media_access_dialog_message),
+                cancelText = activity.getString(R.string.media_access_dialog_later),
+                confirmText = activity.getString(R.string.media_access_dialog_open),
+                dismissOnTouchOutside = false
+            ),
+            onConfirm = { MediaNotificationAccess.openSettings(activity) }
+        )
+    }
+
+    private fun dispatchMediaPlayKey() {
+        val audioManager =
+            activity.getSystemService(android.media.AudioManager::class.java) ?: return
+        audioManager.dispatchMediaKeyEvent(
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
+        )
+        audioManager.dispatchMediaKeyEvent(
+            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
+        )
+        listOf(400L, 1000L, 2000L, 3500L).forEach { delayMs ->
+            mainHandler.postDelayed({ mediaSessionMonitor.refresh() }, delayMs)
+        }
+    }
+
+    // ------------------------------------------------------------ 工具
+
+    private fun isNightMode(): Boolean =
+        (activity.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun resizeView(view: View, widthDp: Int, heightDp: Int, scale: Float) {
+        val params = view.layoutParams ?: return
+        params.width = dp(widthDp * scale)
+        params.height = dp(heightDp * scale)
+        view.layoutParams = params
+        if (view is ImageView) {
+            if (view == dockBindings.actions.dockLogo) {
+                view.drawable?.let {
+                    val iconSize = min(params.width, params.height) / 4F
+                    val drawable = IconUtils.rounded(activity, it, iconSize)
+                    view.setImageDrawable(drawable)
+                    view.setPadding(0, 0, 0, 0)
+                    view.scaleType = ImageView.ScaleType.FIT_XY
+                }
+                return
+            }
+            if (view == dockBindings.traffic.dockTrafficLeftIcon ||
+                view == dockBindings.traffic.dockTrafficStraightIcon ||
+                view == dockBindings.traffic.dockTrafficRightIcon
+            ) {
+                return
+            }
+            if (view == dockBindings.controls.dockMenu) {
+                view.background?.let {
+                    val iconSize = min(params.width, params.height) / 4F
+                    val drawable = IconUtils.rounded(activity, it, iconSize)
+                    view.background = drawable
+                    view.setPadding(0, 0, 0, 0)
+                    view.scaleType = ImageView.ScaleType.FIT_XY
+                }
+            }
+            val iconSize = min(params.width, params.height) / 2
+            val paddingX = (params.width - iconSize) / 2
+            val paddingY = (params.height - iconSize) / 2
+            view.setPadding(paddingX, paddingY, paddingX, paddingY)
+            view.scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+    }
+
+    private fun setTextSize(view: TextView, baseSp: Float, scale: Float) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+    }
+
+    private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
+    private fun dp(value: Float): Int = DisplayUtils.dip2px(value)
+    private fun dpFloat(value: Float): Float = DisplayUtils.dip2pxF(value)
+
+    private companion object {
+        const val SECONDARY_ALPHA = 153
+    }
+}
