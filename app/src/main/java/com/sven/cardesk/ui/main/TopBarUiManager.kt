@@ -358,7 +358,7 @@ class TopBarUiManager(
         binding.topBar.topBarContent.setPadding(horizontalPadding, 0, horizontalPadding, 0)
 
         resizeView(binding.topBar.topCharging, 20f, 20f, iconScale)
-        resizeView(binding.topBar.topWeatherIconBg, 22f, 22f, iconScale)
+        resizeView(binding.topBar.topWeatherIconBg, 20f, 20f, iconScale)
         resizeView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
         resizeHeight(binding.topBar.topDistanceDivider, 12f, iconScale)
         resizeView(binding.topBar.topCruiseIcon, 18f, 18f, iconScale)
@@ -395,16 +395,16 @@ class TopBarUiManager(
         binding.topBar.topGps.setPadding(signalPadding, 0, signalPadding, 0)
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
-        setTextSize(binding.topBar.topClock, 18f, textScale)
-        setTextSize(binding.topBar.topDate, 13f, textScale)
-        setTextSize(binding.topBar.topWeatherTemp, 13f, textScale)
+        setTextSize(binding.topBar.topClock, 17f, textScale)
+        setTextSize(binding.topBar.topDate, 12f, textScale)
+        setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
         setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
         setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
-        setTextSize(binding.topBar.topSpeedValue, 16f, textScale)
-        setTextSize(binding.topBar.topSpeedUnit, 11f, textScale)
+        setTextSize(binding.topBar.topSpeedValue, 14f, textScale)
+        setTextSize(binding.topBar.topSpeedUnit, 12f, textScale)
 
-        setTextSize(binding.topBar.topGpsLabel, 13f, iconScale)
-        setTextSize(binding.topBar.topNetworkLabel, 13f, iconScale)
+        setTextSize(binding.topBar.topGpsLabel, 12f, iconScale)
+        setTextSize(binding.topBar.topNetworkLabel, 12f, iconScale)
     }
 
     private fun resizeView(view: View, widthDp: Float, heightDp: Float, scale: Float) {

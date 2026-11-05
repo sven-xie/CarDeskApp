@@ -83,7 +83,8 @@ class CylinderGaugeView @JvmOverloads constructor(
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
 
-        val cylinderWidth = min(width * 0.22f, DisplayUtils.dip2pxF(12f)).coerceAtLeast(DisplayUtils.dip2pxF(6f))
+        val cylinderWidth =
+            min(width * 0.22f, DisplayUtils.dip2pxF(12f)).coerceAtLeast(DisplayUtils.dip2pxF(6f))
         val top = DisplayUtils.dip2pxF(1.5f)
         val bottom = height - DisplayUtils.dip2pxF(1.5f)
         if (bottom <= top) return
@@ -110,8 +111,8 @@ class CylinderGaugeView @JvmOverloads constructor(
         val textLeft = left + cylinderWidth + DisplayUtils.dip2pxF(5f)
         labelPaint.textSize = height * 0.30f
         valuePaint.textSize = height * 0.36f
-        val labelY = top + height * 0.22f
-        val valueY = bottom - height * 0.12f
+        val labelY = top + height * 0.32f
+        val valueY = bottom - height * 0.07f
         canvas.drawText(label, textLeft, labelY, labelPaint)
         canvas.drawText(valueText, textLeft, valueY, valuePaint)
     }

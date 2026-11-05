@@ -147,7 +147,7 @@ class ActionBarUiManager(
         resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
         resizeView(dockBindings.media.dockNext, 40, 40, scale)
-        resizeView(dockBindings.controls.dockMenu, 44, 44, scale)
+        resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
         resizeView(dockBindings.traffic.dockTrafficLeftBg, 40, 40, scale)
         resizeView(dockBindings.traffic.dockTrafficLeftIcon, 30, 30, scale)
         resizeView(dockBindings.traffic.dockTrafficStraightBg, 40, 40, scale)
