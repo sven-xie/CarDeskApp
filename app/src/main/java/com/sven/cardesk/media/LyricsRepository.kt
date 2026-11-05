@@ -28,9 +28,7 @@ object LyricsRepository {
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    private val tagPattern = Regex("\\[[^]]*]")
-
-    suspend fun fetch(title: String, artist: String?): List<String> = withContext(Dispatchers.IO) {
+    suspend fun fetch(title: String, artist: String?): List<LyricLine> = withContext(Dispatchers.IO) {
         val safeTitle = title.trim()
         if (safeTitle.isEmpty()) return@withContext emptyList()
 
@@ -69,7 +67,7 @@ object LyricsRepository {
         return null
     }
 
-    private fun fetchLyricLines(songId: Long): List<String> {
+    private fun fetchLyricLines(songId: Long): List<LyricLine> {
         val body = request(LYRIC_BASE + songId) ?: return emptyList()
         val lrc = runCatching {
             JsonParser().parse(body).asJsonObject
@@ -78,11 +76,7 @@ object LyricsRepository {
         }.getOrNull() ?: return emptyList()
         if (lrc.isBlank()) return emptyList()
 
-        return lrc.lineSequence()
-            .map { line -> line.replace(tagPattern, "").trim() }
-            .filter { it.isNotBlank() }
-            .take(MAX_LINES)
-            .toList()
+        return LrcParser.parse(lrc, MAX_LINES)
     }
 
     private fun request(url: String): String? {

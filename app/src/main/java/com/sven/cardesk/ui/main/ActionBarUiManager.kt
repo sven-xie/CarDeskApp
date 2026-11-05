@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -37,6 +38,7 @@ import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModuleTrafficBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.media.LyricLine
 import com.sven.cardesk.media.LyricsRepository
 import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
@@ -89,9 +91,9 @@ class ActionBarUiManager(
         renderMediaState()
     }
     private var mediaState: MediaSessionMonitor.MediaState? = null
-    private var lyricIndex = 0
+    private var lyricLineIndex = -1
     private var lyricSongKey: String? = null
-    private var dockLyrics: List<String> = emptyList()
+    private var dockLyrics: List<LyricLine> = emptyList()
     private var lyricFetchJob: Job? = null
 
     fun setup() {
@@ -559,20 +561,24 @@ class ActionBarUiManager(
             lyricFetchJob?.cancel()
             lyricSongKey = null
             dockLyrics = emptyList()
-            lyricIndex = 0
+            lyricLineIndex = -1
             dockBindings.media.dockMediaArtist.text = artist
         } else {
             val songKey = "${state.title}|${state.artist.orEmpty()}"
             if (songKey != lyricSongKey) {
                 lyricSongKey = songKey
                 dockLyrics = state.lyrics
-                lyricIndex = 0
+                lyricLineIndex = -1
                 dockBindings.media.dockMediaArtist.text = artist
-                if (dockLyrics.isEmpty()) {
+                if (dockLyrics.isEmpty() || dockLyrics.none { it.synced }) {
                     fetchLyrics(state, songKey)
                 }
             } else if (dockLyrics.isEmpty() && state.lyrics.isNotEmpty()) {
                 dockLyrics = state.lyrics
+                lyricLineIndex = -1
+            } else if (dockLyrics.none { it.synced } && state.lyrics.any { it.synced }) {
+                dockLyrics = state.lyrics
+                lyricLineIndex = -1
             }
         }
 
@@ -613,6 +619,8 @@ class ActionBarUiManager(
         }
         dockBindings.media.dockPlayPause.isEnabled = true
         dockBindings.media.dockPlayPause.alpha = 1f
+
+        updateLyricLine()
     }
 
     private fun fetchLyrics(state: MediaSessionMonitor.MediaState, songKey: String) {
@@ -622,39 +630,82 @@ class ActionBarUiManager(
         lyricFetchJob = activity.lifecycleScope.launch {
             val lines = LyricsRepository.fetch(title, state.artist)
             if (lyricSongKey != songKey) return@launch
-            dockLyrics = lines
-            lyricIndex = 0
-            AppLog.i("ActionBarUiManager 歌词加载完成：${lines.size} 行")
+            if (lines.isNotEmpty()) {
+                dockLyrics = lines
+                lyricLineIndex = -1
+                AppLog.i("ActionBarUiManager 歌词加载完成：${lines.size} 行")
+                updateLyricLine()
+            }
         }
     }
 
     fun onLyricTick() {
+        updateLyricLine()
+    }
+
+    /**
+     * 根据媒体会话的播放进度定位歌词行，暂停时停留在当前行，
+     * 拖动进度或切歌后下一次回调会立即刷新到正确位置。
+     */
+    private fun updateLyricLine() {
         if (!::dockBindings.isInitialized) return
         val state = mediaState
         val artist = state?.artist?.takeIf { it.isNotBlank() }
             ?: activity.getString(R.string.media_none_artist)
-        val lyrics = state?.lyrics.orEmpty().ifEmpty { dockLyrics }
-        if (lyrics.isEmpty() || state?.isPlaying != true) {
-            lyricIndex = 0
+        val stateLyrics = state?.lyrics.orEmpty()
+        val lyrics = when {
+            dockLyrics.any { it.synced } -> dockLyrics
+            stateLyrics.any { it.synced } -> stateLyrics
+            dockLyrics.isNotEmpty() -> dockLyrics
+            else -> stateLyrics
+        }
+        if (state == null || lyrics.isEmpty()) {
+            lyricLineIndex = -1
             dockBindings.media.dockMediaArtist.text = artist
             return
         }
-        when {
-            lyricIndex <= 0 -> {
-                lyricIndex = 1
-                dockBindings.media.dockMediaArtist.text = lyrics.first()
-            }
+        val positionMs = currentPositionMs(state)
+        val index = findLyricIndex(lyrics, positionMs)
+        if (index < 0) {
+            lyricLineIndex = -1
+            dockBindings.media.dockMediaArtist.text = artist
+            return
+        }
+        if (index != lyricLineIndex) {
+            lyricLineIndex = index
+            dockBindings.media.dockMediaArtist.text = lyrics[index].text
+        }
+    }
 
-            lyricIndex >= lyrics.size -> {
-                lyricIndex = 0
-                dockBindings.media.dockMediaArtist.text = artist
-            }
-
-            else -> {
-                dockBindings.media.dockMediaArtist.text = lyrics[lyricIndex]
-                lyricIndex++
+    private fun currentPositionMs(state: MediaSessionMonitor.MediaState): Long {
+        var positionMs = state.positionMs
+        if (state.isPlaying) {
+            val elapsed = SystemClock.elapsedRealtime() - state.positionSampledAtElapsedMs
+            if (elapsed > 0L) {
+                val speed = state.playbackSpeed.takeIf { it > 0f } ?: 1f
+                positionMs += (elapsed * speed).toLong()
             }
         }
+        if (state.durationMs > 0L) {
+            positionMs = positionMs.coerceAtMost(state.durationMs)
+        }
+        return positionMs.coerceAtLeast(0L)
+    }
+
+    private fun findLyricIndex(lines: List<LyricLine>, positionMs: Long): Int {
+        var low = 0
+        var high = lines.lastIndex
+        var result = -1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            if (lines[middle].timeMs <= positionMs) {
+                result = middle
+                low = middle + 1
+            } else {
+                high = middle - 1
+            }
+        }
+        return result
     }
 
     private fun showMediaAccessDialog() {

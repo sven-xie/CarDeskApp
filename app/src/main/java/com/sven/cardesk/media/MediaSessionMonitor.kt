@@ -12,6 +12,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.sven.cardesk.core.log.AppLog
@@ -28,7 +29,11 @@ class MediaSessionMonitor(
         val artwork: Bitmap?,
         val isPlaying: Boolean,
         val packageName: String?,
-        val lyrics: List<String> = emptyList()
+        val lyrics: List<LyricLine> = emptyList(),
+        val positionMs: Long = 0L,
+        val durationMs: Long = 0L,
+        val playbackSpeed: Float = 1f,
+        val positionSampledAtElapsedMs: Long = SystemClock.elapsedRealtime()
     ) : BaseBean()
 
     private val appContext = context.applicationContext
@@ -272,19 +277,40 @@ class MediaSessionMonitor(
             publish(null)
             return
         }
+        val playbackState = mediaController.playbackState
+        val sampledAt = SystemClock.elapsedRealtime()
+        val isPlaying = playbackState?.state == PlaybackState.STATE_PLAYING
+        val speed = playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        var positionMs = playbackState?.position ?: 0L
+        if (playbackState != null && playbackState.state == PlaybackState.STATE_PLAYING &&
+            playbackState.lastPositionUpdateTime > 0L
+        ) {
+            val elapsed = sampledAt - playbackState.lastPositionUpdateTime
+            if (elapsed in 1..60_000L) {
+                positionMs += (elapsed * speed).toLong()
+            }
+        }
+        if (durationMs > 0L) {
+            positionMs = positionMs.coerceIn(0L, durationMs)
+        }
         publish(
             MediaState(
                 title = title,
                 artist = artist,
                 artwork = artwork,
-                isPlaying = mediaController.playbackState?.state == PlaybackState.STATE_PLAYING,
+                isPlaying = isPlaying,
                 packageName = mediaController.packageName,
-                lyrics = parseLyrics(metadata)
+                lyrics = parseLyrics(metadata),
+                positionMs = positionMs.coerceAtLeast(0L),
+                durationMs = durationMs.coerceAtLeast(0L),
+                playbackSpeed = speed,
+                positionSampledAtElapsedMs = sampledAt
             )
         )
     }
 
-    private fun parseLyrics(metadata: MediaMetadata?): List<String> {
+    private fun parseLyrics(metadata: MediaMetadata?): List<LyricLine> {
         if (metadata == null) return emptyList()
         val keys = listOf(
             "lyrics", "LYRICS", "lrc", "LRC", "lyric", "LYRIC",
@@ -295,12 +321,7 @@ class MediaSessionMonitor(
                 ?: metadata.getText(key)?.toString()?.takeIf { it.isNotBlank() }
         }
         if (raw.isNullOrBlank()) return emptyList()
-        val lrcPattern = Regex("\\[\\d{1,2}:\\d{1,2}(?:[.:]\\d{1,3})?]")
-        return raw.lineSequence()
-            .map { line -> line.replace(lrcPattern, "").trim() }
-            .filter { it.isNotBlank() }
-            .take(MAX_LYRIC_LINES)
-            .toList()
+        return LrcParser.parse(raw, MAX_LYRIC_LINES)
     }
 
     private fun publish(state: MediaState?) {

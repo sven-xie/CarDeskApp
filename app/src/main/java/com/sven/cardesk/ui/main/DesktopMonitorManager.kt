@@ -127,7 +127,7 @@ class DesktopMonitorManager(
         override fun run() {
             if (!running) return
             notifyListener { onLyricTick() }
-            workerHandler.postDelayed(this, LYRIC_SWITCH_MS)
+            workerHandler.postDelayed(this, LYRIC_SYNC_INTERVAL_MS)
         }
     }
 
@@ -161,7 +161,7 @@ class DesktopMonitorManager(
                 )
             }
 
-            workerHandler.postDelayed(lyricTask, LYRIC_SWITCH_MS)
+            workerHandler.postDelayed(lyricTask, LYRIC_SYNC_INTERVAL_MS)
             workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
             requestCurrentLocation()
             scheduleWeather(0L)
@@ -466,7 +466,7 @@ class DesktopMonitorManager(
         const val STATUS_REFRESH_MS = 2_000L
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
         const val WEATHER_RETRY_MS = 60_000L
-        const val LYRIC_SWITCH_MS = 4_000L
+        const val LYRIC_SYNC_INTERVAL_MS = 250L
         const val VIDEO_BACKGROUND_REFRESH_MS = 1_500L
     }
 }
