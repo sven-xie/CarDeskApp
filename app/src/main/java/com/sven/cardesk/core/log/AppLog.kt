@@ -2,6 +2,7 @@ package com.sven.cardesk.core.log
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.util.Log
 import java.io.File
 import java.text.SimpleDateFormat
@@ -10,7 +11,7 @@ import java.util.Locale
 
 object AppLog {
 
-    private const val TAG = "CarDesk"
+    private const val TAG = "xie"
     private const val KEEP_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
     private val lock = Any()
     private val fileDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -20,13 +21,21 @@ object AppLog {
     private var logDir: File? = null
 
     fun init(context: Context) {
-        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "log")
-        if (!dir.exists() && !dir.mkdirs()) {
-            Log.w(TAG, "AppLog 无法创建日志目录：${dir.absolutePath}")
+        val documentsDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+            "carDesk"
+        )
+        if (!documentsDir.exists() && !documentsDir.mkdirs()) {
+            Log.w(TAG, "AppLog 无法创建日志目录1：${documentsDir.absolutePath}")
             return
         }
-        logDir = dir
-        cleanOldLogs(dir)
+        val myDir = File(documentsDir, "log")
+        if (!myDir.exists() && !myDir.mkdirs()) {
+            Log.w(TAG, "AppLog 无法创建日志目录2：${myDir.absolutePath}")
+            return
+        }
+        logDir = myDir
+        cleanOldLogs(myDir)
     }
 
     fun i(message: String) = write("I", message)
@@ -67,7 +76,7 @@ object AppLog {
         val dir = logDir ?: return
         synchronized(lock) {
             runCatching {
-                val file = File(dir, "desk-${fileDateFormat.format(Date())}.log")
+                val file = File(dir, "app-${fileDateFormat.format(Date())}.log")
                 file.appendText("${lineDateFormat.format(Date())} $level $message\n")
             }
         }
