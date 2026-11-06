@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.view.Display
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import com.sven.cardesk.core.log.AppLog
@@ -318,6 +319,13 @@ object ShizukuApiHelper {
         touch(newEvent, displayId)
     }
 
+
+    fun injectKey(event: KeyEvent, displayId: Int) {
+        if (UserServiceClient.injectKey(event, displayId)) {
+            return
+        }
+        AppLog.w("ShizukuApiHelper injectKey failed displayId=$displayId keyCode=${event.keyCode}")
+    }
 
     fun touch(newEvent: MotionEvent, displayId: Int) {
         try {

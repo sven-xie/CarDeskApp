@@ -18,7 +18,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 3
+    private const val USER_SERVICE_VERSION = 4
 
     private val lock = Any()
 
@@ -123,6 +123,17 @@ object UserServiceClient {
             true
         }.onFailure {
             AppLog.w("$TAG injectTouch error: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    /** 通过 superServer shell 进程设置 displayId 并注入按键。 */
+    fun injectKey(event: android.view.KeyEvent, displayId: Int): Boolean {
+        val userService = get() ?: return false
+        return runCatching {
+            userService.injectKey(event, displayId)
+            true
+        }.onFailure {
+            AppLog.w("$TAG injectKey error: ${it.message}")
         }.getOrDefault(false)
     }
 

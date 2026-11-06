@@ -19,7 +19,6 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.Display
-import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -38,7 +37,6 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
-import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.orderassistant.OcrFrame
@@ -128,24 +126,6 @@ class AppWindowHostView @JvmOverloads constructor(
     val currentLabel: String?
         get() = requestedLabel
 
-    private val inputManager: Any? = context.getSystemService(Context.INPUT_SERVICE)
-    private val injectInputMethod = runCatching {
-        inputManager?.javaClass?.methods?.firstOrNull {
-            it.name == "injectInputEvent" && it.parameterTypes.size == 2
-        }
-    }.getOrNull()
-    private val setDisplayIdMethod = runCatching {
-        MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-    }.getOrNull() ?: runCatching {
-        InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-    }.getOrNull()
-    private val directInjectionAvailable: Boolean by lazy {
-        injectInputMethod != null &&
-                setDisplayIdMethod != null &&
-                context.checkSelfPermission("android.permission.INJECT_EVENTS") ==
-                PackageManager.PERMISSION_GRANTED
-    }
-    private val inputServerExecutor = Executors.newSingleThreadExecutor()
     private val inputSendExecutor = Executors.newSingleThreadExecutor()
     private val resizeTaskHandler = Handler(Looper.getMainLooper())
     private var pendingTaskResize: Runnable? = null
@@ -153,7 +133,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private var latestResizeDisplayId = -1
     private var latestResizeWidth = 0
     private var latestResizeHeight = 0
-    private val inputClient = InputClient(context)
     private val launchCompatExecutor = Executors.newSingleThreadExecutor()
     private var pendingLaunchVerify: Runnable? = null
     private val orderGestureExecutor = Executors.newSingleThreadExecutor()
@@ -161,8 +140,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private val launchTaskHandler = Handler(Looper.getMainLooper())
     private var tipHideRunnable: Runnable? = null
     private val desktopPreferences by lazy { DesktopPreferences(context) }
-    private var lastInputServerStartAt = 0L
-    private var rootInjectionFallback = false
 
     init {
         isClickable = true
@@ -526,7 +503,6 @@ class AppWindowHostView @JvmOverloads constructor(
                 ) {
                     resizeVirtualDisplay(currentWidth, currentHeight)
                 }
-                ensureInputServer()
                 AppLog.i(
                     "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
                             "displayId=$createdDisplayId"
@@ -540,14 +516,6 @@ class AppWindowHostView @JvmOverloads constructor(
                 launchRequestedApp()
             }
         }
-    }
-
-    private fun ensureInputServer() {
-        if (directInjectionAvailable || inputClient.isConnected()) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastInputServerStartAt < INPUT_SERVER_RETRY_MS) return
-        lastInputServerStartAt = now
-        inputServerExecutor.execute { inputClient.start() }
     }
 
     private fun displayDensityDpi(widthPx: Int): Int {
@@ -698,11 +666,6 @@ class AppWindowHostView @JvmOverloads constructor(
         ) {
             SecondaryDisplayManager.resizeTaskOnDisplay(displayId, width, height)
         }
-        if (inputClient.isConnected()) {
-            inputSendExecutor.execute {
-                inputClient.sendResize(displayId, width, height)
-            }
-        }
     }
 
     private fun launchRequestedApp() {
@@ -782,7 +745,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     SecondaryDisplayManager.pinTasksToDisplay(packageName, displayId)
                     return@execute
                 }
-                val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
+                val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId)
                 launchTaskHandler.post {
                     if (requestedPackage != packageName ||
                         virtualDisplayDisplayId != displayId
@@ -810,7 +773,7 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderStatus.visibility = View.VISIBLE
         launchCompatExecutor.execute {
             if (requestedPackage != packageName) return@execute
-            val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
+            val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId)
             launchTaskHandler.post {
                 if (requestedPackage != packageName ||
                     virtualDisplayDisplayId != displayId
@@ -915,7 +878,6 @@ class AppWindowHostView @JvmOverloads constructor(
         displayHeight = 0
         updateSurfaceBufferSize()
         currentPackage = null
-        inputServerExecutor.execute { inputClient.stop() }
         AppLog.i("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
     }
 
@@ -1112,26 +1074,16 @@ class AppWindowHostView @JvmOverloads constructor(
         val displayId = orderDisplayId
         if (displayId < 0 || displayWidth <= 0 || displayHeight <= 0) return false
         orderGestureExecutor.execute {
-            if (!waitInputReady()) {
-                return@execute
-            }
-            if (!directInjectionAvailable && !inputClient.isConnected()) {
-                runRootInputSync("-d $displayId tap ${x.toInt()} ${y.toInt()}")
-                return@execute
-            }
             val now = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
             val up = MotionEvent.obtain(now, now + TAP_DURATION_MS, MotionEvent.ACTION_UP, x, y, 0)
             try {
-                injectSyntheticMotion(down, displayId)
+                ShizukuApiHelper.touch(down, displayId)
                 Thread.sleep(TAP_DURATION_MS)
-                injectSyntheticMotion(up, displayId)
+                ShizukuApiHelper.touch(up, displayId)
                 Thread.sleep(150)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-            } finally {
-                down.recycle()
-                up.recycle()
             }
         }
         return true
@@ -1147,18 +1099,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val displayId = orderDisplayId
         if (displayId < 0 || displayWidth <= 0 || displayHeight <= 0) return false
         val duration = durationMs.coerceIn(120L, 1_500L)
-        val canInjectDirectly = directInjectionAvailable && !rootInjectionFallback
         orderGestureExecutor.execute {
-            if (!waitInputReady()) {
-                return@execute
-            }
-            if (!canInjectDirectly && !inputClient.isConnected()) {
-                runRootInputSync(
-                    "-d $displayId swipe ${startX.toInt()} ${startY.toInt()} " +
-                            "${endX.toInt()} ${endY.toInt()} $duration"
-                )
-                return@execute
-            }
             val steps = 10
             val gap = (duration / steps).coerceAtLeast(16L)
             val downTime = SystemClock.uptimeMillis()
@@ -1180,11 +1121,7 @@ class AppWindowHostView @JvmOverloads constructor(
                         y,
                         0
                     )
-                    try {
-                        injectSyntheticMotion(event, displayId)
-                    } finally {
-                        event.recycle()
-                    }
+                    ShizukuApiHelper.touch(event, displayId)
                     if (index < steps - 1) Thread.sleep(gap)
                 }
                 Thread.sleep(150)
@@ -1199,24 +1136,15 @@ class AppWindowHostView @JvmOverloads constructor(
         val displayId = orderDisplayId
         if (displayId < 0) return false
         orderGestureExecutor.execute {
-            if (!waitInputReady()) {
-                return@execute
-            }
-            if (!directInjectionAvailable && !inputClient.isConnected()) {
-                runRootInputSync("-d $displayId keyevent $keyCode")
-                return@execute
-            }
             val now = SystemClock.uptimeMillis()
             val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
             val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0)
             try {
-                injectSyntheticKey(down, displayId)
+                ShizukuApiHelper.injectKey(down, displayId)
                 Thread.sleep(20)
-                injectSyntheticKey(up, displayId)
+                ShizukuApiHelper.injectKey(up, displayId)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-            } finally {
-                // KeyEvent 未提供 recycle()；由平台负责回收。
             }
         }
         return true
@@ -1314,74 +1242,6 @@ class AppWindowHostView @JvmOverloads constructor(
         }
     }
 
-    private fun waitInputReady(): Boolean {
-        if (directInjectionAvailable && !rootInjectionFallback) return true
-        if (inputClient.isConnected()) return true
-        ensureInputServer()
-        val deadline = SystemClock.elapsedRealtime() + 800L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (inputClient.isConnected()) return true
-            try {
-                Thread.sleep(30L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return false
-            }
-        }
-        return true
-    }
-
-    private fun injectSyntheticMotion(event: MotionEvent, displayId: Int): Boolean {
-        val setDisplayId = setDisplayIdMethod
-        val injectInput = injectInputMethod
-        if (!rootInjectionFallback && directInjectionAvailable &&
-            setDisplayId != null && injectInput != null
-        ) {
-            val injected = runCatching {
-                setDisplayId.invoke(event, displayId)
-                injectInput.invoke(inputManager, event, 0)
-            }.isSuccess
-            if (injected) return true
-            rootInjectionFallback = true
-        }
-        if (inputClient.isConnected()) {
-            return inputClient.send(event, displayId)
-        }
-        runRootInputSync(
-            "-d $displayId tap ${event.x.toInt()} ${event.y.toInt()}"
-        )
-        return true
-    }
-
-    private fun injectSyntheticKey(event: KeyEvent, displayId: Int): Boolean {
-        val setDisplayId = setDisplayIdMethod
-        val injectInput = injectInputMethod
-        if (!rootInjectionFallback && directInjectionAvailable &&
-            setDisplayId != null && injectInput != null
-        ) {
-            val injected = runCatching {
-                setDisplayId.invoke(event, displayId)
-                injectInput.invoke(inputManager, event, 0)
-            }.isSuccess
-            if (injected) return true
-            rootInjectionFallback = true
-        }
-        if (inputClient.isConnected()) {
-            return inputClient.sendKey(event, displayId)
-        }
-        runRootInputSync("-d $displayId keyevent ${event.keyCode}")
-        return true
-    }
-
-    private fun runRootInputSync(arguments: String) {
-        runCatching {
-            ProcessBuilder("su", "-c", "/system/bin/input $arguments")
-                .redirectErrorStream(true)
-                .start()
-                .waitFor()
-        }
-    }
-
     private fun forwardTouch(event: MotionEvent) {
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
@@ -1403,7 +1263,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private companion object {
         const val TAG = "AppWindowHost"
         const val TASK_PIN_INTERVAL_MS = 700L
-        const val INPUT_SERVER_RETRY_MS = 2000L
         const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L
         const val LAUNCH_VERIFY_DELAY_MS = 4_000L

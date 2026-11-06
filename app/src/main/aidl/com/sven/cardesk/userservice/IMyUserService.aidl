@@ -2,6 +2,7 @@ package com.sven.cardesk.userservice;
 
 import android.content.Intent;
 import android.os.IBinder;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 
@@ -46,4 +47,7 @@ interface IMyUserService {
 
     /** 在 superServer shell 进程中设置 displayId 并注入触摸事件。 */
     void injectTouch(in MotionEvent event, in int displayId) = 9;
+
+    /** 在 superServer shell 进程中设置 displayId 并注入按键事件。 */
+    void injectKey(in KeyEvent event, in int displayId) = 10;
 }
