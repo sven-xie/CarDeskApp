@@ -254,7 +254,9 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         }
     }
 
-    /** 返回应用进程注册的 binder，便于服务端主动回调（暂时只用于存活检测）。 */
+    /**
+     * 返回应用进程注册的 binder，便于服务端主动回调（暂时只用于存活检测）。
+     */
     public IBinder getAppBinder() {
         return appBinder;
     }

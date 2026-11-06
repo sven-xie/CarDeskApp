@@ -22,15 +22,40 @@ android {
 
     buildTypes {
         debug {
-            isMinifyEnabled = false
+            // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
+            // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
+            // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
+            optimization {
+                enable = true
+                keepRules {
+                    includeDefault = true
+                }
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
         release {
-            // 服务端只包含少量类，关闭 R8：
-            // 避免 R8 把 Class.forName("android.app.ActivityThread") /
-            // "dalvik.system.VMRuntime" 等隐藏 framework 类名改写成不可用的 class literal。
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
+            // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
+            // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
+            optimization {
+                enable = true
+                keepRules {
+                    includeDefault = true
+                }
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
+
     }
 
     compileOptions {
