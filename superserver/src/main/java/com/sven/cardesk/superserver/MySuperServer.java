@@ -7,7 +7,6 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.Log;
 
 import com.sven.cardesk.superserver.utils.MyLogUtils;
 
@@ -41,10 +40,11 @@ public final class MySuperServer {
     }
 
     public static void main(String[] args) {
+        parseLogDir(args);
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             MyLogUtils.logE(TAG + " Exception on thread " + t, e);
         });
-        MyLogUtils.logI(TAG, "MySuperServer main start uid=" + Process.myUid()
+        MyLogUtils.logI(TAG + " main start uid=" + Process.myUid()
                 + " pid=" + Process.myPid());
         try {
             // app_process 默认没有 Application 初始化，必须自行申请隐藏 API 豁免。
@@ -56,8 +56,20 @@ public final class MySuperServer {
 
             Looper.loop();
         } catch (Throwable throwable) {
-            Log.e(TAG, "MySuperServer main error", throwable);
+            MyLogUtils.logE(TAG + " MySuperServer main error", throwable);
             System.exit(1);
+        }
+    }
+
+    private static void parseLogDir(String[] args) {
+        if (args == null) {
+            return;
+        }
+        for (String arg : args) {
+            if (arg.startsWith("logDir=")) {
+                MyLogUtils.setLogDir(arg.substring("logDir=".length()));
+                return;
+            }
         }
     }
 

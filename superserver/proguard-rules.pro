@@ -9,6 +9,7 @@
 
 -keep class com.google.** { *; }
 -keep class android.** {*;}
+-keep class dalvik.** { *; }
 
 -dontpreverify
 -dontoptimize

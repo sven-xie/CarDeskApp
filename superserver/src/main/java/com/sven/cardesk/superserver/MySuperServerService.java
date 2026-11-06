@@ -5,7 +5,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
-import android.util.Log;
+import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -42,7 +42,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     @Override
     public boolean attach(IBinder appBinder) {
         this.appBinder = appBinder;
-        Log.i(TAG, "attach appBinder=" + appBinder);
+        MyLogUtils.logI("attach appBinder=" + appBinder);
         return true;
     }
 
@@ -53,7 +53,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
 
     @Override
     public String execShell(String command) {
-        Log.i(TAG, "execShell uid=" + android.os.Process.myUid() + " command=" + command);
+        MyLogUtils.logI("execShell uid=" + android.os.Process.myUid() + " command=" + command);
         if (command == null || command.isEmpty()) {
             return "failed: empty command";
         }
@@ -75,13 +75,13 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             }
             int code = process.waitFor();
             String result = output.toString();
-            Log.i(TAG, "execShell resultCode=" + code + " output=" + result);
+            MyLogUtils.logI("execShell resultCode=" + code + " output=" + result);
             if (code != 0) {
                 return "failed:" + (result.isEmpty() ? ("exit " + code) : result);
             }
             return result.isEmpty() ? "success" : result;
         } catch (Throwable throwable) {
-            Log.e(TAG, "execShell error", throwable);
+            MyLogUtils.logE("execShell error", throwable);
             return "failed:" + throwable;
         } finally {
             if (process != null) {
@@ -92,7 +92,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
 
     @Override
     public void destroy() {
-        Log.i(TAG, "destroy called, exiting MySuperServer");
+        MyLogUtils.logI("destroy called, exiting MySuperServer");
         MySuperServer.requestQuit();
     }
 
@@ -123,7 +123,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         String key = packageName + ":" + className + ":" + versionCode;
         IBinder existing = userServices.get(key);
         if (existing != null && existing.pingBinder()) {
-            Log.i(TAG, "createUserService reuse " + key);
+            MyLogUtils.logI("createUserService reuse " + key);
             return existing;
         }
 
@@ -132,7 +132,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             throw new RemoteException("UserService.create returned null for " + className);
         }
         userServices.put(key, binder);
-        Log.i(TAG, "createUserService created " + key + " binder=" + binder);
+        MyLogUtils.logI("createUserService created " + key + " binder=" + binder);
         return binder;
     }
 
@@ -192,7 +192,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             if (entry.getKey().contains(keyPart)) {
                 destroyUserServiceBinder(entry.getValue());
                 userServices.remove(entry.getKey());
-                Log.i(TAG, "destroyUserService removed " + entry.getKey());
+                MyLogUtils.logI("destroyUserService removed " + entry.getKey());
             }
         }
     }
@@ -214,7 +214,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
                     null,
                     Binder.FLAG_ONEWAY);
         } catch (Throwable throwable) {
-            Log.w(TAG, "destroyUserServiceBinder error: " + throwable);
+            MyLogUtils.logW("destroyUserServiceBinder error: " + throwable);
         } finally {
             data.recycle();
         }
@@ -232,7 +232,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         int targetCode = data.readInt();
         int targetFlags = data.readInt();
         if (targetBinder == null) {
-            Log.w(TAG, "proxy transact ignored: target binder is null");
+            MyLogUtils.logW("proxy transact ignored: target binder is null");
             return true;
         }
 
@@ -247,7 +247,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             }
             return true;
         } catch (Throwable throwable) {
-            Log.e(TAG, "proxy transact error, targetCode=" + targetCode, throwable);
+            MyLogUtils.logE("proxy transact error, targetCode=" + targetCode, throwable);
             throw new RemoteException("MySuperServer proxy transact failed: " + throwable);
         } finally {
             targetData.recycle();

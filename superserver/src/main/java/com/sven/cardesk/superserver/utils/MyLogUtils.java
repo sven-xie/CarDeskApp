@@ -9,32 +9,65 @@ import java.io.PrintStream;
 import java.util.Date;
 import java.util.Locale;
 
+/**
+ * MySuperServer 进程日志工具。
+ *
+ * <p>日志同时输出到 logcat 和文件。默认目录：
+ * {@code /storage/emulated/0/Documents/carDesk/log/super_yyyyMMdd.log}。
+ * 可通过 {@link #setLogDir(String)} 覆盖（MySuperServer 启动参数 logDir=...）。</p>
+ */
 public class MyLogUtils {
 
+    private static final String TAG = "xie";
     private static final boolean IS_DEBUG = true;
+
+    private static final String DEFAULT_LOG_DIR =
+            "/storage/emulated/0/Documents/carDesk/log";
+    private static final String[] FALLBACK_LOG_DIRS = new String[]{
+            "/storage/emulated/0/Android/data/com.sven.cardesk/files/log",
+            "/data/local/tmp/carDesk/log"
+    };
+
+    private static volatile String sLogDir = DEFAULT_LOG_DIR;
+
+    /** 1 是本地输出；2 是仅缓存到存储卡；文件始终会写。 */
+    public static int logMode = 0;
+
+    private static PrintStream fileOut;
+    private static String currentLogFilePath;
+    private static String currentLogDate;
+
+    private MyLogUtils() {
+    }
+
+    public static void setLogDir(String logDir) {
+        if (logDir == null || logDir.trim().isEmpty()) {
+            return;
+        }
+        sLogDir = logDir.trim();
+        closeFile();
+    }
 
     public static void i(String message) {
         if (IS_DEBUG) {
-            Log.i("xie", message);
+            Log.i(TAG, message);
         }
     }
 
     public static void i(String fmt, Object... args) {
         if (IS_DEBUG) {
-            String string = String.format(Locale.ENGLISH, fmt, args);
-            i(string);
+            i(String.format(Locale.ENGLISH, fmt, args));
         }
     }
 
     public static void e(String message) {
         if (IS_DEBUG) {
-            Log.e("xie", message);
+            Log.e(TAG, message);
         }
     }
 
     public static void logI(String fmt, Object... args) {
-        String string = String.format(Locale.ENGLISH, fmt, args);
-        logI(string);
+        logI(String.format(Locale.ENGLISH, fmt, args));
     }
 
     public static void logI(String message) {
@@ -42,10 +75,24 @@ public class MyLogUtils {
         sb.append("INFO: ");
         sb.append("<").append(DateFormat.format("HH:mm:ss", new Date())).append("> ");
         sb.append(message);
-        flush(sb);
         i(message);
+        flush(sb);
     }
 
+    public static void logD(String message) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("DEBUG: ");
+        sb.append("<").append(DateFormat.format("HH:mm:ss", new Date())).append("> ");
+        sb.append(message);
+        if (IS_DEBUG) {
+            Log.d(TAG, message);
+        }
+        flush(sb);
+    }
+
+    public static void logD(String fmt, Object... args) {
+        logD(String.format(Locale.ENGLISH, fmt, args));
+    }
 
     public static void logW(String message, Throwable throwable) {
         StringBuilder sb = new StringBuilder();
@@ -56,7 +103,7 @@ public class MyLogUtils {
             sb.append(": ").append(Log.getStackTraceString(throwable));
         }
         if (IS_DEBUG) {
-            Log.w("xie", message, throwable);
+            Log.w(TAG, message, throwable);
         }
         flush(sb);
     }
@@ -78,7 +125,7 @@ public class MyLogUtils {
             sb.append(": ").append(Log.getStackTraceString(throwable));
         }
         if (IS_DEBUG) {
-            Log.e("xie", message, throwable);
+            Log.e(TAG, message, throwable);
         }
         flush(sb);
     }
@@ -91,63 +138,127 @@ public class MyLogUtils {
         logE("", throwable);
     }
 
-    // 1 是本地输出； 2 是缓存到存储卡
-    public static int logMode = 0;
-
-    private static PrintStream fileOut;
-
-    private static long logDayTime;
-
-    public static void flush(StringBuilder sb) {
+    public static synchronized void flush(StringBuilder sb) {
         if (logMode != 2) {
             System.out.println(sb);
             System.out.flush();
         }
 
         try {
-            long curDayTime = System.currentTimeMillis() / (24 * 60 * 60 * 1000L);
-            if (fileOut == null || logDayTime != curDayTime) {
-                logDayTime = curDayTime;
-                // 检测和删除旧文件
-                File file1 = new File("/storage/emulated/0/Documents/carDesk");
-                if (!file1.exists()) {
-                    boolean mkdirs = file1.mkdirs();
-                }
-                File file = new File("/storage/emulated/0/Documents/carDesk/log");
-                if (!file.exists()) {
-                    boolean mkdirs2 = file.mkdirs();
-                }
-                if (file.isDirectory()) {
-                    File[] listFiles = file.listFiles();
-                    if (listFiles != null && listFiles.length > 3) {
-                        long lastTime = Long.MAX_VALUE;
-                        File littlestFile = null;
-                        for (File item : listFiles) {
-                            long time = item.lastModified();
-                            if (time < lastTime) {
-                                littlestFile = item;
-                                lastTime = time;
-                            }
-                        }
-                        if (littlestFile != null) {
-                            littlestFile.deleteOnExit();
-                        }
-                    }
-                }
-                String timeStr = DateFormat.format("yyyyMMdd", new Date()).toString();
-                String path = "/storage/emulated/0/Documents/carDesk/log/super_" + timeStr + ".log";
-                File logFile = new File(path);
-                if (!logFile.exists()) {
-                    logFile.createNewFile();
-                }
-                if (fileOut != null) {
-                    fileOut.close();
-                }
-                fileOut = new PrintStream(new FileOutputStream(logFile.getPath(), true));
+            Date now = new Date();
+            String date = DateFormat.format("yyyyMMdd", now).toString();
+            File logFile = new File(sLogDir, "super_" + date + ".log");
+            if (fileOut == null
+                    || !date.equals(currentLogDate)
+                    || !logFile.getAbsolutePath().equals(currentLogFilePath)) {
+                openFile(logFile, date);
             }
-            fileOut.println(sb);
-        } catch (Exception e) {
-            Log.e("xie", "flush error = " + e);
+            if (fileOut != null) {
+                fileOut.println(sb);
+                // PrintStream 默认带缓冲，必须 flush 才能立即写入文件。
+                fileOut.flush();
+            }
+        } catch (Throwable throwable) {
+            Log.e(TAG, "flush log error: " + throwable);
+            closeFile();
         }
+    }
+
+    private static void openFile(File logFile, String date) {
+        closeFile();
+        File dir = logFile.getParentFile();
+        if (dir != null && !dir.exists() && !dir.mkdirs()) {
+            // ignore
+        }
+        if (dir == null || !dir.isDirectory() || !dir.canWrite()) {
+            if (!openFallbackFile(logFile.getName(), date)) {
+                return;
+            }
+            return;
+        }
+        try {
+            if (!logFile.exists() && !logFile.createNewFile()) {
+                if (!openFallbackFile(logFile.getName(), date)) {
+                    return;
+                }
+                return;
+            }
+            fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
+            currentLogFilePath = logFile.getAbsolutePath();
+            currentLogDate = date;
+            cleanupOldLogs(dir);
+        } catch (Throwable throwable) {
+            Log.e(TAG, "open log file error: " + throwable);
+            if (!openFallbackFile(logFile.getName(), date)) {
+                closeFile();
+            }
+        }
+    }
+
+    private static boolean openFallbackFile(String fileName, String date) {
+        for (String fallbackDir : FALLBACK_LOG_DIRS) {
+            if (fallbackDir.equals(sLogDir)) {
+                continue;
+            }
+            try {
+                File dir = new File(fallbackDir);
+                if (!dir.exists() && !dir.mkdirs()) {
+                    continue;
+                }
+                if (!dir.isDirectory() || !dir.canWrite()) {
+                    continue;
+                }
+                File logFile = new File(dir, fileName);
+                if (!logFile.exists() && !logFile.createNewFile()) {
+                    continue;
+                }
+                fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
+                currentLogFilePath = logFile.getAbsolutePath();
+                currentLogDate = date;
+                cleanupOldLogs(dir);
+                Log.i(TAG, "log fallback to " + logFile.getAbsolutePath());
+                return true;
+            } catch (Throwable throwable) {
+                Log.e(TAG, "open fallback log error: " + fallbackDir + " " + throwable);
+            }
+        }
+        return false;
+    }
+
+    private static void cleanupOldLogs(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= 3) {
+            return;
+        }
+        long oldestTime = Long.MAX_VALUE;
+        File oldest = null;
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            long time = file.lastModified();
+            if (time < oldestTime) {
+                oldestTime = time;
+                oldest = file;
+            }
+        }
+        if (oldest != null) {
+            //noinspection ResultOfMethodCallIgnored
+            oldest.delete();
+        }
+    }
+
+    private static void closeFile() {
+        if (fileOut != null) {
+            try {
+                fileOut.flush();
+                fileOut.close();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            fileOut = null;
+        }
+        currentLogFilePath = null;
+        currentLogDate = null;
     }
 }

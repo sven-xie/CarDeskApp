@@ -3,7 +3,7 @@ package com.sven.cardesk.superserver;
 import android.content.Context;
 import android.os.IBinder;
 import android.os.UserHandle;
-import android.util.Log;
+import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -37,7 +37,7 @@ public final class UserService {
      * @param uid         调用方 UID，用于创建对应 user 的包上下文
      */
     public static IBinder create(String packageName, String apkPath, String className, int uid) {
-        Log.i(TAG, "UserService.create package=" + packageName
+        MyLogUtils.logI("UserService.create package=" + packageName
                 + " class=" + className + " uid=" + uid);
 
         Context packageContext = null;
@@ -55,16 +55,16 @@ public final class UserService {
                 serviceContext = createPackageContextAsUser(
                         systemContext, SHELL_PACKAGE, userHandle);
             } catch (Throwable throwable) {
-                Log.w(TAG, "create shell package context failed", throwable);
+                MyLogUtils.logW("create shell package context failed", throwable);
             }
 
             Class<?> serviceClass = Class.forName(
                     className, true, packageContext.getClassLoader());
             IBinder binder = instantiate(serviceClass, serviceContext);
-            Log.i(TAG, "UserService.create success via package context: " + binder);
+            MyLogUtils.logI("UserService.create success via package context: " + binder);
             return binder;
         } catch (Throwable throwable) {
-            Log.w(TAG, "UserService.create package context path failed", throwable);
+            MyLogUtils.logW("UserService.create package context path failed", throwable);
         }
 
         // 兜底：直接用 APP APK 构造 PathClassLoader。
@@ -73,10 +73,10 @@ public final class UserService {
             PathClassLoader classLoader = new PathClassLoader(apkPath, parent);
             Class<?> serviceClass = Class.forName(className, true, classLoader);
             IBinder binder = instantiate(serviceClass, packageContext);
-            Log.i(TAG, "UserService.create success via PathClassLoader: " + binder);
+            MyLogUtils.logI("UserService.create success via PathClassLoader: " + binder);
             return binder;
         } catch (Throwable throwable) {
-            Log.e(TAG, "UserService.create failed: " + className, throwable);
+            MyLogUtils.logE("UserService.create failed: " + className, throwable);
             return null;
         }
     }

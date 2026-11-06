@@ -5,7 +5,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.Log;
+import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -54,7 +54,7 @@ public class MySuperServerHelper {
         while (true) {
             boolean success = tryRegisterBinder(service, packageName, token, userId);
             if (success != registered || !success) {
-                Log.i(TAG, "register binder to app success=" + success);
+                MyLogUtils.logI("register binder to app success=" + success);
                 registered = success;
             }
             SystemClock.sleep(REGISTER_INTERVAL_MS);
@@ -107,7 +107,7 @@ public class MySuperServerHelper {
                     && reply.getBoolean(SuperServerConstants.KEY_SUCCESS, false);
         } catch (Throwable throwable) {
             // APP 未启动 / Provider 尚未就绪时属于正常情况，下一个周期继续重试。
-            Log.d(TAG, "tryRegisterBinder error: " + throwable);
+            MyLogUtils.logD("tryRegisterBinder error: " + throwable);
             return false;
         } finally {
             if (provider != null) {
@@ -145,7 +145,7 @@ public class MySuperServerHelper {
             getDefault.setAccessible(true);
             return getDefault.invoke(null);
         } catch (Throwable throwable) {
-            Log.e(TAG, "getActivityManager error", throwable);
+            MyLogUtils.logE("getActivityManager error", throwable);
             return null;
         }
     }
@@ -162,7 +162,7 @@ public class MySuperServerHelper {
             field.setAccessible(true);
             return field.get(holder);
         } catch (Throwable throwable) {
-            Log.w(TAG, "readProvider error: " + throwable);
+            MyLogUtils.logW("readProvider error: " + throwable);
             return null;
         }
     }
@@ -218,7 +218,7 @@ public class MySuperServerHelper {
                             provider, callingPackage, method, arg, extras);
                 }
             } catch (Throwable throwable) {
-                Log.w(TAG, "callProvider candidate=" + candidate + " error: " + throwable);
+                MyLogUtils.logW("callProvider candidate=" + candidate + " error: " + throwable);
             }
         }
         throw new IllegalStateException("no compatible IContentProvider#call method, sdk=" + sdkInt);
@@ -233,7 +233,7 @@ public class MySuperServerHelper {
                     .invoke(builder, callingPackage);
             return builderClass.getMethod("build").invoke(builder);
         } catch (Throwable throwable) {
-            Log.w(TAG, "buildAttributionSource error: " + throwable);
+            MyLogUtils.logW("buildAttributionSource error: " + throwable);
             return null;
         }
     }
@@ -244,9 +244,9 @@ public class MySuperServerHelper {
             Object runtime = vmRuntimeClass.getMethod("getRuntime").invoke(null);
             vmRuntimeClass.getMethod("setHiddenApiExemptions", String[].class)
                     .invoke(runtime, (Object) new String[]{"L"});
-            Log.i(TAG, "hidden API exemptions applied");
+            MyLogUtils.logI("hidden API exemptions applied");
         } catch (Throwable throwable) {
-            Log.w(TAG, "allowAllHiddenApis error: " + throwable);
+            MyLogUtils.logW("allowAllHiddenApis error: " + throwable);
         }
     }
 }
