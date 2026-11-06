@@ -121,7 +121,7 @@ internal class LocalAdbClient(private val context: Context) {
         )
         val running = ps.contains(SuperServerConstants.PROCESS_NAME)
         if (running) {
-            AppLog.i("$TAG MySuperServer 已运行（ps 检测）")
+            AppLog.i("$TAG MySuperServer 已运行（ps 检测）去停止，重启MySuperServer")
         }
         return running
     }
@@ -137,7 +137,8 @@ internal class LocalAdbClient(private val context: Context) {
                 return null
             }
             val hash = jarHash(jarBytes)
-            val remotePath = SuperServerConstants.REMOTE_JAR_PREFIX + versionCode + "_" + hash + ".jar"
+            val remotePath =
+                SuperServerConstants.REMOTE_JAR_PREFIX + versionCode + "_" + hash + ".jar"
             val exists = runShell("ls $remotePath 2>/dev/null").contains(remotePath)
             if (exists) {
                 AppLog.i("$TAG MySuperServer Jar 已存在：$remotePath")
@@ -182,7 +183,12 @@ internal class LocalAdbClient(private val context: Context) {
      * <p>使用 nohup + 后台执行，使 app_process 在 ADB shell 流关闭后继续存活，
      * 从而支持 APP 进程重启后复用同一个服务进程。</p>
      */
-    fun startSuperServer(remoteJar: String, packageName: String, token: String, userId: Int): Boolean {
+    fun startSuperServer(
+        remoteJar: String,
+        packageName: String,
+        token: String,
+        userId: Int
+    ): Boolean {
         synchronized(lock) {
             val conn = connection?.takeIf { it.isConnected } ?: return false
             val command = "CLASSPATH=$remoteJar setsid nohup /system/bin/app_process /system/bin " +

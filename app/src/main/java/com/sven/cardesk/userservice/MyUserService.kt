@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.Surface
+import com.sven.cardesk.superserver.DisplayFlagHelper
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -25,7 +26,7 @@ import java.io.InputStreamReader
 class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     private companion object {
-        const val TAG = "MyUserService"
+        const val TAG = "xie"
     }
 
     constructor() : this(null)
@@ -34,7 +35,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     private var appBinder: IBinder? = null
 
     private val appDeathRecipient = IBinder.DeathRecipient {
-        Log.i(TAG, "APP binder died, releasing all virtual displays")
+        Log.i(TAG, "MyUserService APP binder died, releasing all virtual displays")
         releaseAllDisplays()
     }
 
@@ -47,7 +48,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     override fun getUid(): Int = Process.myUid()
 
     override fun execShell(command: String): String {
-        Log.i(TAG, "execShell uid=${Process.myUid()} command=$command")
+        Log.i(TAG, "MyUserService execShell uid=${Process.myUid()} command=$command")
         if (command.isEmpty()) {
             return "failed: empty command"
         }
@@ -73,7 +74,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
                 text.ifEmpty { "success" }
             }
         } catch (throwable: Throwable) {
-            Log.e(TAG, "execShell error", throwable)
+            Log.e(TAG, "MyUserService execShell error", throwable)
             "failed:$throwable"
         } finally {
             process?.destroy()
@@ -81,7 +82,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     }
 
     override fun startActivity(intent: Intent, displayId: Int): Boolean {
-        Log.i(TAG, "startActivity displayId=$displayId intent=$intent")
+        Log.i(TAG, "MyUserService startActivity displayId=$displayId intent=$intent")
         return try {
             val activityManager = Class.forName("android.app.ActivityManager")
                 .getMethod("getService")
@@ -134,7 +135,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             }
             false
         } catch (throwable: Throwable) {
-            Log.w(TAG, "startActivity error", throwable)
+            Log.w(TAG, "MyUserService startActivity error", throwable)
             false
         }
     }
@@ -144,42 +145,71 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         width: Int,
         height: Int,
         dpi: Int,
-        surface: Surface,
-        flags: Int
+        surface: Surface
     ): Int {
-        Log.i(TAG, "createVirtualDisplay name=$name ${width}x$height dpi=$dpi flags=0x${flags.toString(16)}")
+        val myUid = Process.myUid()
+        Log.i(TAG, "MyUserService createVirtualDisplay uid=$myUid")
+        var flags = DisplayFlagHelper.getDisplayFlag()
+        if (myUid != 2000) {
+            flags = DisplayFlagHelper.getDisplayFlagForRoot()
+        }
+        Log.i(
+            TAG,
+            "createVirtualDisplay name=$name ${width}x$height dpi=$dpi flags=0x${flags.toString(16)}"
+        )
         val display = createSystemVirtualDisplay(name, width, height, dpi, surface, flags)
         if (display == null) {
-            Log.w(TAG, "createVirtualDisplay failed name=$name")
+            Log.w(TAG, "MyUserService createVirtualDisplay failed name=$name")
             return -1
         }
         synchronized(displays) {
             displays[display.display.displayId] = display
         }
-        Log.i(TAG, "createVirtualDisplay success displayId=${display.display.displayId}")
+        Log.i(
+            TAG,
+            "MyUserService createVirtualDisplay success displayId=${display.display.displayId}"
+        )
         return display.display.displayId
     }
 
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
         val display = synchronized(displays) { displays[displayId] } ?: return
         runCatching { display.resize(width, height, dpi) }
-            .onFailure { Log.w(TAG, "resizeVirtualDisplay error displayId=$displayId", it) }
+            .onFailure {
+                Log.w(
+                    TAG,
+                    "MyUserService resizeVirtualDisplay error displayId=$displayId",
+                    it
+                )
+            }
     }
 
     override fun setVirtualDisplaySurface(displayId: Int, surface: Surface?) {
         val display = synchronized(displays) { displays[displayId] } ?: return
         runCatching { display.surface = surface }
-            .onFailure { Log.w(TAG, "setVirtualDisplaySurface error displayId=$displayId", it) }
+            .onFailure {
+                Log.w(
+                    TAG,
+                    "MyUserService setVirtualDisplaySurface error displayId=$displayId",
+                    it
+                )
+            }
     }
 
     override fun releaseVirtualDisplay(displayId: Int) {
         val display = synchronized(displays) { displays.remove(displayId) } ?: return
         runCatching { display.release() }
-            .onFailure { Log.w(TAG, "releaseVirtualDisplay error displayId=$displayId", it) }
+            .onFailure {
+                Log.w(
+                    TAG,
+                    "MyUserService releaseVirtualDisplay error displayId=$displayId",
+                    it
+                )
+            }
     }
 
     override fun destroy() {
-        Log.i(TAG, "destroy")
+        Log.i(TAG, "MyUserService destroy")
         releaseAllDisplays()
     }
 
@@ -232,12 +262,20 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             val callbackTarget: Any = when (create.parameterTypes.lastOrNull()) {
                 java.util.concurrent.Executor::class.java ->
                     java.util.concurrent.Executor { command -> mainHandler.post(command) }
+
                 Handler::class.java -> mainHandler
                 else -> return null
             }
-            create.invoke(global, serviceContext, null, config, null, callbackTarget) as? VirtualDisplay
+            create.invoke(
+                global,
+                serviceContext,
+                null,
+                config,
+                null,
+                callbackTarget
+            ) as? VirtualDisplay
         }.onFailure {
-            Log.d(TAG, "DisplayManagerGlobal path unavailable", it)
+            Log.d(TAG, "MyUserService DisplayManagerGlobal path unavailable", it)
         }.getOrNull()
     }
 }

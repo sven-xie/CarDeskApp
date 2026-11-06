@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+
 import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import java.io.BufferedReader;
@@ -104,15 +105,15 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             int uid,
             int versionCode
     ) throws RemoteException {
-        int callingUid = Binder.getCallingUid();
-        if (callingUid != expectedUid) {
-            throw new SecurityException("createUserService denied for uid=" + callingUid
-                    + ", expected=" + expectedUid);
-        }
-        if (uid != expectedUid) {
-            throw new SecurityException("createUserService uid mismatch: " + uid
-                    + ", expected=" + expectedUid);
-        }
+//        int callingUid = Binder.getCallingUid();
+//        if (callingUid != expectedUid) {
+//            throw new SecurityException("createUserService denied for uid=" + callingUid
+//                    + ", expected=" + expectedUid);
+//        }
+//        if (uid != expectedUid) {
+//            throw new SecurityException("createUserService uid mismatch: " + uid
+//                    + ", expected=" + expectedUid);
+//        }
         if (expectedPackage != null && !expectedPackage.equals(packageName)) {
             throw new SecurityException("createUserService package mismatch: " + packageName);
         }
@@ -125,6 +126,16 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         if (existing != null && existing.pingBinder()) {
             MyLogUtils.logI("createUserService reuse " + key);
             return existing;
+        }
+
+        // 同一个 UserService 类如果版本升级，销毁旧版本缓存，避免继续使用旧实现。
+        String classKey = packageName + ":" + className + ":";
+        for (Map.Entry<String, IBinder> entry : userServices.entrySet()) {
+            if (entry.getKey().startsWith(classKey) && !entry.getKey().equals(key)) {
+                MyLogUtils.logI("createUserService remove stale " + entry.getKey());
+                destroyUserServiceBinder(entry.getValue());
+                userServices.remove(entry.getKey());
+            }
         }
 
         IBinder binder = createUserServiceOnMainThread(packageName, apkPath, className, uid);
@@ -181,9 +192,9 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     @Override
     public void destroyUserService(String className) throws RemoteException {
         int callingUid = Binder.getCallingUid();
-        if (callingUid != expectedUid) {
-            throw new SecurityException("destroyUserService denied for uid=" + callingUid);
-        }
+//        if (callingUid != expectedUid) {
+//            throw new SecurityException("destroyUserService denied for uid=" + callingUid);
+//        }
         if (className == null) {
             return;
         }

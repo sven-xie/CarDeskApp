@@ -30,7 +30,7 @@ interface IMyUserService {
      * @return displayId；失败返回 -1。
      */
     int createVirtualDisplay(in String name, in int width, in int height,
-                             in int dpi, in Surface surface, in int flags) = 4;
+                             in int dpi, in Surface surface) = 4;
 
     void releaseVirtualDisplay(in int displayId) = 5;
 

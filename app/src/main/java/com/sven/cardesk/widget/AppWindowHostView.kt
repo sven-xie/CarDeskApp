@@ -48,13 +48,9 @@ import com.sven.cardesk.orderassistant.RobotOrderBridge
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import androidx.core.content.ContextCompat
-import com.sven.cardesk.dialog.AppDialogConfig
-import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.order.RemoteAdbManager
-import com.sven.cardesk.orderassistant.MyMediaTTSHelper
-import com.sven.cardesk.orderassistant.OrderTtsTexts
 import com.sven.cardesk.orderassistant.OrderTypes
-import com.sven.cardesk.superserver.ScrcpyHelperNew
+import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -484,29 +480,25 @@ class AppWindowHostView @JvmOverloads constructor(
         val generation = ++displayCreateGeneration
         launchCompatExecutor.execute {
             // 唯一创建入口：superServer 进程中的 UserService。
-            val userService = UserServiceClient.bind(context)
             var createdDisplayId = -1
-            if (userService != null) {
-                val flags = ScrcpyHelperNew.getDisplayFlag()
-                val displayId = runCatching {
-                    userService.createVirtualDisplay(
-                        name, width, height, density, surface,
-                        flags
-                    )
-                }.onFailure {
-                    Log.w(
-                        TAG,
-                        "UserService createVirtualDisplay failed flags=0x${flags.toString(16)}",
-                        it
-                    )
-                }.getOrDefault(-1)
-                if (displayId > 0) {
-                    createdDisplayId = displayId
-                    Log.i(
-                        TAG,
-                        "Created virtual display via superServer flags=0x${flags.toString(16)} displayId=$displayId"
-                    )
-                }
+            val displayId = runCatching {
+                UserServiceClient.createVirtualDisplay(
+                    context,
+                    name, width, height, density, surface
+                )
+            }.onFailure {
+                Log.w(
+                    TAG,
+                    "UserService createVirtualDisplay failed ",
+                    it
+                )
+            }.getOrDefault(-1)
+            if (displayId > 0) {
+                createdDisplayId = displayId
+                Log.i(
+                    TAG,
+                    "Created virtual display via superServer displayId=$displayId"
+                )
             }
 
             launchTaskHandler.post {

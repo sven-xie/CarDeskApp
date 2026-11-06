@@ -18,7 +18,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 1
+    private const val USER_SERVICE_VERSION = 2
 
     private val lock = Any()
 
@@ -79,11 +79,6 @@ object UserServiceClient {
     fun execShell(command: String): String =
         get()?.execShell(command) ?: "failed: UserService not connected"
 
-    fun startActivity(intent: Intent, displayId: Int): Boolean =
-        runCatching { get()?.startActivity(intent, displayId) == true }
-            .onFailure { AppLog.w("$TAG startActivity error: ${it.message}") }
-            .getOrDefault(false)
-
     /** 绑定（如有需要）并通过 UserService 启动 Activity。 */
     fun startActivity(context: Context, intent: Intent, displayId: Int): Boolean {
         val userService = bind(context) ?: return false
@@ -92,18 +87,6 @@ object UserServiceClient {
             .getOrDefault(false)
     }
 
-    fun createVirtualDisplay(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface,
-        flags: Int
-    ): Int = runCatching {
-        get()?.createVirtualDisplay(name, width, height, dpi, surface, flags) ?: -1
-    }.onFailure {
-        AppLog.w("$TAG createVirtualDisplay error: ${it.message}")
-    }.getOrDefault(-1)
 
     /** 绑定（如有需要）并通过 superServer 创建 VirtualDisplay。 */
     fun createVirtualDisplay(
@@ -112,12 +95,11 @@ object UserServiceClient {
         width: Int,
         height: Int,
         dpi: Int,
-        surface: Surface,
-        flags: Int
+        surface: Surface
     ): Int {
         val userService = bind(context) ?: return -1
         return runCatching {
-            userService.createVirtualDisplay(name, width, height, dpi, surface, flags)
+            userService.createVirtualDisplay(name, width, height, dpi, surface)
         }.onFailure {
             AppLog.w("$TAG createVirtualDisplay error: ${it.message}")
         }.getOrDefault(-1)

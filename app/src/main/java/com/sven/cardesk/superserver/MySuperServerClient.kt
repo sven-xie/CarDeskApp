@@ -113,13 +113,19 @@ object MySuperServerClient {
                 binderLatch = CountDownLatch(1)
                 val running = client.isSuperServerRunning()
                 if (running) {
-                    AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
-                } else {
-                    if (!startServerLocked(client, applicationContext)) {
-                        return false
+                    if (BuildConfig.DEBUG) {
+                        client.runShell(
+                            "killall MySuperServer"
+                        )
+                    } else {
+                        AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
+                        return@synchronized
                     }
-                    startedByUs = true
                 }
+                if (!startServerLocked(client, applicationContext)) {
+                    return false
+                }
+                startedByUs = true
             }
 
             // 刚通过 ADB shell 启动时，偶尔会出现 shell 流关闭导致进程未真正拉起。
