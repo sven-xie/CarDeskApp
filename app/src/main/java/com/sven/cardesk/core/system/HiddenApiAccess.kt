@@ -35,6 +35,10 @@ object HiddenApiAccess {
                     "Landroid/app/IApplicationThread;",
                     "Landroid/app/ProfilerInfo;",
                     "Landroid/app/NotificationManager;",
+                    "Landroid/os/ServiceManager;",
+                    "Landroid/app/ContentProviderHolder;",
+                    "Landroid/content/AttributionSource;",
+                    "Landroid/content/AttributionSource$",
                     "Landroid/service/notification/",
                     "Landroid/app/TaskInfo;"
                 )

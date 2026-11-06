@@ -128,9 +128,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    sourceSets {
+        getByName("main") {
+            // MySuperServer 服务端模块与 APP 共用一份 AIDL。
+            aidl.directories.add(rootProject.file("superserver/src/main/aidl").absolutePath)
+        }
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        // IMySuperServer.aidl 与 superserver 模块共用同一份定义。
+        aidl = true
     }
     packaging {
         resources {
@@ -160,6 +168,11 @@ androidComponents {
             .get().asFile
         variant.sources.java?.addStaticSourceDirectory(generatedDir.absolutePath)
     }
+}
+
+// APP 打包前先构建 MySuperServer 并复制到 res/raw/superserver.jar。
+tasks.named("preBuild") {
+    dependsOn(":superserver:copyServerJar")
 }
 
 dependencies {

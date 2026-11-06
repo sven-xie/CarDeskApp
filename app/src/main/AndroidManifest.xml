@@ -178,6 +178,15 @@
             android:name=".update.UpdateInstallReceiver"
             android:exported="false" />
 
+        <!-- MySuperServer（app_process，root/shell）回传 Binder 的入口 -->
+        <provider
+            android:name=".superserver.MySuperServerBinderProvider"
+            android:authorities="${applicationId}.binder"
+            android:enabled="true"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:multiprocess="false" />
+
         <service
             android:name=".media.MediaNotificationListenerService"
             android:exported="true"

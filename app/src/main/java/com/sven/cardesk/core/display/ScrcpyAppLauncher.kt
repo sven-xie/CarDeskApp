@@ -7,6 +7,8 @@ import android.util.Log
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.data.BaseBean
+import com.sven.cardesk.superserver.MySuperServerClient
+import com.sven.cardesk.superserver.SuperServerApi
 
 /**
  * 面向拒绝 `startActivity(...setLaunchDisplayId())` 的应用的兼容启动器。
@@ -126,6 +128,9 @@ object ScrcpyAppLauncher {
             if (moveExistingTask(packageName, displayId)) {
                 return Outcome(true, false)
             }
+            // startActivityAsUser 已成功返回；部分 ROM 无法在虚拟屏枚举任务，
+            // 此时以 Binder 调用结果为准，避免误报启动失败。
+            return Outcome(true, false)
         }
 
         if (moveExistingTask(packageName, displayId)) {
@@ -168,6 +173,80 @@ object ScrcpyAppLauncher {
     private object InAppLauncher {
 
         fun start(context: Context, intent: Intent, displayId: Int): Boolean {
+            // 优先通过 MySuperServer（root/shell）调用 IActivityManager，
+            // 这样可以规避部分 ROM 对调用方包名 / UID 的校验。
+            if (startViaSuperServer(context, intent, displayId)) {
+                return true
+            }
+            return startInProcess(context, intent, displayId)
+        }
+
+        private fun startViaSuperServer(
+            context: Context,
+            intent: Intent,
+            displayId: Int
+        ): Boolean {
+            return runCatching {
+                if (!MySuperServerClient.ensureStarted(context, 8_000L)) {
+                    return false
+                }
+                val service = SuperServerApi.getActivityManager() ?: return false
+                val iApplicationThread = Class.forName("android.app.IApplicationThread")
+                val profilerInfo = Class.forName("android.app.ProfilerInfo")
+                val method = service.javaClass.getMethod(
+                    "startActivityAsUser",
+                    iApplicationThread,
+                    String::class.java,
+                    Intent::class.java,
+                    String::class.java,
+                    android.os.IBinder::class.java,
+                    String::class.java,
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    profilerInfo,
+                    android.os.Bundle::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                val options = ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(displayId)
+                    .toBundle()
+                // MySuperServer 通常以 shell(2000) 身份运行；调用包名必须属于
+                // 服务进程 uid。依次尝试 shell / null / 应用自身包名。
+                val callingPackages = arrayOf<String?>(
+                    "com.android.shell",
+                    null,
+                    context.packageName
+                )
+                for (callingPackage in callingPackages) {
+                    val result = runCatching {
+                        method.invoke(
+                            service,
+                            null,
+                            callingPackage,
+                            intent,
+                            null,
+                            null,
+                            null,
+                            0,
+                            0,
+                            null,
+                            options,
+                            -2
+                        ) as? Int
+                    }.onFailure {
+                        Log.w(TAG, "MySuperServer candidate=$callingPackage failed", it)
+                    }.getOrNull()
+                    if (result != null && result >= 0) {
+                        return true
+                    }
+                }
+                false
+            }.onFailure {
+                Log.w(TAG, "MySuperServer activity launch failed", it)
+            }.getOrDefault(false)
+        }
+
+        private fun startInProcess(context: Context, intent: Intent, displayId: Int): Boolean {
             return runCatching {
                 val service = Class.forName("android.app.ActivityManager")
                     .getMethod("getService")

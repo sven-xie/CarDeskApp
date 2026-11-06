@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "MyCarDesk"
 include(":app")
+include(":superserver")
  

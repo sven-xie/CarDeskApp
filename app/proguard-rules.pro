@@ -139,6 +139,13 @@
 # R8 不能混淆类名或裁剪 main，否则 root 输入服务启动即崩。
 -keep class com.sven.cardesk.input.InputServer { *; }
 
+# MySuperServer APP 侧：Binder 回传 Provider、ShizukuBinderWrapper、
+# AIDL 生成类和 Parcel 代理协议成员不能被裁剪/混淆。
+-keep class com.sven.cardesk.superserver.** { *; }
+
+# 本地 ADB Host：虽然全部是直接引用，保留类名便于日志定位问题。
+-keep class com.sven.cardesk.adb.** { *; }
+
 -keep class com.sven.cardesk.ui.BootReceiver { *; }
 -keep class com.sven.cardesk.update.UpdateInstallReceiver { *; }
 -keep class com.sven.cardesk.media.MediaNotificationListenerService { *; }
