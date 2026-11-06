@@ -33,7 +33,7 @@ object AppInitializer {
         if (!initialized.compareAndSet(false, true)) return
         AppLog.i("AppInitializer 开始初始化")
         HiddenApiAccess.allow()
-        // 启动常驻特权服务进程，供 ShizukuBinderWrapper 代理系统服务调用。
+        // 启动常驻特权服务进程，供 ShizukuBinderWrapper / UserService 使用。
         MySuperServerClient.startAsync(appContext)
         AnalyticsTracker.init(appContext)
         // 在后台预热已安装应用缓存，使下次启动时快捷启动栏可以直接从磁盘渲染。

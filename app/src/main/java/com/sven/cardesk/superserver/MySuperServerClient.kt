@@ -93,26 +93,59 @@ object MySuperServerClient {
                 return true
             }
 
+            var startedByUs = false
+            var adb: LocalAdbClient? = null
             synchronized(startLock) {
                 if (isConnected()) {
                     return true
                 }
-                val adb = adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
-                if (!adb.isConnected() && !adb.connect()) {
+                val client = adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
+                adb = client
+                if (!client.isConnected() && !client.connect()) {
                     // 首次连接可能需要设备端授权 ADB 密钥，稍后重试一次。
                     Thread.sleep(1_000L)
-                    if (!adb.connect()) {
+                    if (!client.connect()) {
                         AppLog.w("$TAG ADB 未连接，无法启动 MySuperServer")
                         return false
                     }
                 }
 
                 binderLatch = CountDownLatch(1)
-                val running = adb.isSuperServerRunning()
+                val running = client.isSuperServerRunning()
                 if (running) {
                     AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
-                } else if (!startServerLocked(adb, applicationContext)) {
-                    return false
+                } else {
+                    if (!startServerLocked(client, applicationContext)) {
+                        return false
+                    }
+                    startedByUs = true
+                }
+            }
+
+            // 刚通过 ADB shell 启动时，偶尔会出现 shell 流关闭导致进程未真正拉起。
+            // 这里短轮询进程状态；未出现则立即补一次启动，避免等满超时。
+            if (startedByUs) {
+                val client = adb ?: return false
+                var appeared = false
+                var check = 0
+                while (check < 4 && !appeared) {
+                    Thread.sleep(600L)
+                    appeared = client.isSuperServerRunning()
+                    check++
+                }
+                if (!appeared) {
+                    AppLog.w("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
+                    synchronized(startLock) {
+                        if (isConnected()) {
+                            return true
+                        }
+                        if (!client.isSuperServerRunning()) {
+                            binderLatch = CountDownLatch(1)
+                            if (!startServerLocked(client, applicationContext)) {
+                                return false
+                            }
+                        }
+                    }
                 }
             }
 
@@ -122,15 +155,15 @@ object MySuperServerClient {
 
             // 旧服务可能在我们等待期间退出（例如它来自上一次 APP 会话的 ADB shell）。
             // 此时再检查一次进程：已退出则重新启动；仍存在则遵循“已启动不重复启动”。
-            val adb = adbClient
+            val currentAdb = adb
             synchronized(startLock) {
                 if (isConnected()) {
                     return true
                 }
-                if (adb != null && !adb.isSuperServerRunning()) {
+                if (currentAdb != null && !currentAdb.isSuperServerRunning()) {
                     AppLog.w("$TAG MySuperServer 在等待期间退出，重新启动")
                     binderLatch = CountDownLatch(1)
-                    if (!startServerLocked(adb, applicationContext)) {
+                    if (!startServerLocked(currentAdb, applicationContext)) {
                         return false
                     }
                 } else {
@@ -186,6 +219,40 @@ object MySuperServerClient {
         val service = getRemoteService() ?: return "failed: MySuperServer not connected"
         return runCatching { service.execShell(command) }
             .getOrElse { "failed: ${it.message}" }
+    }
+
+    /**
+     * 在 MySuperServer 进程中创建 APP 定义的 UserService，并返回它的 Binder。
+     *
+     * @param className APP APK 中的 UserService 实现类名
+     */
+    fun createUserService(
+        context: Context,
+        className: String,
+        versionCode: Int = 1
+    ): IBinder? {
+        if (!ensureStarted(context)) {
+            AppLog.w("$TAG createUserService failed: MySuperServer not connected")
+            return null
+        }
+        val service = getRemoteService() ?: return null
+        return runCatching {
+            service.createUserService(
+                context.packageName,
+                context.packageCodePath,
+                className,
+                Process.myUid(),
+                versionCode
+            )
+        }.onFailure {
+            AppLog.w("$TAG createUserService error: ${it.message}")
+        }.getOrNull()
+    }
+
+    fun destroyUserService(className: String) {
+        val service = getRemoteService() ?: return
+        runCatching { service.destroyUserService(className) }
+            .onFailure { AppLog.w("$TAG destroyUserService error: ${it.message}") }
     }
 
     /** 主动停止服务。 */

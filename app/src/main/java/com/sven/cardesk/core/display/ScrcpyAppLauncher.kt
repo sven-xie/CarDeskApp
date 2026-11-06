@@ -9,6 +9,7 @@ import com.sven.cardesk.input.InputClient
 import com.sven.cardesk.data.BaseBean
 import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.superserver.SuperServerApi
+import com.sven.cardesk.userservice.UserServiceClient
 
 /**
  * 面向拒绝 `startActivity(...setLaunchDisplayId())` 的应用的兼容启动器。
@@ -187,6 +188,11 @@ object ScrcpyAppLauncher {
             displayId: Int
         ): Boolean {
             return runCatching {
+                // 优先通过 APP 自定义的 UserService（运行在 MySuperServer 进程）
+                // 启动 Activity，直接获得 shell 权限。
+                if (UserServiceClient.startActivity(context, intent, displayId)) {
+                    return true
+                }
                 if (!MySuperServerClient.ensureStarted(context, 8_000L)) {
                     return false
                 }

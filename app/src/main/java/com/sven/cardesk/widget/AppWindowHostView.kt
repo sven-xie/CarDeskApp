@@ -12,7 +12,6 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -55,6 +54,8 @@ import com.sven.cardesk.order.RemoteAdbManager
 import com.sven.cardesk.orderassistant.MyMediaTTSHelper
 import com.sven.cardesk.orderassistant.OrderTtsTexts
 import com.sven.cardesk.orderassistant.OrderTypes
+import com.sven.cardesk.superserver.ScrcpyHelperNew
+import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -80,10 +81,11 @@ class AppWindowHostView @JvmOverloads constructor(
         this,
         true
     )
-    private val displayManager = context.getSystemService(DisplayManager::class.java)
     private val packageManager = context.packageManager
 
-    private var virtualDisplay: VirtualDisplay? = null
+    private var virtualDisplayDisplayId: Int = -1
+    private var creatingVirtualDisplay = false
+    private var displayCreateGeneration = 0
     private var outputSurface: Surface? = null
     private var glRenderer: OrderWindowRenderer? = null
     private var virtualDisplaySurface: Surface? = null
@@ -251,18 +253,20 @@ class AppWindowHostView @JvmOverloads constructor(
         // 虚拟屏会在 onSurfaceTextureAvailable 中基于该 surface 创建。
         content.appTexture.visibility = View.VISIBLE
         onAppChanged?.invoke(requestedLabel)
-        if (currentPackage == packageName && virtualDisplay != null) {
+        if (currentPackage == packageName && virtualDisplayDisplayId > 0) {
             launchRequestedApp()
             return
         }
-        if (virtualDisplay != null) {
+        if (virtualDisplayDisplayId > 0) {
             stopCurrentApp()
             releaseVirtualDisplay()
         }
-        if (virtualDisplay == null && outputSurface != null) {
+        if (virtualDisplayDisplayId <= 0 && outputSurface != null) {
+            // 虚拟屏在 superServer 进程中创建，完成后由回调继续启动应用。
             createVirtualDisplay()
+        } else {
+            launchRequestedApp()
         }
-        launchRequestedApp()
     }
 
     fun clearApp() {
@@ -306,24 +310,23 @@ class AppWindowHostView @JvmOverloads constructor(
     fun setResizeDeferred(deferred: Boolean) {
         resizeDeferred = deferred
         if (deferred) {
-            if (virtualDisplay != null) {
+            if (virtualDisplayDisplayId > 0) {
                 content.appTexture.visibility = View.INVISIBLE
             }
             return
         }
         content.quickLaunchList.post {
             updateQuickLaunchLayout()
-            if (virtualDisplay == null &&
+            if (virtualDisplayDisplayId <= 0 &&
                 outputSurface != null &&
                 requestedPackage != null &&
                 width > 0 &&
                 height > 0
             ) {
                 createVirtualDisplay()
-                launchRequestedApp()
             } else {
                 resizeVirtualDisplay(width, height)
-                if (virtualDisplay != null && currentPackage != null) {
+                if (virtualDisplayDisplayId > 0 && currentPackage != null) {
                     content.appTexture.visibility = View.VISIBLE
                 }
                 AppLog.i(
@@ -343,14 +346,13 @@ class AppWindowHostView @JvmOverloads constructor(
         updateSurfaceBufferSize()
         content.quickLaunchList.post {
             updateQuickLaunchLayout()
-            if (virtualDisplay == null &&
+            if (virtualDisplayDisplayId <= 0 &&
                 outputSurface != null &&
                 requestedPackage != null &&
                 width > 0 &&
                 height > 0
             ) {
                 createVirtualDisplay()
-                launchRequestedApp()
             } else {
                 resizeVirtualDisplay(width, height)
             }
@@ -370,7 +372,6 @@ class AppWindowHostView @JvmOverloads constructor(
             outputSurface = Surface(surfaceTexture)
             if (requestedPackage != null && !resizeDeferred) {
                 createVirtualDisplay()
-                launchRequestedApp()
             }
         }
     }
@@ -383,7 +384,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (currentPackage == null || virtualDisplay == null) {
+        if (currentPackage == null || virtualDisplayDisplayId <= 0) {
             return super.onTouchEvent(event)
         }
         when (event.actionMasked) {
@@ -413,6 +414,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun createVirtualDisplay() {
+        if (creatingVirtualDisplay || virtualDisplayDisplayId > 0) return
         val displaySurface = outputSurface ?: return
         val targetWidth = if (hostWidth > 0) hostWidth else width
         val targetHeight = if (hostHeight > 0) hostHeight else height
@@ -425,9 +427,10 @@ class AppWindowHostView @JvmOverloads constructor(
         virtualDisplayDensity = displayDensityDpi(targetWidth)
         val width = targetWidth
         val height = targetHeight
+        val density = virtualDisplayDensity
         val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
 
-        // 每个窗口一个 GL 渲染器：虚拟屏写入渲染器的
+        // 每个窗口一个 GL 渲染器：superServer 创建的虚拟屏写入渲染器的
         // SurfaceTexture，GL 线程将其渲染到 TextureView 并计算 roiHash。
         val renderer = glRenderer ?: createRenderer().also { glRenderer = it }
         renderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
@@ -458,7 +461,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val secureTrustedFlags = systemDisplayFlags(includeFocus = true)
         val secureFlags = systemDisplayFlags(includeFocus = false)
         val secureNoTrustFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
+//                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                 FLAG_SUPPORTS_TOUCH or
                 FLAG_DESTROY_CONTENT_ON_REMOVAL
@@ -469,7 +472,6 @@ class AppWindowHostView @JvmOverloads constructor(
         val privateFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                 FLAG_SUPPORTS_TOUCH or
                 FLAG_DESTROY_CONTENT_ON_REMOVAL
-
         val attempts = linkedSetOf(
             secureTrustedFlags,
             secureFlags,
@@ -477,32 +479,82 @@ class AppWindowHostView @JvmOverloads constructor(
             compatibleFlags,
             privateFlags
         )
-        attempts.forEach { flags ->
-            if (virtualDisplay != null) return@forEach
-            virtualDisplay = createVirtualDisplay(name, width, height, surface, flags)
-            if (virtualDisplay != null) {
-                Log.i(TAG, "Created virtual display with flags=0x${flags.toString(16)}")
+
+        creatingVirtualDisplay = true
+        val generation = ++displayCreateGeneration
+        launchCompatExecutor.execute {
+            // 唯一创建入口：superServer 进程中的 UserService。
+            val userService = UserServiceClient.bind(context)
+            var createdDisplayId = -1
+            if (userService != null) {
+                val flags = ScrcpyHelperNew.getDisplayFlag()
+                val displayId = runCatching {
+                    userService.createVirtualDisplay(
+                        name, width, height, density, surface,
+                        flags
+                    )
+                }.onFailure {
+                    Log.w(
+                        TAG,
+                        "UserService createVirtualDisplay failed flags=0x${flags.toString(16)}",
+                        it
+                    )
+                }.getOrDefault(-1)
+                if (displayId > 0) {
+                    createdDisplayId = displayId
+                    Log.i(
+                        TAG,
+                        "Created virtual display via superServer flags=0x${flags.toString(16)} displayId=$displayId"
+                    )
+                }
+            }
+
+            launchTaskHandler.post {
+                creatingVirtualDisplay = false
+                if (generation != displayCreateGeneration) {
+                    if (createdDisplayId > 0) {
+                        UserServiceClient.releaseVirtualDisplay(createdDisplayId)
+                    }
+                    return@post
+                }
+                if (createdDisplayId <= 0) {
+                    glRenderer?.stop()
+                    glRenderer = null
+                    virtualDisplaySurface = null
+                    AppLog.w("AppWindowHostView 创建虚拟屏失败 name=$name ${width}x$height")
+                    showLaunchError(requestedPackage, R.string.window_display_failed)
+                    return@post
+                }
+
+                // 创建期间窗口可能已经 detach / 重新绑定，释放服务端刚创建的分屏。
+                if (!isAttachedToWindow || outputSurface !== displaySurface) {
+                    UserServiceClient.releaseVirtualDisplay(createdDisplayId)
+                    return@post
+                }
+
+                virtualDisplayDisplayId = createdDisplayId
+                updateSurfaceBufferSize()
+                val currentWidth = if (hostWidth > 0) hostWidth else this.width
+                val currentHeight = if (hostHeight > 0) hostHeight else this.height
+                if (currentWidth > 0 && currentHeight > 0 &&
+                    (currentWidth != width || currentHeight != height)
+                ) {
+                    resizeVirtualDisplay(currentWidth, currentHeight)
+                }
+                ensureInputServer()
+                AppLog.i(
+                    "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
+                            "displayId=$createdDisplayId"
+                )
+                notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
+
+                val phonePushVideoInfo =
+                    RemoteAdbManager.getInstance().getPhonePushVideoInfo(currentPackageName)
+                phonePushVideoInfo?.displayId = createdDisplayId
+
+                launchRequestedApp()
             }
         }
-
-        if (virtualDisplay == null) {
-            glRenderer?.stop()
-            glRenderer = null
-            virtualDisplaySurface = null
-            AppLog.w("AppWindowHostView 创建虚拟屏失败 name=$name ${width}x${height}")
-            showLaunchError(requestedPackage, R.string.window_display_failed)
-        } else {
-            ensureInputServer()
-            AppLog.i(
-                "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
-                        "displayId=${virtualDisplay?.display?.displayId}"
-            )
-            notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
-        }
-
-        val phonePushVideoInfo =
-            RemoteAdbManager.getInstance().getPhonePushVideoInfo(currentPackageName)
-        phonePushVideoInfo?.displayId = virtualDisplay?.display?.displayId ?: -1
     }
 
     private fun ensureInputServer() {
@@ -511,87 +563,6 @@ class AppWindowHostView @JvmOverloads constructor(
         if (now - lastInputServerStartAt < INPUT_SERVER_RETRY_MS) return
         lastInputServerStartAt = now
         inputServerExecutor.execute { inputClient.start() }
-    }
-
-    /**
-     * 优先使用隐藏的 DisplayManagerGlobal + VirtualDisplayConfig 路径，
-     * 使 trusted/secure 系统标记能够传递到 DisplayManagerService。
-     * 在限制该隐藏类的系统镜像上回退到公开的 DisplayManager API。
-     */
-    private fun createVirtualDisplay(
-        name: String,
-        width: Int,
-        height: Int,
-        surface: Surface,
-        flags: Int
-    ): VirtualDisplay? {
-        return createSystemVirtualDisplay(name, width, height, surface, flags)
-            ?: runCatching {
-                displayManager?.createVirtualDisplay(
-                    name,
-                    width,
-                    height,
-                    virtualDisplayDensity,
-                    surface,
-                    flags
-                )
-            }.onFailure {
-                Log.w(TAG, "Unable to create virtual display with flags $flags", it)
-            }.getOrNull()
-    }
-
-    private fun createSystemVirtualDisplay(
-        name: String,
-        width: Int,
-        height: Int,
-        surface: Surface,
-        flags: Int
-    ): VirtualDisplay? {
-        return runCatching {
-            val builderClass =
-                Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
-            val builder = builderClass.getConstructor(
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).newInstance(name, width, height, virtualDisplayDensity)
-            builderClass.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
-            builderClass.getMethod("setFlags", Int::class.javaPrimitiveType)
-                .invoke(builder, flags)
-            val config = builderClass.getMethod("build").invoke(builder)
-            val configClass = Class.forName("android.hardware.display.VirtualDisplayConfig")
-            val callbackClass =
-                Class.forName("android.hardware.display.VirtualDisplay\$Callback")
-            val globalClass =
-                Class.forName("android.hardware.display.DisplayManagerGlobal")
-            val global = globalClass.getMethod("getInstance").invoke(null)
-            val create = globalClass.methods.firstOrNull { method ->
-                method.name == "createVirtualDisplay" &&
-                        method.parameterTypes.size == 5 &&
-                        method.parameterTypes[2] == configClass &&
-                        method.parameterTypes[3] == callbackClass
-            } ?: return null
-            val lastType = create.parameterTypes.lastOrNull()
-            val mainHandler = Handler(Looper.getMainLooper())
-            val callbackTarget: Any = when {
-                lastType == java.util.concurrent.Executor::class.java ->
-                    java.util.concurrent.Executor { command -> mainHandler.post(command) }
-
-                lastType == Handler::class.java -> mainHandler
-                else -> return null
-            }
-            create.invoke(
-                global,
-                context,
-                null,
-                config,
-                null,
-                callbackTarget
-            ) as? VirtualDisplay
-        }.onFailure {
-            Log.d(TAG, "DisplayManagerGlobal path unavailable", it)
-        }.getOrNull()
     }
 
     private fun displayDensityDpi(widthPx: Int): Int {
@@ -628,7 +599,8 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private fun resizeVirtualDisplay(width: Int, height: Int) {
         if (resizeDeferred || width <= 0 || height <= 0) return
-        val display = virtualDisplay ?: return
+        val displayId = virtualDisplayDisplayId
+        if (displayId <= 0) return
         val oldWidth = displayWidth
         val oldHeight = displayHeight
         displayWidth = width
@@ -636,10 +608,9 @@ class AppWindowHostView @JvmOverloads constructor(
         updateSurfaceBufferSize()
         glRenderer?.resize(width, height)
         if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width)
-        runCatching { display.resize(width, height, virtualDisplayDensity) }
-            .onFailure { Log.d(TAG, "Unable to resize virtual display", it) }
+        UserServiceClient.resizeVirtualDisplay(displayId, width, height, virtualDisplayDensity)
         if (currentAppResizeable) {
-            scheduleTaskResize(display.display.displayId, width, height)
+            scheduleTaskResize(displayId, width, height)
         }
         notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
     }
@@ -657,8 +628,8 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun updateSurfaceBufferSize() {
-        val width = if (virtualDisplay != null) displayWidth else hostWidth
-        val height = if (virtualDisplay != null) displayHeight else hostHeight
+        val width = if (virtualDisplayDisplayId > 0) displayWidth else hostWidth
+        val height = if (virtualDisplayDisplayId > 0) displayHeight else hostHeight
         if (width > 0 && height > 0) {
             content.appTexture.surfaceTexture?.setDefaultBufferSize(width, height)
         }
@@ -756,11 +727,12 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun launchRequestedApp() {
         val packageName = requestedPackage ?: return
         val label = requestedLabel ?: resolveLabel(packageName)
-        val display = virtualDisplay ?: return
+        val displayId = virtualDisplayDisplayId
+        if (displayId <= 0) return
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
             Log.w(TAG, "No launch intent for $packageName; trying scrcpy-style fallback")
-            launchWithCompatibility(packageName, label, display.display.displayId)
+            launchWithCompatibility(packageName, label, displayId)
             return
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -774,19 +746,19 @@ class AppWindowHostView @JvmOverloads constructor(
         currentAppResizeable = activityInfo != null &&
                 (declaresResizeable || (activityInfo.flags and FLAG_RESIZEABLE_FOR_SCREENS) != 0)
         val options = ActivityOptions.makeBasic()
-            .setLaunchDisplayId(display.display.displayId)
+            .setLaunchDisplayId(displayId)
             .setLaunchBounds(Rect(0, 0, displayWidth, displayHeight))
         try {
             context.startActivity(launchIntent, options.toBundle())
-            markLaunchSuccess(packageName, label, display.display.displayId)
-            scheduleLaunchVerification(packageName, label, display.display.displayId)
+            markLaunchSuccess(packageName, label, displayId)
+            scheduleLaunchVerification(packageName, label, displayId)
         } catch (error: Exception) {
             Log.w(
                 TAG,
                 "Unable to launch $packageName in window; trying scrcpy-style fallback",
                 error
             )
-            launchWithCompatibility(packageName, label, display.display.displayId)
+            launchWithCompatibility(packageName, label, displayId)
         }
     }
 
@@ -810,7 +782,7 @@ class AppWindowHostView @JvmOverloads constructor(
         cancelLaunchVerification()
         val runnable = Runnable {
             if (requestedPackage != packageName ||
-                virtualDisplay?.display?.displayId != displayId
+                virtualDisplayDisplayId != displayId
             ) {
                 return@Runnable
             }
@@ -832,7 +804,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
                 launchTaskHandler.post {
                     if (requestedPackage != packageName ||
-                        virtualDisplay?.display?.displayId != displayId
+                        virtualDisplayDisplayId != displayId
                     ) {
                         return@post
                     }
@@ -860,7 +832,7 @@ class AppWindowHostView @JvmOverloads constructor(
             val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId, inputClient)
             launchTaskHandler.post {
                 if (requestedPackage != packageName ||
-                    virtualDisplay?.display?.displayId != displayId
+                    virtualDisplayDisplayId != displayId
                 ) {
                     return@post
                 }
@@ -881,14 +853,14 @@ class AppWindowHostView @JvmOverloads constructor(
      * EGL 上下文采样），则把虚拟屏切回直接的 TextureView surface。
      */
     private fun fallbackToDirectDisplay() {
-        val display = virtualDisplay ?: return
+        val displayId = virtualDisplayDisplayId
         val direct = outputSurface ?: return
-        if (virtualDisplaySurface == null) return
+        if (displayId <= 0 || virtualDisplaySurface == null) return
         runCatching {
             glRenderer?.stop()
             glRenderer = null
             virtualDisplaySurface = null
-            display.surface = direct
+            UserServiceClient.setVirtualDisplaySurface(displayId, direct)
             updateSurfaceBufferSize()
             Log.i(TAG, "Fell back to direct TextureView display output")
         }.onFailure {
@@ -943,14 +915,17 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun releaseVirtualDisplay() {
         cancelLaunchVerification()
         stopTaskPinning()
-        val releaseDisplayId = virtualDisplay?.display?.displayId
-        virtualDisplay?.display?.displayId?.let {
-            SecondaryDisplayManager.finishTasksOnDisplay(it)
+        val releaseDisplayId = virtualDisplayDisplayId
+        if (releaseDisplayId > 0) {
+            SecondaryDisplayManager.finishTasksOnDisplay(releaseDisplayId)
+            // 唯一销毁入口：superServer 进程中的 UserService。
+            UserServiceClient.releaseVirtualDisplay(releaseDisplayId)
         }
         pendingTaskResize?.let { resizeTaskHandler.removeCallbacks(it) }
         pendingTaskResize = null
-        virtualDisplay?.release()
-        virtualDisplay = null
+        displayCreateGeneration++
+        virtualDisplayDisplayId = -1
+        creatingVirtualDisplay = false
         glRenderer?.stop()
         glRenderer = null
         virtualDisplaySurface = null
@@ -1090,7 +1065,7 @@ class AppWindowHostView @JvmOverloads constructor(
         get() = currentPackageName
 
     override val orderDisplayId: Int
-        get() = virtualDisplay?.display?.displayId ?: -1
+        get() = virtualDisplayDisplayId
 
     override val orderWidth: Int
         get() = displayWidth
@@ -1138,7 +1113,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun orderCaptureBitmap(targetWidth: Int, targetHeight: Int): Bitmap? {
         if (!isAttachedToWindow) return null
-        if (virtualDisplay == null) return null
+        if (virtualDisplayDisplayId <= 0) return null
         if (currentPackage == null) return null
         val texture = content.appTexture
         if (!texture.isAvailable || texture.visibility != View.VISIBLE) return null
@@ -1427,9 +1402,9 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun forwardTouch(event: MotionEvent) {
-        val display = virtualDisplay ?: return
+        val displayId = virtualDisplayDisplayId
+        if (displayId <= 0) return
         if (displayWidth <= 0 || displayHeight <= 0 || width <= 0 || height <= 0) return
-        val displayId = display.display.displayId
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

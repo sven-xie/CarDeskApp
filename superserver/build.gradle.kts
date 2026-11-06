@@ -25,12 +25,11 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            // 服务端只包含少量类，关闭 R8：
+            // 避免 R8 把 Class.forName("android.app.ActivityThread") /
+            // "dalvik.system.VMRuntime" 等隐藏 framework 类名改写成不可用的 class literal。
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 
@@ -43,6 +42,14 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+
+dependencies {
+    implementation("androidx.annotation:annotation:1.3.0")
+    implementation("com.github.sven-xie.HiddenApi:compat:sven1109")
+    implementation("com.github.sven-xie.HiddenApi:stub:sven1109")
+    implementation("dev.rikka.tools.refine:runtime:4.4.0")
 }
 
 /**

@@ -143,6 +143,10 @@
 # AIDL 生成类和 Parcel 代理协议成员不能被裁剪/混淆。
 -keep class com.sven.cardesk.superserver.** { *; }
 
+# UserService 实现类由 MySuperServer 通过类名从 APP APK 加载，
+# 类名、Context 构造器和 AIDL 方法必须保留。
+-keep class com.sven.cardesk.userservice.** { *; }
+
 # 本地 ADB Host：虽然全部是直接引用，保留类名便于日志定位问题。
 -keep class com.sven.cardesk.adb.** { *; }
 

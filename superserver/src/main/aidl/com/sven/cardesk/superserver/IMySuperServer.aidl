@@ -13,4 +13,14 @@ interface IMySuperServer {
     void keepAlive(int ping);
     String execShell(in String command);
     void destroy();
+
+    /**
+     * 在 MySuperServer 进程中使用 UserService.create 加载 APP APK 里的
+     * UserService 实现，并返回它的 Binder。
+     */
+    IBinder createUserService(in String packageName, in String apkPath,
+                              in String className, in int uid, in int versionCode);
+
+    /** 销毁并移除缓存的 UserService。 */
+    void destroyUserService(in String className);
 }

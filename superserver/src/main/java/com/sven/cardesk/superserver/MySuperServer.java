@@ -2,6 +2,7 @@ package com.sven.cardesk.superserver;
 
 import android.os.Bundle;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
@@ -32,6 +33,9 @@ public final class MySuperServer {
 
     private static volatile MySuperServerService sService;
 
+    /** 主线程 Handler；UserService.create 需要已 prepare Looper 的线程。 */
+    public static Handler mainHandler;
+
     private MySuperServer() {
     }
 
@@ -44,12 +48,14 @@ public final class MySuperServer {
             // app_process 默认没有 Application 初始化，必须自行申请隐藏 API 豁免。
             allowAllHiddenApis();
             prepareLooper();
+            mainHandler = new Handler(Looper.getMainLooper());
 
             String packageName = args.length > 0 ? args[0] : "com.sven.cardesk";
             String token = args.length > 1 ? args[1] : SuperServerConstants.BINDER_TOKEN;
             int userId = args.length > 2 ? parseInt(args[2], 0) : 0;
+            int appUid = args.length > 3 ? parseInt(args[3], -1) : -1;
 
-            MySuperServerService service = new MySuperServerService();
+            MySuperServerService service = new MySuperServerService(appUid, packageName);
             sService = service;
 
             Thread registerThread = new Thread(

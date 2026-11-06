@@ -1,6 +1,7 @@
 package com.sven.cardesk.superserver;
 
 import android.os.Binder;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -8,6 +9,10 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * MySuperServer 的 Binder 实现，运行在 app_process 进程中（通常为 root/shell）。
@@ -15,12 +20,24 @@ import java.io.InputStreamReader;
  * <p>普通 AIDL 方法用于进程存活检测与 shell 执行；事务码
  * {@link SuperServerConstants#TRANSACT_PROXY} 用于把应用进程的 Binder 调用
  * 原样转发给目标系统服务，从而实现 Shizuku 风格的 Binder 代理。</p>
+ *
+ * <p>另外通过 {@link UserService#create} 从 APP APK 加载 UserService 实现，
+ * 把它的 Binder 直接返回给 APP。</p>
  */
 public final class MySuperServerService extends IMySuperServer.Stub {
 
     private static final String TAG = SuperServerConstants.PROCESS_NAME;
 
+    private final int expectedUid;
+    private final String expectedPackage;
+    private final Map<String, IBinder> userServices = new ConcurrentHashMap<>();
+
     private volatile IBinder appBinder;
+
+    public MySuperServerService(int expectedUid, String expectedPackage) {
+        this.expectedUid = expectedUid;
+        this.expectedPackage = expectedPackage;
+    }
 
     @Override
     public boolean attach(IBinder appBinder) {
@@ -77,6 +94,130 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     public void destroy() {
         Log.i(TAG, "destroy called, exiting MySuperServer");
         MySuperServer.requestQuit();
+    }
+
+    @Override
+    public IBinder createUserService(
+            String packageName,
+            String apkPath,
+            String className,
+            int uid,
+            int versionCode
+    ) throws RemoteException {
+        int callingUid = Binder.getCallingUid();
+        if (callingUid != expectedUid) {
+            throw new SecurityException("createUserService denied for uid=" + callingUid
+                    + ", expected=" + expectedUid);
+        }
+        if (uid != expectedUid) {
+            throw new SecurityException("createUserService uid mismatch: " + uid
+                    + ", expected=" + expectedUid);
+        }
+        if (expectedPackage != null && !expectedPackage.equals(packageName)) {
+            throw new SecurityException("createUserService package mismatch: " + packageName);
+        }
+        if (className == null || className.isEmpty()) {
+            throw new IllegalArgumentException("className is empty");
+        }
+
+        String key = packageName + ":" + className + ":" + versionCode;
+        IBinder existing = userServices.get(key);
+        if (existing != null && existing.pingBinder()) {
+            Log.i(TAG, "createUserService reuse " + key);
+            return existing;
+        }
+
+        IBinder binder = createUserServiceOnMainThread(packageName, apkPath, className, uid);
+        if (binder == null) {
+            throw new RemoteException("UserService.create returned null for " + className);
+        }
+        userServices.put(key, binder);
+        Log.i(TAG, "createUserService created " + key + " binder=" + binder);
+        return binder;
+    }
+
+    /**
+     * UserService.create 内部会调用 ActivityThread.systemMain()，它要求
+     * 当前线程已经 prepare Looper。Binder 调用线程没有 Looper，因此切到
+     * MySuperServer 的主线程执行，并同步等待结果。
+     */
+    private IBinder createUserServiceOnMainThread(
+            String packageName,
+            String apkPath,
+            String className,
+            int uid
+    ) throws RemoteException {
+        Handler mainHandler = MySuperServer.mainHandler;
+        if (mainHandler == null) {
+            return UserService.create(packageName, apkPath, className, uid);
+        }
+
+        final IBinder[] result = new IBinder[1];
+        final Throwable[] error = new Throwable[1];
+        CountDownLatch latch = new CountDownLatch(1);
+        mainHandler.post(() -> {
+            try {
+                result[0] = UserService.create(packageName, apkPath, className, uid);
+            } catch (Throwable throwable) {
+                error[0] = throwable;
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new RemoteException("createUserService timeout");
+            }
+        } catch (InterruptedException interruptedException) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("createUserService interrupted");
+        }
+        if (error[0] != null) {
+            throw new RemoteException("createUserService failed: " + error[0]);
+        }
+        return result[0];
+    }
+
+    @Override
+    public void destroyUserService(String className) throws RemoteException {
+        int callingUid = Binder.getCallingUid();
+        if (callingUid != expectedUid) {
+            throw new SecurityException("destroyUserService denied for uid=" + callingUid);
+        }
+        if (className == null) {
+            return;
+        }
+        String keyPart = ":" + className + ":";
+        for (Map.Entry<String, IBinder> entry : userServices.entrySet()) {
+            if (entry.getKey().contains(keyPart)) {
+                destroyUserServiceBinder(entry.getValue());
+                userServices.remove(entry.getKey());
+                Log.i(TAG, "destroyUserService removed " + entry.getKey());
+            }
+        }
+    }
+
+    private void destroyUserServiceBinder(IBinder binder) {
+        if (binder == null) {
+            return;
+        }
+        Parcel data = Parcel.obtain();
+        try {
+            String descriptor = binder.getInterfaceDescriptor();
+            if (descriptor == null || descriptor.isEmpty()) {
+                descriptor = SuperServerConstants.USER_SERVICE_DESCRIPTOR;
+            }
+            data.writeInterfaceToken(descriptor);
+            binder.transact(
+                    SuperServerConstants.USER_SERVICE_DESTROY_TRANSACTION,
+                    data,
+                    null,
+                    Binder.FLAG_ONEWAY);
+        } catch (Throwable throwable) {
+            Log.w(TAG, "destroyUserServiceBinder error: " + throwable);
+        } finally {
+            data.recycle();
+        }
     }
 
     @Override

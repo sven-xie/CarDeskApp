@@ -1,8 +1,10 @@
 package com.sven.cardesk.superserver
 
 import android.content.Context
+import android.os.Process
 import com.sven.cardesk.adb.AdbConnection
 import com.sven.cardesk.adb.AdbCrypto
+import com.sven.cardesk.adb.AdbStream
 import com.sven.cardesk.adb.MyAdbBase64
 import com.sven.cardesk.adb.Push
 import com.sven.cardesk.adb.TcpChannel
@@ -45,6 +47,7 @@ internal class LocalAdbClient(private val context: Context) {
 
     private var connection: AdbConnection? = null
     private var serverSocket: Socket? = null
+    private var serverShell: AdbStream? = null
     private var adbCrypto: AdbCrypto? = null
 
     fun isConnected(): Boolean = connection?.isConnected == true
@@ -181,16 +184,32 @@ internal class LocalAdbClient(private val context: Context) {
      */
     fun startSuperServer(remoteJar: String, packageName: String, token: String, userId: Int): Boolean {
         synchronized(lock) {
-            if (!isConnected()) {
-                return false
-            }
-            val command = "CLASSPATH=$remoteJar nohup /system/bin/app_process /system/bin " +
+            val conn = connection?.takeIf { it.isConnected } ?: return false
+            val command = "CLASSPATH=$remoteJar setsid nohup /system/bin/app_process /system/bin " +
                     "--nice-name=${SuperServerConstants.PROCESS_NAME} " +
-                    "${SuperServerConstants.SERVER_CLASS} $packageName $token $userId " +
+                    "${SuperServerConstants.SERVER_CLASS} $packageName $token $userId ${Process.myUid()} " +
                     "</dev/null >/data/local/tmp/my_super_server.log 2>&1 &"
             AppLog.i("$TAG 启动命令：$command")
             return try {
-                runShell(command)
+                val stream = conn.open("shell:$command")
+                serverShell = stream
+                // 只读取、不主动 close，让 nohup 子进程完成 fork/exec 后再自然结束流。
+                executor.execute {
+                    val output = ByteArrayOutputStream()
+                    try {
+                        while (true) {
+                            val data = stream.read() ?: break
+                            output.write(data)
+                        }
+                    } catch (ignore: IOException) {
+                        // Shell closed.
+                    } catch (ignore: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                    if (output.size() > 0) {
+                        AppLog.i("$TAG server shell: ${output.toString("UTF-8")}")
+                    }
+                }
                 AppLog.i("$TAG 已启动 MySuperServer：$remoteJar")
                 true
             } catch (error: Throwable) {
@@ -246,6 +265,8 @@ internal class LocalAdbClient(private val context: Context) {
     }
 
     private fun closeLocked() {
+        runCatching { serverShell?.close() }
+        serverShell = null
         runCatching { connection?.close() }
         connection = null
         runCatching { serverSocket?.close() }

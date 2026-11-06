@@ -28,6 +28,13 @@ public final class SuperServerConstants {
      */
     public static final String BINDER_TOKEN = "com.sven.cardesk.superserver.binder.v1";
 
+    /** IMyUserService.destroy 的保留事务码。 */
+    public static final int USER_SERVICE_DESTROY_TRANSACTION = 16777114;
+
+    /** APP 定义的 IMyUserService AIDL descriptor。 */
+    public static final String USER_SERVICE_DESCRIPTOR =
+            "com.sven.cardesk.userservice.IMyUserService";
+
     private SuperServerConstants() {
     }
 }

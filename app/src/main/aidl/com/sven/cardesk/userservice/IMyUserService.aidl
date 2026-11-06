@@ -1,0 +1,45 @@
+package com.sven.cardesk.userservice;
+
+import android.content.Intent;
+import android.os.IBinder;
+import android.view.Surface;
+
+/**
+ * APP 定义的 UserService 接口。
+ *
+ * <p>实现类位于 APP APK 中，由 MySuperServer 进程通过 UserService.create
+ * 加载并实例化，因此方法以 MySuperServer 的身份（shell/root）执行。</p>
+ */
+interface IMyUserService {
+
+    /** Shizuku 兼容的保留销毁事务码。 */
+    void destroy() = 16777114;
+
+    int getUid() = 1;
+
+    String execShell(in String command) = 2;
+
+    /**
+     * 在指定 display 上启动 Activity。
+     */
+    boolean startActivity(in Intent intent, in int displayId) = 3;
+
+    /**
+     * 在 MySuperServer 进程中创建 VirtualDisplay，并渲染到 APP 传入的 Surface。
+     *
+     * @return displayId；失败返回 -1。
+     */
+    int createVirtualDisplay(in String name, in int width, in int height,
+                             in int dpi, in Surface surface, in int flags) = 4;
+
+    void releaseVirtualDisplay(in int displayId) = 5;
+
+    /** 调整 superServer 进程中的 VirtualDisplay 尺寸。 */
+    void resizeVirtualDisplay(in int displayId, in int width, in int height, in int dpi) = 6;
+
+    /** 切换 superServer 进程中的 VirtualDisplay 输出 Surface。 */
+    void setVirtualDisplaySurface(in int displayId, in Surface surface) = 7;
+
+    /** APP 进程 Binder，用于 APP 异常退出时自动释放其创建的所有 VirtualDisplay。 */
+    void attachAppBinder(in IBinder appBinder) = 8;
+}
