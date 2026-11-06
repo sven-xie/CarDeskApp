@@ -21,6 +21,9 @@ captures/
 # with Gradle instead of committing this 9 MB binary.
 /system/MyCarDesk.apk
 
+# MySuperServer 构建产物：每次 APP 构建/运行前由 :superserver:copyServerJar 生成。
+/app/src/main/res/raw/superserver.jar
+
 # Signing material
 *.jks
 *.keystore

@@ -170,7 +170,8 @@ androidComponents {
     }
 }
 
-// APP 打包前先构建 MySuperServer 并复制到 res/raw/superserver.jar。
+// APP 打包/运行前先构建 MySuperServer 并复制到 res/raw/superserver.jar。
+// preBuild 是所有 variant（debug/release/install/assemble）的公共前置任务。
 tasks.named("preBuild") {
     dependsOn(":superserver:copyServerJar")
 }

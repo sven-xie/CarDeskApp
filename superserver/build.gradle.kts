@@ -90,4 +90,8 @@ tasks.register<Copy>("copyServerJar") {
     }
     into(rootProject.file("app/src/main/res/raw"))
     rename { "superserver.jar" }
+
+    // 每次 APP 构建/运行前都重新检查并复制，避免使用上次残留的旧 jar。
+    // assembleRelease 本身仍由 Gradle 增量判断，只有复制动作强制执行。
+    outputs.upToDateWhen { false }
 }
