@@ -11,6 +11,7 @@ import com.sven.cardesk.superserver.utils.MyLogUtils;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -242,27 +243,33 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         IBinder targetBinder = data.readStrongBinder();
         int targetCode = data.readInt();
         int targetFlags = data.readInt();
+
         if (targetBinder == null) {
-            MyLogUtils.logW("proxy transact ignored: target binder is null");
+            MyLogUtils.logW("MySuperServerService proxy transact ignored: target binder is null");
             return true;
         }
 
-        Parcel targetData = Parcel.obtain();
-        try {
-            targetData.appendFrom(data, data.dataPosition(), data.dataAvail());
-            long identity = Binder.clearCallingIdentity();
-            try {
-                targetBinder.transact(targetCode, targetData, reply, targetFlags);
-            } finally {
-                Binder.restoreCallingIdentity(identity);
-            }
-            return true;
-        } catch (Throwable throwable) {
-            MyLogUtils.logE("proxy transact error, targetCode=" + targetCode, throwable);
-            throw new RemoteException("MySuperServer proxy transact failed: " + throwable);
-        } finally {
-            targetData.recycle();
+        if (Objects.equals(targetBinder.getInterfaceDescriptor(), "com.sven.cardesk.IMyUserService")) {
+            return super.onTransact(code, data, reply, flags);
         }
+
+        MyLogUtils.i(String.format("MySuperServerService transact: uid=%d, descriptor=%s, code=%d", Binder.getCallingUid(), targetBinder.getInterfaceDescriptor(), targetCode));
+        Parcel newData = Parcel.obtain();
+        try {
+            newData.appendFrom(data, data.dataPosition(), data.dataAvail());
+        } catch (Throwable tr) {
+            MyLogUtils.i("MySuperServerService appendFrom error=" + tr);
+            return true;
+        }
+        try {
+            long id = Binder.clearCallingIdentity();
+            targetBinder.transact(targetCode, newData, reply, targetFlags);
+            Binder.restoreCallingIdentity(id);
+            MyLogUtils.i("MySuperServerService transact success");
+        } finally {
+            newData.recycle();
+        }
+        return true;
     }
 
     /**

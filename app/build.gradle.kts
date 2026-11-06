@@ -197,6 +197,8 @@ dependencies {
     implementation("com.umeng.umsdk:common:9.5.0")
     implementation("com.umeng.umsdk:asms:1.4.1")
     implementation("org.greenrobot:eventbus:3.3.1")
+    implementation("com.github.sven-xie.HiddenApi:compat:sven1109")
+    implementation("com.github.sven-xie.HiddenApi:stub:sven1109")
     // 红绿灯领航原生 SDK（参考 CarPhoneExtention trafficlight 模块）
     implementation(files("libs/light.aar"))
     testImplementation(libs.junit)
