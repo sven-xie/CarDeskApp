@@ -14,8 +14,10 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Surface
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.superserver.touch.Pointer
 import com.sven.cardesk.superserver.touch.PointersState
+import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.utils.Utils
 import java.lang.reflect.Method
 import java.util.concurrent.Executor
@@ -48,7 +50,12 @@ object ShizukuApiHelper {
     }
 
     private val mInputManager: IInputManager by lazy {
-        IInputManager.Stub.asInterface(ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input")))
+        // APP 进程可能是由 MySuperServer 的 Provider 拉起的，未经过
+        // AppInitializer 时这里补一次隐藏 API 豁免，确保 setDisplayId 可用。
+        HiddenApiAccess.allow()
+        IInputManager.Stub.asInterface(
+            ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input"))
+        )
     }
 
 
@@ -197,6 +204,26 @@ object ShizukuApiHelper {
 
     private val pointersState: PointersState = PointersState()
     private var setDisplayIdMethod: Method? = null
+
+    private fun ensureSetDisplayIdMethod(): Method? {
+        // 确保 AppInitializer 未执行时也已申请隐藏 API 豁免。
+        HiddenApiAccess.allow()
+        setDisplayIdMethod?.let { return it }
+        setDisplayIdMethod = runCatching {
+            MotionEvent::class.java.getMethod(
+                "setDisplayId",
+                Int::class.javaPrimitiveType
+            )
+        }.getOrNull() ?: runCatching {
+            // Android 15/16 上 MotionEvent 可能不再暴露该方法，回退到父类 InputEvent。
+            android.view.InputEvent::class.java.getMethod(
+                "setDisplayId",
+                Int::class.javaPrimitiveType
+            )
+        }.getOrNull()
+        return setDisplayIdMethod
+    }
+
     fun handleTouch(
         actionTemp: Int,
         x: Float,
@@ -251,17 +278,7 @@ object ShizukuApiHelper {
             0
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (setDisplayIdMethod == null) {
-                setDisplayIdMethod =
-                    MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-            }
-            setDisplayIdMethod?.invoke(event, displayId)
-            mInputManager.injectInputEvent(event, 0)
-        } else {
-            mInputManager.injectInputEvent(event, displayId)
-        }
-        event.recycle()
+        touch(event, displayId)
     }
 
 
@@ -303,17 +320,27 @@ object ShizukuApiHelper {
 
 
     fun touch(newEvent: MotionEvent, displayId: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (setDisplayIdMethod == null) {
-                setDisplayIdMethod =
-                    MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+        try {
+            // 关键：APP 进程没有隐藏 API 豁免，不能稳定调用 setDisplayId。
+            // 优先把事件交给 superServer 的 MyUserService，在 shell 进程内设置
+            // displayId 并调用 InputManager.injectInputEvent。
+            if (UserServiceClient.injectTouch(newEvent, displayId)) {
+                return
             }
-            setDisplayIdMethod?.invoke(newEvent)
+
+            // 兜底：UserService 不可用时，尝试旧的应用进程直接注入路径。
+            val method = ensureSetDisplayIdMethod()
+            if (method == null) {
+                AppLog.w("ShizukuApiHelper touch setDisplayId unavailable")
+                return
+            }
+            method.invoke(newEvent, displayId)
             mInputManager.injectInputEvent(newEvent, 0)
-        } else {
-            mInputManager.injectInputEvent(newEvent, displayId)
+        } catch (throwable: Throwable) {
+            AppLog.w("ShizukuApiHelper touch error displayId=$displayId: $throwable")
+        } finally {
+            newEvent.recycle()
         }
-        newEvent.recycle()
     }
 
 }

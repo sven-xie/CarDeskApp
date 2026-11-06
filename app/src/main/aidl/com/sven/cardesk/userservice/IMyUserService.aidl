@@ -2,6 +2,7 @@ package com.sven.cardesk.userservice;
 
 import android.content.Intent;
 import android.os.IBinder;
+import android.view.MotionEvent;
 import android.view.Surface;
 
 /**
@@ -42,4 +43,7 @@ interface IMyUserService {
 
     /** APP 进程 Binder，用于 APP 异常退出时自动释放其创建的所有 VirtualDisplay。 */
     void attachAppBinder(in IBinder appBinder) = 8;
+
+    /** 在 superServer shell 进程中设置 displayId 并注入触摸事件。 */
+    void injectTouch(in MotionEvent event, in int displayId) = 9;
 }

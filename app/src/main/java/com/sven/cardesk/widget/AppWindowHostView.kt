@@ -26,7 +26,6 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -51,6 +50,7 @@ import androidx.core.content.ContextCompat
 import com.sven.cardesk.order.RemoteAdbManager
 import com.sven.cardesk.orderassistant.OrderTypes
 import com.sven.cardesk.superserver.DisplayFlagHelper
+import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -145,7 +145,6 @@ class AppWindowHostView @JvmOverloads constructor(
                 context.checkSelfPermission("android.permission.INJECT_EVENTS") ==
                 PackageManager.PERMISSION_GRANTED
     }
-    private val rootInputExecutor = Executors.newSingleThreadExecutor()
     private val inputServerExecutor = Executors.newSingleThreadExecutor()
     private val inputSendExecutor = Executors.newSingleThreadExecutor()
     private val resizeTaskHandler = Handler(Looper.getMainLooper())
@@ -164,12 +163,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private val desktopPreferences by lazy { DesktopPreferences(context) }
     private var lastInputServerStartAt = 0L
     private var rootInjectionFallback = false
-    private var touchDownX = 0f
-    private var touchDownY = 0f
-    private var touchLastX = 0f
-    private var touchLastY = 0f
-    private var touchDownAt = 0L
-    private var touchMaxDistance = 0f
 
     init {
         isClickable = true
@@ -657,10 +650,6 @@ class AppWindowHostView @JvmOverloads constructor(
             }
         )
     }
-
-    private fun toDisplayX(x: Float): Float = (x - textureOffsetX) / textureScale
-
-    private fun toDisplayY(y: Float): Float = (y - textureOffsetY) / textureScale
 
     private fun transformToDisplay(event: MotionEvent): MotionEvent {
         val copy = MotionEvent.obtain(event)
@@ -1398,87 +1387,11 @@ class AppWindowHostView @JvmOverloads constructor(
         if (displayId <= 0) return
         if (displayWidth <= 0 || displayHeight <= 0 || width <= 0 || height <= 0) return
 
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touchDownX = event.x
-                touchDownY = event.y
-                touchDownAt = event.eventTime
-                touchMaxDistance = 0f
-            }
-
-            MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - touchDownX
-                val dy = event.y - touchDownY
-                touchMaxDistance = maxOf(touchMaxDistance, dx * dx + dy * dy)
-            }
-        }
-        touchLastX = event.x
-        touchLastY = event.y
-
-        val setDisplayId = setDisplayIdMethod
-        val injectInput = injectInputMethod
-        if (!rootInjectionFallback && directInjectionAvailable &&
-            setDisplayId != null && injectInput != null
-        ) {
-            val copy = transformToDisplay(event)
-            val injected = runCatching {
-                setDisplayId.invoke(copy, displayId)
-                injectInput.invoke(inputManager, copy, 0)
-            }.onFailure {
-                Log.d(TAG, "Direct input injection failed; using root fallback", it)
-                rootInjectionFallback = true
-            }.isSuccess
-            copy.recycle()
-            if (injected) return
-        }
-
-        if (!inputClient.isConnected()) ensureInputServer()
-        if (inputClient.isConnected()) {
-            val serverEvent = transformToDisplay(event)
-            inputSendExecutor.execute {
-                inputClient.send(serverEvent, displayId)
-                serverEvent.recycle()
-            }
-            return
-        }
-
-        when (event.actionMasked) {
-            MotionEvent.ACTION_UP ->
-                sendRootGesture(displayId, event.eventTime)
-
-            MotionEvent.ACTION_CANCEL ->
-                touchMaxDistance = 0f
-        }
-    }
-
-    private fun sendRootGesture(displayId: Int, eventTime: Long) {
-        val startX = toDisplayX(touchDownX).roundToInt()
-        val startY = toDisplayY(touchDownY).roundToInt()
-        val endX = toDisplayX(touchLastX).roundToInt()
-        val endY = toDisplayY(touchLastY).roundToInt()
-        val duration = (eventTime - touchDownAt).coerceAtLeast(0L)
-        val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        val command = when {
-            touchMaxDistance > slop * slop ->
-                "swipe $startX $startY $endX $endY ${duration.coerceIn(100L, 1000L)}"
-
-            duration >= LONG_PRESS_MS ->
-                "motionevent DOWN $startX $startY; sleep 0.6; " +
-                        "/system/bin/input -d $displayId motionevent UP $startX $startY"
-
-            else -> "tap $startX $startY"
-        }
-        runRootInput("-d $displayId $command")
-    }
-
-    private fun runRootInput(arguments: String) {
-        rootInputExecutor.execute {
-            runCatching {
-                ProcessBuilder("su", "-c", "/system/bin/input $arguments")
-                    .redirectErrorStream(true)
-                    .start()
-                    .waitFor()
-            }.onFailure { Log.d(TAG, "Root input fallback failed", it) }
+        // 统一通过 ShizukuApiHelper.touch 注入：ShizukuBinderWrapper 把
+        // IInputManager.injectInputEvent 转发到 MySuperServer 的 shell 进程执行。
+        val copy = transformToDisplay(event)
+        inputSendExecutor.execute {
+            ShizukuApiHelper.touch(copy, displayId)
         }
     }
 
@@ -1490,7 +1403,6 @@ class AppWindowHostView @JvmOverloads constructor(
     private companion object {
         const val TAG = "AppWindowHost"
         const val TASK_PIN_INTERVAL_MS = 700L
-        const val LONG_PRESS_MS = 500L
         const val INPUT_SERVER_RETRY_MS = 2000L
         const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L

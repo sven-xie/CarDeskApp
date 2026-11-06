@@ -18,7 +18,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 2
+    private const val USER_SERVICE_VERSION = 3
 
     private val lock = Any()
 
@@ -113,6 +113,17 @@ object UserServiceClient {
     fun setVirtualDisplaySurface(displayId: Int, surface: Surface) {
         runCatching { get()?.setVirtualDisplaySurface(displayId, surface) }
             .onFailure { AppLog.w("$TAG setVirtualDisplaySurface error: ${it.message}") }
+    }
+
+    /** 通过 superServer shell 进程设置 displayId 并注入触摸。 */
+    fun injectTouch(event: android.view.MotionEvent, displayId: Int): Boolean {
+        val userService = get() ?: return false
+        return runCatching {
+            userService.injectTouch(event, displayId)
+            true
+        }.onFailure {
+            AppLog.w("$TAG injectTouch error: ${it.message}")
+        }.getOrDefault(false)
     }
 
     fun releaseVirtualDisplay(displayId: Int) {

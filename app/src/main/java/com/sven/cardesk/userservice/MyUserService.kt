@@ -4,15 +4,18 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
+import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import android.view.MotionEvent
 import android.view.Surface
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.lang.reflect.Method
 
 /**
  * APP 定义的 UserService 实现。
@@ -33,6 +36,10 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     private val displays = HashMap<Int, VirtualDisplay>()
     private var appBinder: IBinder? = null
+
+    private var setDisplayIdMethod: Method? = null
+    private var injectInputEventMethod: Method? = null
+    private var inputManager: Any? = null
 
     private val appDeathRecipient = IBinder.DeathRecipient {
         Log.i(TAG, "MyUserService APP binder died, releasing all virtual displays")
@@ -137,6 +144,54 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         } catch (throwable: Throwable) {
             Log.w(TAG, "MyUserService startActivity error", throwable)
             false
+        }
+    }
+
+    /**
+     * 在 MySuperServer 的 shell 进程中设置 displayId 并注入触摸。
+     * APP 进程没有隐藏 API 豁免，不能在 APP 侧调用 setDisplayId。
+     */
+    override fun injectTouch(event: MotionEvent, displayId: Int) {
+        try {
+            var setDisplayId = setDisplayIdMethod
+            if (setDisplayId == null) {
+                setDisplayId = runCatching {
+                    MotionEvent::class.java.getMethod(
+                        "setDisplayId",
+                        Int::class.javaPrimitiveType
+                    )
+                }.getOrNull() ?: runCatching {
+                    android.view.InputEvent::class.java.getMethod(
+                        "setDisplayId",
+                        Int::class.javaPrimitiveType
+                    )
+                }.getOrNull()
+                setDisplayIdMethod = setDisplayId
+            }
+            if (setDisplayId == null) {
+                Log.w(TAG, "injectTouch setDisplayId unavailable")
+                return
+            }
+            setDisplayId.invoke(event, displayId)
+
+            var inputMethod = injectInputEventMethod
+            if (inputMethod == null || this.inputManager == null) {
+                val inputManagerClass = Class.forName("android.hardware.input.InputManager")
+                val inputManager = inputManagerClass.getMethod("getInstance").invoke(null)
+                inputMethod = inputManagerClass.getMethod(
+                    "injectInputEvent",
+                    android.view.InputEvent::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                this.inputManager = inputManager
+                this.injectInputEventMethod = inputMethod
+            }
+            val result = inputMethod.invoke(inputManager, event, 0)
+            Log.d(TAG, "injectTouch displayId=$displayId result=$result")
+        } catch (throwable: Throwable) {
+            Log.w(TAG, "injectTouch error displayId=$displayId", throwable)
+        } finally {
+            event.recycle()
         }
     }
 
