@@ -10,6 +10,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
+ ./gradlew :superserver:assembleRelease
  * MySuperServer 进程日志工具。
  *
  * <p>日志同时输出到 logcat 和文件。默认目录：
