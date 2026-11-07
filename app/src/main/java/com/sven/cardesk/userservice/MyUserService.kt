@@ -226,15 +226,81 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         dpi: Int,
         surface: Surface
     ): Int {
-        val myUid = Process.myUid()
-        Log.i(TAG, "MyUserService createVirtualDisplay uid=$myUid")
-        var flags = DisplayFlagHelper.getDisplayFlag()
-        if (myUid != 2000) {
-            flags = DisplayFlagHelper.getDisplayFlagForRoot()
+        val flags = defaultDisplayFlags()
+        Log.i(
+            TAG,
+            "MyUserService createVirtualDisplay uid=${Process.myUid()} " +
+                    "flags=0x${flags.toString(16)}"
+        )
+        return createVirtualDisplayInternal(name, width, height, dpi, surface, flags)
+    }
+
+    /**
+     * APP 显式传入 flags 的入口。
+     *
+     * <p>root 环境部署时 APP 直接传 {@link DisplayFlagHelper#getDisplayFlagForRoot()}
+     * 的返回值，让 DisplayManagerService 收到 SECURE / TRUSTED 等特权 flag。
+     * 仍通过 shell(2000) 启动的旧部署会自动降级，避免无权限时创建失败。</p>
+     */
+    override fun createVirtualDisplayWithFlags(
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        surface: Surface,
+        flags: Int
+    ): Int {
+        val effectiveFlags = if (canUsePrivilegedDisplayFlags()) {
+            flags
+        } else {
+            Log.w(
+                TAG,
+                "createVirtualDisplayWithFlags ignored privileged flags " +
+                        "uid=${Process.myUid()} flags=0x${flags.toString(16)}"
+            )
+            DisplayFlagHelper.getDisplayFlag()
         }
         Log.i(
             TAG,
-            "createVirtualDisplay name=$name ${width}x$height dpi=$dpi flags=0x${flags.toString(16)}"
+            "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
+                    "flags=0x${effectiveFlags.toString(16)}"
+        )
+        return createVirtualDisplayInternal(
+            name,
+            width,
+            height,
+            dpi,
+            surface,
+            effectiveFlags
+        )
+    }
+
+    private fun defaultDisplayFlags(): Int {
+        return if (canUsePrivilegedDisplayFlags()) {
+            DisplayFlagHelper.getDisplayFlagForRoot()
+        } else {
+            DisplayFlagHelper.getDisplayFlag()
+        }
+    }
+
+    /** 只有 root(0) / system(1000) 身份才能创建 SECURE、TRUSTED 虚拟屏。 */
+    private fun canUsePrivilegedDisplayFlags(): Boolean {
+        val uid = Process.myUid()
+        return uid == 0 || uid == 1000
+    }
+
+    private fun createVirtualDisplayInternal(
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        surface: Surface,
+        flags: Int
+    ): Int {
+        Log.i(
+            TAG,
+            "createVirtualDisplay name=$name ${width}x$height dpi=$dpi " +
+                    "flags=0x${flags.toString(16)}"
         )
         val display = createSystemVirtualDisplay(name, width, height, dpi, surface, flags)
         if (display == null) {

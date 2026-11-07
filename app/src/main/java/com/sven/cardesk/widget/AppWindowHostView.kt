@@ -444,7 +444,10 @@ class AppWindowHostView @JvmOverloads constructor(
             val displayId = runCatching {
                 UserServiceClient.createVirtualDisplay(
                     context,
-                    name, width, height, density, surface
+                    name, width, height, density, surface,
+                    // root 环境下 MySuperServer 使用 SECURE + TRUSTED 虚拟屏，
+                    // 让第三方应用带 FLAG_SECURE 的页面也能正常合成到窗口。
+                    DisplayFlagHelper.getDisplayFlagForRoot()
                 )
             }.onFailure {
                 Log.w(

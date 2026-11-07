@@ -79,8 +79,9 @@ dependencies {
 
 /**
  * 服务端最终以 APK（zip + classes.dex）形式作为 Jar 使用，
- * 复制到 app 的 raw 资源中，由 APP 通过 127.0.0.1:5555 的 ADB 推送到
- * /data/local/tmp 并用 app_process 启动。
+ * 复制到 app 的 raw 资源中。root 设备上由 RootSuperServerManager 部署到
+ * /data/adb/mycardesk 并由开机 / 看护脚本以 root app_process 常驻；
+ * 非 root 调试设备才回退到本地 ADB + /data/local/tmp。
  */
 tasks.register<Copy>("copyServerJar") {
     dependsOn("assembleRelease")

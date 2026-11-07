@@ -34,6 +34,15 @@ interface IMyUserService {
     int createVirtualDisplay(in String name, in int width, in int height,
                              in int dpi, in Surface surface) = 4;
 
+    /**
+     * 使用调用方显式指定的 VirtualDisplay flags 创建虚拟屏。
+     *
+     * <p>只有运行在 root/system 身份下的 MySuperServer 才会使用调用方传入的
+     * SECURE / TRUSTED 等特权 flag；shell 身份会自动降级为普通 flags。</p>
+     */
+    int createVirtualDisplayWithFlags(in String name, in int width, in int height,
+                                      in int dpi, in Surface surface, in int flags) = 11;
+
     void releaseVirtualDisplay(in int displayId) = 5;
 
     /** 调整 superServer 进程中的 VirtualDisplay 尺寸。 */

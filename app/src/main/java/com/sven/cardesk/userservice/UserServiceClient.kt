@@ -88,18 +88,32 @@ object UserServiceClient {
     }
 
 
-    /** 绑定（如有需要）并通过 superServer 创建 VirtualDisplay。 */
+    /**
+     * 绑定（如有需要）并通过 superServer 创建 VirtualDisplay。
+     *
+     * @param flags VirtualDisplay flags；root 环境下由 APP 直接传入
+     * [com.sven.cardesk.superserver.DisplayFlagHelper.getDisplayFlagForRoot]。
+     * superServer 会按自身 uid 决定是否接受特权 flag。
+     */
     fun createVirtualDisplay(
         context: Context,
         name: String,
         width: Int,
         height: Int,
         dpi: Int,
-        surface: Surface
+        surface: Surface,
+        flags: Int = com.sven.cardesk.superserver.DisplayFlagHelper.getDisplayFlagForRoot()
     ): Int {
         val userService = bind(context) ?: return -1
         return runCatching {
-            userService.createVirtualDisplay(name, width, height, dpi, surface)
+            userService.createVirtualDisplayWithFlags(
+                name,
+                width,
+                height,
+                dpi,
+                surface,
+                flags
+            )
         }.onFailure {
             AppLog.w("$TAG createVirtualDisplay error: ${it.message}")
         }.getOrDefault(-1)

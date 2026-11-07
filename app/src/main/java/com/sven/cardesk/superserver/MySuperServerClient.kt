@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
@@ -14,13 +15,15 @@ import java.util.concurrent.TimeUnit
 /**
  * MySuperServer 客户端。
  *
- * <p>参考 CarPhoneExtention 的 adbServer 方案：</p>
- * 1. APP 作为 ADB Host 连接设备自身的 `127.0.0.1:5555`；
- * 2. 先检查 `MySuperServer` 进程是否已启动，已启动则不再启动；
- * 3. 未启动时把 `res/raw/superserver.jar` 推送到 `/data/local/tmp`，
- *    再通过 `app_process` 启动；
- * 4. 服务端通过 ContentProvider 把 `IMySuperServer` Binder 回传给 APP；
- * 5. APP 使用 [ShizukuBinderWrapper] 以 shell/root 身份代理系统服务调用。
+ * <p>root 常驻模式（主路径）：</p>
+ * 1. [RootSuperServerManager] 通过固定内容的 root 命令部署 Jar / 看护脚本 /
+ *    开机 service.d，并启动 root 看护循环；
+ * 2. 服务端以 uid=0 常驻，通过 ContentProvider 周期性把 `IMySuperServer`
+ *    Binder 回传给 APP；
+ * 3. APP 只等待 Binder 注册，不依赖 ADB，也不需要每次重新拼 `app_process` 参数；
+ * 4. APP 使用 [ShizukuBinderWrapper] 以 root 身份代理系统服务调用。
+ *
+ * <p>非 root 调试设备保留旧 ADB 启动路径作为降级，不用于量产。</p>
  */
 object MySuperServerClient {
 
@@ -50,6 +53,14 @@ object MySuperServerClient {
 
     @Volatile
     private var autoRestart = true
+
+    /** root 常驻模式一旦启用，就不再依赖 ADB 启动服务端。 */
+    @Volatile
+    private var rootMode = false
+
+    /** 当前 APP 进程是否已经做过一次 root 服务端版本同步。 */
+    @Volatile
+    private var rootVersionSynced = false
 
     private var restartAttempts = 0
 
@@ -89,96 +100,135 @@ object MySuperServerClient {
         synchronized(attemptLock) {
             val applicationContext = context.applicationContext
             appContext = applicationContext
+
+            // 1. root 常驻模式：服务端由 /data/adb/mycardesk 下的看护脚本
+            //    或开机 service.d 启动，APP 只负责部署和等待 Binder 注册。
+            //    APP 升级后首次调用会同步一次服务端 Jar 版本。
+            if (!rootVersionSynced && isConnected()) {
+                rootVersionSynced = true
+                RootSuperServerManager.ensureStarted(applicationContext)
+            }
             if (isConnected()) {
                 return true
             }
 
-            var startedByUs = false
-            var adb: LocalAdbClient? = null
-            synchronized(startLock) {
+            if (RootSuperServerManager.ensureStarted(applicationContext)) {
+                rootMode = true
+                rootVersionSynced = true
                 if (isConnected()) {
                     return true
                 }
-                val client = adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
-                adb = client
-                if (!client.isConnected() && !client.connect()) {
-                    // 首次连接可能需要设备端授权 ADB 密钥，稍后重试一次。
-                    Thread.sleep(1_000L)
-                    if (!client.connect()) {
-                        AppLog.w("$TAG ADB 未连接，无法启动 MySuperServer")
-                        return false
-                    }
+                if (awaitBinder(timeoutMs)) {
+                    return true
                 }
-
-                binderLatch = CountDownLatch(1)
-                val running = client.isSuperServerRunning()
-                if (running) {
-                    if (BuildConfig.DEBUG) {
-                        client.runShell(
-                            "killall MySuperServer"
-                        )
-                    } else {
-                        AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
-                        return@synchronized
-                    }
-                }
-                if (!startServerLocked(client, applicationContext)) {
-                    return false
-                }
-                startedByUs = true
+                // root 模式是当前设备的唯一正式启动方式，不再回退 ADB。
+                AppLog.w("$TAG root 模式等待 MySuperServer Binder 超时")
+                return false
             }
 
-            // 刚通过 ADB shell 启动时，偶尔会出现 shell 流关闭导致进程未真正拉起。
-            // 这里短轮询进程状态；未出现则立即补一次启动，避免等满超时。
-            if (startedByUs) {
-                val client = adb ?: return false
-                var appeared = false
-                var check = 0
-                while (check < 4 && !appeared) {
-                    Thread.sleep(600L)
-                    appeared = client.isSuperServerRunning()
-                    check++
-                }
-                if (!appeared) {
-                    AppLog.w("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
-                    synchronized(startLock) {
-                        if (isConnected()) {
-                            return true
-                        }
-                        if (!client.isSuperServerRunning()) {
-                            binderLatch = CountDownLatch(1)
-                            if (!startServerLocked(client, applicationContext)) {
-                                return false
-                            }
-                        }
-                    }
-                }
+            if (rootMode) {
+                AppLog.w("$TAG root 模式不可用，停止使用 ADB 回退")
+                rootMode = false
             }
 
-            if (awaitBinder(timeoutMs)) {
+            // 2. 非 root 调试设备：保留原来的本地 ADB 启动路径作为降级。
+            AppLog.w("$TAG root 不可用，尝试旧 ADB 启动路径")
+            return ensureStartedViaAdb(applicationContext, timeoutMs)
+        }
+    }
+
+    /**
+     * 旧的非 root 启动路径。设备已经 root 时不会走到这里。
+     */
+    private fun ensureStartedViaAdb(
+        applicationContext: Context,
+        timeoutMs: Long
+    ): Boolean {
+        var startedByUs = false
+        var adb: LocalAdbClient? = null
+        synchronized(startLock) {
+            if (isConnected()) {
                 return true
             }
-
-            // 旧服务可能在我们等待期间退出（例如它来自上一次 APP 会话的 ADB shell）。
-            // 此时再检查一次进程：已退出则重新启动；仍存在则遵循“已启动不重复启动”。
-            val currentAdb = adb
-            synchronized(startLock) {
-                if (isConnected()) {
-                    return true
-                }
-                if (currentAdb != null && !currentAdb.isSuperServerRunning()) {
-                    AppLog.w("$TAG MySuperServer 在等待期间退出，重新启动")
-                    binderLatch = CountDownLatch(1)
-                    if (!startServerLocked(currentAdb, applicationContext)) {
-                        return false
-                    }
-                } else {
-                    AppLog.w("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
+            val client = adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
+            adb = client
+            if (!client.isConnected() && !client.connect()) {
+                // 首次连接可能需要设备端授权 ADB 密钥，稍后重试一次。
+                Thread.sleep(1_000L)
+                if (!client.connect()) {
+                    AppLog.w("$TAG ADB 未连接，无法启动 MySuperServer")
                     return false
                 }
             }
-            return awaitBinder(timeoutMs)
+
+            binderLatch = CountDownLatch(1)
+            val running = client.isSuperServerRunning()
+            if (running) {
+                if (BuildConfig.DEBUG) {
+                    client.runShell(
+                        "killall MySuperServer"
+                    )
+                } else {
+                    AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
+                    return@synchronized
+                }
+            }
+            if (!startServerLocked(client, applicationContext)) {
+                return false
+            }
+            startedByUs = true
         }
+
+        // 刚通过 ADB shell 启动时，偶尔会出现 shell 流关闭导致进程未真正拉起。
+        // 这里短轮询进程状态；未出现则立即补一次启动，避免等满超时。
+        if (startedByUs) {
+            val client = adb ?: return false
+            var appeared = false
+            var check = 0
+            while (check < 4 && !appeared) {
+                Thread.sleep(600L)
+                appeared = client.isSuperServerRunning()
+                check++
+            }
+            if (!appeared) {
+                AppLog.w("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
+                synchronized(startLock) {
+                    if (isConnected()) {
+                        return true
+                    }
+                    if (!client.isSuperServerRunning()) {
+                        binderLatch = CountDownLatch(1)
+                        if (!startServerLocked(client, applicationContext)) {
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+
+        if (awaitBinder(timeoutMs)) {
+            return true
+        }
+
+        // 旧服务可能在我们等待期间退出（例如它来自上一次 APP 会话的 ADB shell）。
+        // 此时再检查一次进程：已退出则重新启动；仍存在则遵循“已启动不重复启动”。
+        val currentAdb = adb
+        synchronized(startLock) {
+            if (isConnected()) {
+                return true
+            }
+            if (currentAdb != null && !currentAdb.isSuperServerRunning()) {
+                AppLog.w("$TAG MySuperServer 在等待期间退出，重新启动")
+                binderLatch = CountDownLatch(1)
+                if (!startServerLocked(currentAdb, applicationContext)) {
+                    return false
+                }
+            } else {
+                AppLog.w("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
+                return false
+            }
+        }
+        return awaitBinder(timeoutMs)
     }
 
     private fun startServerLocked(adb: LocalAdbClient, context: Context): Boolean {
@@ -339,11 +389,21 @@ object MySuperServerClient {
     // ------------------------------------------------------------------
 
     private fun awaitBinder(timeoutMs: Long): Boolean {
-        val latch = binderLatch
-        val completed = runCatching {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        }.getOrDefault(false)
-        return completed && isConnected()
+        // 轮询 isConnected() 而不是只依赖 CountDownLatch：服务端可能在我们
+        // 创建新 latch 之前就完成了注册，轮询可以避免这种竞争导致误超时。
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            if (isConnected()) {
+                return true
+            }
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0L) {
+                return isConnected()
+            }
+            runCatching {
+                binderLatch.await(minOf(remaining, 500L), TimeUnit.MILLISECONDS)
+            }
+        }
     }
 
     private fun scheduleRestart() {
