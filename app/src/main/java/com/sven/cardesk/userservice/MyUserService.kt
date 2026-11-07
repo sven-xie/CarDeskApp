@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -164,12 +165,12 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         injectInputEvent(event, displayId)
     }
 
-    private fun injectInputEvent(event: android.view.InputEvent, displayId: Int): Boolean {
+    private fun injectInputEvent(event: InputEvent, displayId: Int): Boolean {
         return try {
             var setDisplayId = setDisplayIdMethod
             if (setDisplayId == null) {
                 setDisplayId = runCatching {
-                    android.view.InputEvent::class.java.getMethod(
+                    InputEvent::class.java.getMethod(
                         "setDisplayId",
                         Int::class.javaPrimitiveType
                     )
@@ -200,7 +201,17 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
                 this.injectInputEventMethod = inputMethod
             }
             val result = inputMethod.invoke(inputManager, event, 0)
-            Log.d(TAG, "injectInputEvent displayId=$displayId result=$result")
+            Log.d(
+                TAG, "injectInputEvent displayId=$displayId action=${
+                    if (event is MotionEvent) {
+                        event.action
+                    } else if (event is KeyEvent) {
+                        event.action
+                    } else {
+                        -1
+                    }
+                } result=$result"
+            )
             result == true
         } catch (throwable: Throwable) {
             Log.w(TAG, "injectInputEvent error displayId=$displayId", throwable)

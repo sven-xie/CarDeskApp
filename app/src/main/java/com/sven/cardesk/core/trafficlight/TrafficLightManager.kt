@@ -5,7 +5,6 @@ import android.location.Location
 import android.location.LocationListener
 import android.os.Handler
 import android.os.Looper
-import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.utils.DeviceIdUtil
@@ -129,16 +128,8 @@ object TrafficLightManager {
 
         val now = System.currentTimeMillis()
         if (deviceId <= 0L || expireTime - now < ACTIVATE_AHEAD_MS) {
-            val token = LoginStore.token(context)
-            if (token.isNullOrBlank()) {
-                AppLog.w("TrafficLightManager 未登录，跳过红绿灯服务激活")
-                return
-            }
             val deviceUUID = DeviceIdUtil.getAndroidId()
-            val activeData = TrafficLightRepository.activate(
-                deviceUUID,
-                token
-            )
+            val activeData = TrafficLightRepository.activate(deviceUUID)
             if (activeData != null) {
                 deviceId = activeData.deviceId
                 expireTime = activeData.expireTime

@@ -148,7 +148,6 @@ interface MemberApi {
 
     @POST("cardesk/car/activeTraffic")
     suspend fun activeTraffic(
-        @Header("token") token: String?,
         @Body request: TrafficActiveRequest
     ): TrafficActiveEnvelope
 

@@ -2,6 +2,8 @@ package com.sven.cardesk.account
 
 import android.content.Context
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.LoginStateChangedEvent
+import org.greenrobot.eventbus.EventBus
 
 object LoginStore {
 
@@ -49,6 +51,8 @@ object LoginStore {
             .putString(KEY_NICKNAME, nickname)
             .putString(KEY_AVATAR, avatar)
             .apply()
+        AuthExpiredHandler.reset()
+        EventBus.getDefault().post(LoginStateChangedEvent(true))
         AppLog.i("LoginStore 登录信息已保存")
     }
 

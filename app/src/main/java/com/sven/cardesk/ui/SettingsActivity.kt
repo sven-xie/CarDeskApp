@@ -52,6 +52,7 @@ import com.sven.cardesk.orderassistant.OrderTypes
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.LoginStateChangedEvent
 import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.update.AppUpdateManager
 import com.sven.cardesk.update.UpdateRepository
@@ -65,6 +66,9 @@ import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MaxHeightScrollView
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -178,6 +182,16 @@ class SettingsActivity : AppCompatActivity() {
         updateBackgroundUi()
     }
 
+    override fun onStart() {
+        super.onStart()
+        EventBus.getDefault().register(this)
+    }
+
+    override fun onStop() {
+        EventBus.getDefault().unregister(this)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (!privacyReady) return
@@ -187,6 +201,16 @@ class SettingsActivity : AppCompatActivity() {
         updateSecondaryStatus()
         updateBackgroundUi()
         updateOrderAssistantUi()
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onLoginStateChanged(event: LoginStateChangedEvent) {
+        if (!privacyReady) return
+        lastMemberRefreshAt = 0L
+        updateAccount()
+        if (event.loggedIn) {
+            refreshMemberInfo()
+        }
     }
 
     override fun onPause() {
@@ -710,7 +734,8 @@ class SettingsActivity : AppCompatActivity() {
                     if (success) {
                         clearLocalAccount()
                         toast(getString(R.string.settings_account_delete_success))
-                    } else {
+                    } else if (LoginStore.isLoggedIn(this@SettingsActivity)) {
+                        // 1001 已由 AuthExpiredHandler 统一弹窗引导重新登录，避免重复提示。
                         toast(getString(R.string.settings_account_delete_failed))
                     }
                 }
