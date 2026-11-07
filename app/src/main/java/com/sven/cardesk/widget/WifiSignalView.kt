@@ -61,13 +61,28 @@ class WifiSignalView @JvmOverloads constructor(
         val centerX = (left + right) / 2f
         val centerY = bottom - size * 0.08f
 
+        val inactiveColor = ColorUtils.setAlphaComponent(iconColor, INACTIVE_ALPHA)
         if (!connected || level <= 0) {
-            drawNoSignal(canvas, centerX, (top + bottom) / 2f, size)
+            // 未连接 / 无信号：先画完整但变淡的 WiFi 图标，再叠加 X，
+            // 避免只剩一个孤立的 X。
+            drawWifiShape(canvas, centerX, centerY, size, 0, inactiveColor, inactiveColor)
+            drawNoSignalCross(canvas, centerX, (top + bottom) / 2f, size)
             return
         }
 
+        drawWifiShape(canvas, centerX, centerY, size, level, iconColor, inactiveColor)
+    }
+
+    private fun drawWifiShape(
+        canvas: Canvas,
+        centerX: Float,
+        centerY: Float,
+        size: Float,
+        activeLevel: Int,
+        activeColor: Int,
+        inactiveColor: Int
+    ) {
         paint.strokeWidth = max(dp(1.8f), size * 0.08f)
-        val inactiveColor = ColorUtils.setAlphaComponent(iconColor, INACTIVE_ALPHA)
         val dotRadius = max(dp(1.4f), size * 0.07f)
         // 外圈半径大于视图宽度的一半，弧线会被左右裁切，
         // 视觉上才能像系统 WiFi 图标一样铺满整个图标区域。
@@ -83,18 +98,18 @@ class WifiSignalView @JvmOverloads constructor(
                 centerX + radius,
                 centerY + radius
             )
-            paint.color = if (index < level) iconColor else inactiveColor
+            paint.color = if (index < activeLevel) activeColor else inactiveColor
             canvas.drawArc(arcRect, ARC_START_ANGLE, ARC_SWEEP_ANGLE, false, paint)
         }
 
         paint.style = Paint.Style.FILL
-        paint.color = iconColor
+        paint.color = if (activeLevel > 0) activeColor else inactiveColor
         canvas.drawCircle(centerX, centerY, dotRadius, paint)
         paint.style = Paint.Style.STROKE
     }
 
-    private fun drawNoSignal(canvas: Canvas, centerX: Float, centerY: Float, size: Float) {
-        val half = size * 0.26f
+    private fun drawNoSignalCross(canvas: Canvas, centerX: Float, centerY: Float, size: Float) {
+        val half = size * 0.23f
         paint.color = iconColor
         paint.strokeWidth = max(dp(1.8f), size * 0.10f)
         canvas.drawLine(

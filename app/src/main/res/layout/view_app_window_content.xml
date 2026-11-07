@@ -116,6 +116,44 @@
 
     </LinearLayout>
 
+    <!-- 窗口正在打开第三方应用时的加载态；不展示“猜你喜欢 / 全部应用”占位。 -->
+    <LinearLayout
+        android:id="@+id/launchLoading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_window_loading"
+        android:clickable="false"
+        android:focusable="false"
+        android:gravity="center"
+        android:minWidth="112dp"
+        android:minHeight="112dp"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="20dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <com.sven.cardesk.widget.WaveLoadingView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="center_horizontal" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/launchLoadingText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/window_opening"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/orderAssistantStatusBar"
         android:layout_width="match_parent"

@@ -152,6 +152,7 @@
     <string name="window_resize_hint_horizontal">左右拖动调整窗口大小</string>
     <string name="window_resize_hint_vertical">上下拖动调整窗口大小</string>
     <string name="window_reorder_hint">拖动窗口可交换窗口位置</string>
+    <string name="window_opening">正在加载</string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
 
@@ -357,7 +358,6 @@
     <string name="secondary_subtitle">请在主屏选择要打开的应用</string>
     <string name="secondary_window_label">副屏应用区域</string>
 
-    <string name="window_launch_compat">正在兼容启动 %1$s…</string>
     <string name="feature_coming_soon">该功能将在后续版本开放</string>
     <string name="power_dialog_title">电源</string>
     <string name="power_dialog_message">电源操作需要系统权限，当前版本仅保留入口。</string>

@@ -115,6 +115,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var appLaunchFailed = false
+    private var launchInProgress = false
     private var quickLaunchEnabled = true
     private var windowLandscape = false
     private var pendingWindowRestore: String? = null
@@ -139,6 +140,8 @@ class AppWindowHostView @JvmOverloads constructor(
     private var latestResizeHeight = 0
     private val launchCompatExecutor = Executors.newSingleThreadExecutor()
     private var pendingLaunchVerify: Runnable? = null
+    private var pendingLoadingHide: Runnable? = null
+    private var launchLoadingStartedAt = 0L
     private val orderGestureExecutor = Executors.newSingleThreadExecutor()
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -224,9 +227,9 @@ class AppWindowHostView @JvmOverloads constructor(
         requestedPackage = packageName
         requestedLabel = label ?: resolveLabel(packageName)
         AppLog.i("AppWindowHostView 绑定应用 $packageName label=$requestedLabel")
-        // TextureView 必须可见才能获取 SurfaceTexture；
-        // 虚拟屏会在 onSurfaceTextureAvailable 中基于该 surface 创建。
-        content.appTexture.visibility = View.VISIBLE
+        // 打开过程中不再展示“猜你喜欢 / 全部应用”占位，改为加载动画。
+        // TextureView 仍需可见以获得 SurfaceTexture。
+        showLaunchLoading()
         onAppChanged?.invoke(requestedLabel)
         if (currentPackage == packageName && virtualDisplayDisplayId > 0) {
             launchRequestedApp()
@@ -247,6 +250,7 @@ class AppWindowHostView @JvmOverloads constructor(
     fun clearApp() {
         cancelLaunchVerification()
         AppLog.i("AppWindowHostView 解绑应用 ${currentPackageName}")
+        hideLaunchLoading()
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
@@ -686,6 +690,13 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderStatus.visibility = View.GONE
         content.placeholderAppIcon.visibility = View.GONE
         onAppChanged?.invoke(label)
+        if (launchInProgress) {
+            // startActivity 返回不代表应用已经画出第一帧；继续显示加载动画，
+            // 等内容不再为黑屏（或超时）后再隐藏。
+            hideLaunchLoadingWhenContentReady(packageName, displayId)
+        } else {
+            hideLaunchLoading()
+        }
         AppLog.i("AppWindowHostView 显示应用 $packageName 于虚拟屏 displayId=$displayId")
     }
 
@@ -739,9 +750,8 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private fun launchWithCompatibility(packageName: String, label: String, displayId: Int) {
         cancelLaunchVerification()
-        content.placeholderStatus.text =
-            context.getString(R.string.window_launch_compat, label)
-        content.placeholderStatus.visibility = View.VISIBLE
+        // 兼容启动阶段继续显示加载动画，不再显示应用占位 / 兼容启动文字。
+        showLaunchLoading()
         launchCompatExecutor.execute {
             if (requestedPackage != packageName) return@execute
             val outcome = ScrcpyAppLauncher.launch(context, packageName, displayId)
@@ -788,8 +798,11 @@ class AppWindowHostView @JvmOverloads constructor(
         pendingLaunchVerify = null
     }
 
-    private fun isWindowContentBlank(): Boolean {
-        val bitmap = orderCaptureBitmap() ?: return true
+    private fun isWindowContentBlank(
+        targetWidth: Int = 0,
+        targetHeight: Int = 0
+    ): Boolean {
+        val bitmap = orderCaptureBitmap(targetWidth, targetHeight) ?: return true
         return try {
             val stepX = maxOf(1, bitmap.width / BLANK_CHECK_SAMPLE)
             val stepY = maxOf(1, bitmap.height / BLANK_CHECK_SAMPLE)
@@ -958,7 +971,7 @@ class AppWindowHostView @JvmOverloads constructor(
     fun setQuickLaunchEnabled(enabled: Boolean) {
         if (quickLaunchEnabled == enabled) return
         quickLaunchEnabled = enabled
-        if (currentPackage == null && !appLaunchFailed) {
+        if (!launchInProgress && currentPackage == null && !appLaunchFailed) {
             if (enabled) showQuickLaunch() else showEmptyWindowPlaceholder()
         }
     }
@@ -976,6 +989,8 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun updateQuickLaunchLayout() {
+        // 应用正在打开时保持加载动画，尺寸变化 / 快捷应用刷新不得切回占位。
+        if (launchInProgress) return
         if (currentPackage == null && !quickLaunchEnabled && !appLaunchFailed) {
             showEmptyWindowPlaceholder()
             return
@@ -1045,7 +1060,70 @@ class AppWindowHostView @JvmOverloads constructor(
         quickLaunchAdapter.updateMetrics(iconSize, itemWidth, itemPadding, gap)
     }
 
+    /**
+     * 显示“正在打开中”加载态。
+     *
+     * <p>打开第三方应用期间隐藏“猜你喜欢 / 全部应用”占位，只保留
+     * TextureView 与加载动画，避免用户看到错误的应用选择占位。</p>
+     */
+    private fun showLaunchLoading() {
+        pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLoadingHide = null
+        launchLoadingStartedAt = SystemClock.elapsedRealtime()
+        launchInProgress = true
+        appLaunchFailed = false
+        content.appTexture.visibility = View.VISIBLE
+        content.appPlaceholder.visibility = View.GONE
+        content.placeholderStatus.visibility = View.GONE
+        content.placeholderAppIcon.visibility = View.GONE
+        content.launchLoadingText.text = context.getString(R.string.window_opening)
+        content.launchLoading.visibility = View.VISIBLE
+    }
+
+    private fun hideLaunchLoading() {
+        pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLoadingHide = null
+        launchInProgress = false
+        content.launchLoading.visibility = View.GONE
+    }
+
+    /**
+     * 应用启动成功但首帧可能还没画出。短轮询 TextureView：
+     * 有内容后隐藏加载动画；超过上限（应用黑屏 / 启动失败）也隐藏，
+     * 交给 launch verification 显示错误提示。
+     */
+    private fun hideLaunchLoadingWhenContentReady(packageName: String, displayId: Int) {
+        pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
+        val startedAt = launchLoadingStartedAt
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!launchInProgress ||
+                    requestedPackage != packageName ||
+                    virtualDisplayDisplayId != displayId
+                ) {
+                    return
+                }
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                val contentReady = content.appTexture.isAvailable &&
+                        !isWindowContentBlank(
+                            LOADING_SAMPLE_SIZE,
+                            LOADING_SAMPLE_SIZE
+                        )
+                if ((contentReady && elapsed >= LOADING_MIN_SHOW_MS) ||
+                    elapsed >= LOADING_MAX_SHOW_MS
+                ) {
+                    hideLaunchLoading()
+                    return
+                }
+                launchTaskHandler.postDelayed(this, LOADING_CHECK_INTERVAL_MS)
+            }
+        }
+        pendingLoadingHide = runnable
+        launchTaskHandler.postDelayed(runnable, LOADING_CHECK_INTERVAL_MS)
+    }
+
     private fun showQuickLaunch() {
+        hideLaunchLoading()
         appLaunchFailed = false
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = View.VISIBLE
@@ -1062,6 +1140,7 @@ class AppWindowHostView @JvmOverloads constructor(
      * 非最后一个窗口的空白状态：不展示“猜你喜欢”，只提示点击选择应用。
      */
     private fun showEmptyWindowPlaceholder() {
+        hideLaunchLoading()
         appLaunchFailed = false
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = View.VISIBLE
@@ -1081,6 +1160,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private fun showLaunchError(packageName: String?, titleRes: Int) {
+        hideLaunchLoading()
         appLaunchFailed = true
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = View.VISIBLE
@@ -1371,6 +1451,10 @@ class AppWindowHostView @JvmOverloads constructor(
         const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L
         const val LAUNCH_VERIFY_DELAY_MS = 4_000L
+        const val LOADING_MIN_SHOW_MS = 450L
+        const val LOADING_MAX_SHOW_MS = 5_000L
+        const val LOADING_CHECK_INTERVAL_MS = 150L
+        const val LOADING_SAMPLE_SIZE = 96
         const val BLANK_CHECK_SAMPLE = 20
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
         const val TARGET_WINDOW_WIDTH_DP = 360f
