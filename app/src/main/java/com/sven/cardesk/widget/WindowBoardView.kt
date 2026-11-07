@@ -702,7 +702,6 @@ class WindowBoardView @JvmOverloads constructor(
             val maxWindowWidth = (availableHeight * MAX_WINDOW_RATIO).toInt()
             val minWindowWidth = (availableHeight * MIN_WINDOW_RATIO).toInt()
             val widths = IntArray(state.itemCount)
-            val heights = IntArray(state.itemCount)
             val starts = IntArray(state.itemCount)
             var cursor = 0
             for (index in 0 until state.itemCount) {
@@ -716,9 +715,17 @@ class WindowBoardView @JvmOverloads constructor(
                         .coerceIn(minWindowWidth, maxWindowWidth)
                 }
                 val landscape = !lastEmpty && items.getOrNull(index)?.landscape == true
-                // 横屏尺寸 = 竖屏尺寸宽高互换。
-                widths[index] = if (landscape) availableHeight else portraitWidth
-                heights[index] = if (landscape) portraitWidth else availableHeight
+                // 横屏时高度保持竖屏高度不变，宽度按竖屏比例倒置：
+                // landscapeWidth / landscapeHeight = portraitHeight / portraitWidth
+                widths[index] = if (landscape) {
+                    val invertedWidth = (
+                            availableHeight.toLong() * availableHeight /
+                                    portraitWidth.coerceAtLeast(1)
+                            ).toInt()
+                    invertedWidth.coerceAtMost(availableWidth)
+                } else {
+                    portraitWidth
+                }
                 cursor += widths[index] + gap
             }
             pageStarts = starts
@@ -750,11 +757,10 @@ class WindowBoardView @JvmOverloads constructor(
                 val view = recycler.getViewForPosition(index)
                 addView(view)
                 val childWidth = widths[index]
-                val childHeight = heights[index]
+                val childHeight = availableHeight
                 measureExact(view, childWidth, childHeight)
                 val left = paddingLeft + starts[index] - scrollOffset
-                // 横屏窗口高度小于窗口板时垂直居中。
-                val top = paddingTop + (availableHeight - childHeight) / 2
+                val top = paddingTop
                 layoutDecoratedWithMargins(
                     view,
                     left,
