@@ -1451,9 +1451,9 @@ class AppWindowHostView @JvmOverloads constructor(
         const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L
         const val LAUNCH_VERIFY_DELAY_MS = 4_000L
-        const val LOADING_MIN_SHOW_MS = 450L
+        const val LOADING_MIN_SHOW_MS = 200L
         const val LOADING_MAX_SHOW_MS = 5_000L
-        const val LOADING_CHECK_INTERVAL_MS = 150L
+        const val LOADING_CHECK_INTERVAL_MS = 50L
         const val LOADING_SAMPLE_SIZE = 96
         const val BLANK_CHECK_SAMPLE = 20
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
