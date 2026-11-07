@@ -183,12 +183,12 @@ class ActionBarUiManager(
 
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 22f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 22f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 22f, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftCountdown, 24, 24, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightCountdown, 24, 24, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightCountdown, 24, 24, scale)
+        setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 32f, scale)
+        setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 32f, scale)
+        setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 32f, scale)
+        resizeView(dockBindings.traffic.dockTrafficLeftCountdown, 40, 34, scale)
+        resizeView(dockBindings.traffic.dockTrafficStraightCountdown, 40, 34, scale)
+        resizeView(dockBindings.traffic.dockTrafficRightCountdown, 40, 34, scale)
 
         applyStyle()
         val horizontalPadding = dp(10f * scale)
