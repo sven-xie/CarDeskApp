@@ -29,40 +29,48 @@
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/quickLaunchTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="@string/quick_launch_title"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
-        <FrameLayout
+        <LinearLayout
+            android:id="@+id/llLikeMaybeContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="80dp">
+            android:orientation="vertical">
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/quickLaunchList"
+            <TextView
+                android:id="@+id/quickLaunchTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
-                android:layout_marginTop="10dp"
-                android:clipToPadding="false"
-                android:overScrollMode="never" />
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/quick_launch_title"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
-            <TextView
-                android:id="@+id/quickLaunchEmpty"
-                android:layout_width="wrap_content"
+            <FrameLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="@string/quick_launch_empty"
-                android:textColor="@color/text_tertiary"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:minHeight="80dp">
 
-        </FrameLayout>
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/quickLaunchList"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="10dp"
+                    android:clipToPadding="false"
+                    android:overScrollMode="never" />
+
+                <TextView
+                    android:id="@+id/quickLaunchEmpty"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/quick_launch_empty"
+                    android:textColor="@color/text_tertiary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+            </FrameLayout>
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/allAppsRow"

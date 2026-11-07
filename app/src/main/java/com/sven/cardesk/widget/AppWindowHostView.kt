@@ -424,28 +424,6 @@ class AppWindowHostView @JvmOverloads constructor(
             surface = displaySurface
         }
 
-        val secureTrustedFlags = systemDisplayFlags(includeFocus = true)
-        val secureFlags = systemDisplayFlags(includeFocus = false)
-        val secureNoTrustFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-//                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                FLAG_SUPPORTS_TOUCH or
-                FLAG_DESTROY_CONTENT_ON_REMOVAL
-        val compatibleFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                FLAG_SUPPORTS_TOUCH or
-                FLAG_DESTROY_CONTENT_ON_REMOVAL
-        val privateFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                FLAG_SUPPORTS_TOUCH or
-                FLAG_DESTROY_CONTENT_ON_REMOVAL
-        val attempts = linkedSetOf(
-            secureTrustedFlags,
-            secureFlags,
-            secureNoTrustFlags,
-            compatibleFlags,
-            privateFlags
-        )
-
         creatingVirtualDisplay = true
         val generation = ++displayCreateGeneration
         launchCompatExecutor.execute {
@@ -525,30 +503,6 @@ class AppWindowHostView @JvmOverloads constructor(
             .coerceIn(MIN_WINDOW_DENSITY_DPI, MAX_WINDOW_DENSITY_DPI)
     }
 
-    private fun systemDisplayFlags(includeFocus: Boolean): Int {
-        // 与 CarPhoneExtention 的 flag 组合/版本守卫保持一致。在旧 ROM 上
-        // 传入特定版本才有的 flag（尤其是 OWN_FOCUS / DEVICE_DISPLAY_GROUP / TRUSTED）
-        // 会被 DisplayManager 拒绝，并导致虚拟屏创建失败。
-        var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                FLAG_SUPPORTS_TOUCH or
-                FLAG_DESTROY_CONTENT_ON_REMOVAL
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            flags = flags or
-                    FLAG_TRUSTED or
-                    FLAG_OWN_DISPLAY_GROUP or
-                    FLAG_ALWAYS_UNLOCKED or
-                    FLAG_TOUCH_FEEDBACK_DISABLED
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                flags = flags or FLAG_DEVICE_DISPLAY_GROUP
-                if (includeFocus) {
-                    flags = flags or FLAG_OWN_FOCUS
-                }
-            }
-        }
-        return flags
-    }
 
     private fun resizeVirtualDisplay(width: Int, height: Int) {
         if (resizeDeferred || width <= 0 || height <= 0) return
