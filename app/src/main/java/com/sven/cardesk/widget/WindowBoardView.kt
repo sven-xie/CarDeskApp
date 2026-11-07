@@ -40,7 +40,8 @@ class WindowBoardView @JvmOverloads constructor(
     private data class WindowItem(
         val id: Long,
         val binding: WindowAppBinding,
-        var packageName: String? = null
+        var packageName: String? = null,
+        var landscape: Boolean = false
     ) : BaseBean()
 
     private val windowAdapter = WindowAdapter()
@@ -300,6 +301,7 @@ class WindowBoardView @JvmOverloads constructor(
             }
         addWindowItem(null)
         ratios = normalize(newRatios, items.size)
+        updateQuickLaunchVisibility()
         windowAdapter.notifyDataSetChanged()
         updateOrientation()
         post {
@@ -318,6 +320,7 @@ class WindowBoardView @JvmOverloads constructor(
         setupBinding(item)
         items.add(item)
         if (items.size > maxWindows) maxWindows = items.size
+        updateQuickLaunchVisibility()
         windowAdapter.notifyItemInserted(items.lastIndex)
         AppLog.i("WindowBoardView 添加窗口 index=${items.lastIndex} packageName=$packageName 窗口总数=${items.size}")
     }
@@ -417,6 +420,7 @@ class WindowBoardView @JvmOverloads constructor(
         if (index in ratios.indices) {
             ratios = ratios.filterIndexed { ratioIndex, _ -> ratioIndex != index }.toFloatArray()
         }
+        updateQuickLaunchVisibility()
         windowAdapter.notifyItemRemoved(index)
         AppLog.i("WindowBoardView 移除窗口 index=$index packageName=${item.packageName} 剩余窗口数=${items.size}")
     }
@@ -553,9 +557,21 @@ class WindowBoardView @JvmOverloads constructor(
         }
         binding.appWindowHost.onAppChanged = {
             item.packageName = binding.appWindowHost.currentPackageName
+            if (item.packageName == null && item.landscape) {
+                item.landscape = false
+                binding.appWindowHost.setWindowLandscape(false)
+                recycler.requestLayout()
+            }
             updateDragHandleVisibility(item)
             recycler.invalidateItemDecorations()
             onAppChanged?.invoke(items.indexOf(item), binding)
+        }
+        binding.appWindowHost.onWindowOrientationChanged = { landscape ->
+            val index = items.indexOf(item)
+            if (index >= 0) {
+                setWindowLandscape(index, landscape)
+                scrollToWindow(index)
+            }
         }
         updateDragHandleVisibility(item)
         binding.windowDragHandle.setOnClickListener {
@@ -589,6 +605,32 @@ class WindowBoardView @JvmOverloads constructor(
     private fun isQuickLaunchIndex(index: Int): Boolean =
         index == items.lastIndex &&
                 items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
+
+    /**
+     * “猜你喜欢”只允许出现在最后一个固定窗口，其余新开窗口保持空白提示。
+     */
+    private fun updateQuickLaunchVisibility() {
+        val lastIndex = items.lastIndex
+        items.forEachIndexed { index, item ->
+            item.binding.appWindowHost.setQuickLaunchEnabled(index == lastIndex)
+        }
+    }
+
+    fun isWindowLandscape(index: Int): Boolean = items.getOrNull(index)?.landscape == true
+
+    fun setWindowLandscape(index: Int, landscape: Boolean) {
+        val item = items.getOrNull(index) ?: return
+        val target = landscape && item.packageName != null && index != items.lastIndex
+        if (item.landscape == target) return
+        item.landscape = target
+        item.binding.appWindowHost.setWindowLandscape(target)
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+        AppLog.i(
+            "WindowBoardView 应用方向变化 index=$index landscape=$target " +
+                    "packageName=${item.packageName}"
+        )
+    }
 
     fun enableWindowShadows() {
         if (windowShadowsEnabled) return
@@ -660,18 +702,23 @@ class WindowBoardView @JvmOverloads constructor(
             val maxWindowWidth = (availableHeight * MAX_WINDOW_RATIO).toInt()
             val minWindowWidth = (availableHeight * MIN_WINDOW_RATIO).toInt()
             val widths = IntArray(state.itemCount)
+            val heights = IntArray(state.itemCount)
             val starts = IntArray(state.itemCount)
             var cursor = 0
             for (index in 0 until state.itemCount) {
                 starts[index] = cursor
                 val lastEmpty = index == state.itemCount - 1 &&
                         items.getOrNull(index)?.binding?.appWindowHost?.currentPackageName == null
-                widths[index] = if (useDefaultWidths || lastEmpty) {
+                val portraitWidth = if (useDefaultWidths || lastEmpty) {
                     defaultWidth
                 } else {
                     (availableWidth * normalized[index]).roundToInt()
                         .coerceIn(minWindowWidth, maxWindowWidth)
                 }
+                val landscape = !lastEmpty && items.getOrNull(index)?.landscape == true
+                // 横屏尺寸 = 竖屏尺寸宽高互换。
+                widths[index] = if (landscape) availableHeight else portraitWidth
+                heights[index] = if (landscape) portraitWidth else availableHeight
                 cursor += widths[index] + gap
             }
             pageStarts = starts
@@ -703,10 +750,11 @@ class WindowBoardView @JvmOverloads constructor(
                 val view = recycler.getViewForPosition(index)
                 addView(view)
                 val childWidth = widths[index]
-                val childHeight = availableHeight
+                val childHeight = heights[index]
                 measureExact(view, childWidth, childHeight)
                 val left = paddingLeft + starts[index] - scrollOffset
-                val top = paddingTop
+                // 横屏窗口高度小于窗口板时垂直居中。
+                val top = paddingTop + (availableHeight - childHeight) / 2
                 layoutDecoratedWithMargins(
                     view,
                     left,
@@ -780,6 +828,7 @@ class WindowBoardView @JvmOverloads constructor(
                 }
                 ratios[to] = ratio
             }
+            updateQuickLaunchVisibility()
             notifyItemMoved(from, to)
             recycler.requestLayout()
         }
@@ -894,6 +943,9 @@ class WindowBoardView @JvmOverloads constructor(
             )
             for (index in 0 until parent.childCount - 1) {
                 val child = parent.getChildAt(index) ?: continue
+                val position = parent.getChildAdapterPosition(child)
+                if (position == RecyclerView.NO_POSITION) continue
+                if (items.getOrNull(position)?.landscape == true) continue
                 val active = resizingIndex == index
                 if (active) {
                     paint.style = Paint.Style.FILL
@@ -923,7 +975,7 @@ class WindowBoardView @JvmOverloads constructor(
                     )
                 } else {
                     val x = (child.right + gap / 2f).coerceAtMost(parent.width - dpFloat(2f))
-                    val y = parent.height / 2f
+                    val y = (child.top + child.bottom) / 2f
                     c.drawRoundRect(
                         RectF(
                             x - thickness / 2f,
@@ -949,6 +1001,9 @@ class WindowBoardView @JvmOverloads constructor(
             )
             for (index in 0 until recycler.childCount - 1) {
                 val child = recycler.getChildAt(index) ?: continue
+                val position = recycler.getChildAdapterPosition(child)
+                if (position == RecyclerView.NO_POSITION) continue
+                if (items.getOrNull(position)?.landscape == true) continue
                 if (orientationVertical) {
                     val handleY =
                         (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
@@ -958,8 +1013,9 @@ class WindowBoardView @JvmOverloads constructor(
                 } else {
                     val handleX =
                         (child.right + gap / 2f).coerceAtMost(recycler.width - dpFloat(2f))
+                    val handleY = (child.top + child.bottom) / 2f
                     if (abs(x - handleX) <= hit &&
-                        abs(y - recycler.height / 2f) <= length / 2f
+                        abs(y - handleY) <= length / 2f
                     ) return index
                 }
             }

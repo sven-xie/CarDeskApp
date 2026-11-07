@@ -176,10 +176,12 @@ class WindowUiManager(
     }
 
     fun updateQuickLaunchForEmptyWindows(apps: List<AppInfo>) {
-        windowBindings.forEachIndexed { index, window ->
-            if (preferences.windowPackage(index).isNullOrBlank()) {
-                window.appWindowHost.setQuickLaunchApps(apps)
-            }
+        // 只有最后一个固定窗口展示“猜你喜欢”。
+        val lastIndex = board.windowCount - 1
+        if (lastIndex < 0) return
+        val window = windowBindings.getOrNull(lastIndex) ?: return
+        if (window.appWindowHost.currentPackageName == null) {
+            window.appWindowHost.setQuickLaunchApps(apps)
         }
     }
 

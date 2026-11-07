@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -69,6 +70,7 @@ class AppWindowHostView @JvmOverloads constructor(
     var onQuickLaunchApp: ((AppInfo) -> Unit)? = null
     var onAllAppsClick: (() -> Unit)? = null
     var onAppChanged: ((String?) -> Unit)? = null
+    var onWindowOrientationChanged: ((Boolean) -> Unit)? = null
 
     private val content = ViewAppWindowContentBinding.inflate(
         LayoutInflater.from(context),
@@ -113,6 +115,8 @@ class AppWindowHostView @JvmOverloads constructor(
     private var resizeDeferred = false
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var appLaunchFailed = false
+    private var quickLaunchEnabled = true
+    private var windowLandscape = false
     private var pendingWindowRestore: String? = null
     private val quickLaunchAdapter = QuickLaunchAdapter { app ->
         onQuickLaunchApp?.invoke(app)
@@ -136,6 +140,11 @@ class AppWindowHostView @JvmOverloads constructor(
     private val launchCompatExecutor = Executors.newSingleThreadExecutor()
     private var pendingLaunchVerify: Runnable? = null
     private val orderGestureExecutor = Executors.newSingleThreadExecutor()
+    private val displayManager =
+        context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private var displayListenerRegistered = false
+    private var orientationCheckRunnable: Runnable? = null
+    private var lastOrientationChangeAt = 0L
     private val tipHandler = Handler(Looper.getMainLooper())
     private val launchTaskHandler = Handler(Looper.getMainLooper())
     private var tipHideRunnable: Runnable? = null
@@ -243,7 +252,7 @@ class AppWindowHostView @JvmOverloads constructor(
         requestedLabel = null
         pendingWindowRestore = null
         releaseVirtualDisplay()
-        showQuickLaunch()
+        if (quickLaunchEnabled) showQuickLaunch() else showEmptyWindowPlaceholder()
         onAppChanged?.invoke(null)
     }
 
@@ -327,6 +336,8 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        registerDisplayListener()
+        scheduleDisplayOrientationCheck()
         if (content.appTexture.isAvailable && outputSurface == null && width > 0 && height > 0) {
             val surfaceTexture = content.appTexture.surfaceTexture ?: return
             hostWidth = width
@@ -344,6 +355,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        unregisterDisplayListener()
         releaseVirtualDisplay()
         outputSurface?.release()
         outputSurface = null
@@ -390,7 +402,7 @@ class AppWindowHostView @JvmOverloads constructor(
         displayWidth = targetWidth
         displayHeight = targetHeight
         updateSurfaceBufferSize()
-        virtualDisplayDensity = displayDensityDpi(targetWidth)
+        virtualDisplayDensity = displayDensityDpi(targetWidth, targetHeight)
         val width = targetWidth
         val height = targetHeight
         val density = virtualDisplayDensity
@@ -485,6 +497,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
                             "displayId=$createdDisplayId"
                 )
+                scheduleDisplayOrientationCheck()
                 notifyOrderAssistantSizeChanged(oldWidth, oldHeight, width, height)
 
                 val phonePushVideoInfo =
@@ -496,9 +509,10 @@ class AppWindowHostView @JvmOverloads constructor(
         }
     }
 
-    private fun displayDensityDpi(widthPx: Int): Int {
-        if (widthPx <= 0) return resources.displayMetrics.densityDpi
-        return (widthPx * 160f / TARGET_WINDOW_WIDTH_DP)
+    private fun displayDensityDpi(widthPx: Int, heightPx: Int): Int {
+        val shortSide = minOf(widthPx, heightPx)
+        if (shortSide <= 0) return resources.displayMetrics.densityDpi
+        return (shortSide * 160f / TARGET_WINDOW_WIDTH_DP)
             .roundToInt()
             .coerceIn(MIN_WINDOW_DENSITY_DPI, MAX_WINDOW_DENSITY_DPI)
     }
@@ -514,7 +528,7 @@ class AppWindowHostView @JvmOverloads constructor(
         displayHeight = height
         updateSurfaceBufferSize()
         glRenderer?.resize(width, height)
-        if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width)
+        if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width, height)
         UserServiceClient.resizeVirtualDisplay(displayId, width, height, virtualDisplayDensity)
         if (currentAppResizeable) {
             scheduleTaskResize(displayId, width, height)
@@ -813,6 +827,11 @@ class AppWindowHostView @JvmOverloads constructor(
     private fun releaseVirtualDisplay() {
         cancelLaunchVerification()
         stopTaskPinning()
+        if (windowLandscape) {
+            windowLandscape = false
+            AppLog.i("AppWindowHostView 释放虚拟屏前恢复竖屏")
+            onWindowOrientationChanged?.invoke(false)
+        }
         val releaseDisplayId = virtualDisplayDisplayId
         if (releaseDisplayId > 0) {
             SecondaryDisplayManager.finishTasksOnDisplay(releaseDisplayId)
@@ -830,6 +849,8 @@ class AppWindowHostView @JvmOverloads constructor(
         virtualDisplayDensity = 0
         displayWidth = 0
         displayHeight = 0
+        orientationCheckRunnable?.let { launchTaskHandler.removeCallbacks(it) }
+        orientationCheckRunnable = null
         updateSurfaceBufferSize()
         currentPackage = null
         AppLog.i("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
@@ -853,6 +874,72 @@ class AppWindowHostView @JvmOverloads constructor(
         taskPinRunnable = null
     }
 
+    private fun registerDisplayListener() {
+        if (displayListenerRegistered) return
+        displayManager.registerDisplayListener(displayListener, launchTaskHandler)
+        displayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!displayListenerRegistered) return
+        displayManager.unregisterDisplayListener(displayListener)
+        displayListenerRegistered = false
+        orientationCheckRunnable?.let { launchTaskHandler.removeCallbacks(it) }
+        orientationCheckRunnable = null
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) {
+            if (displayId == virtualDisplayDisplayId) {
+                scheduleDisplayOrientationCheck()
+            }
+        }
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != virtualDisplayDisplayId) return
+            scheduleDisplayOrientationCheck()
+        }
+    }
+
+    /**
+     * DisplayManager 可能连续回调多次（rotation、mode、HDR 等），
+     * 这里做一次短延迟合并，再读取当前 display 的逻辑宽高。
+     */
+    private fun scheduleDisplayOrientationCheck() {
+        orientationCheckRunnable?.let { launchTaskHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            orientationCheckRunnable = null
+            checkDisplayOrientation()
+        }
+        orientationCheckRunnable = runnable
+        launchTaskHandler.postDelayed(runnable, DISPLAY_ORIENTATION_DEBOUNCE_MS)
+    }
+
+    private fun checkDisplayOrientation() {
+        val displayId = virtualDisplayDisplayId
+        if (displayId <= 0) return
+        if (currentPackage == null || creatingVirtualDisplay || resizeDeferred) return
+        val display = displayManager.getDisplay(displayId) ?: return
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
+        if (metrics.widthPixels == metrics.heightPixels) return
+        val landscape = metrics.widthPixels > metrics.heightPixels
+        if (landscape == windowLandscape) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOrientationChangeAt < ORIENTATION_CHANGE_COOLDOWN_MS) return
+        lastOrientationChangeAt = now
+        windowLandscape = landscape
+        AppLog.i(
+            "AppWindowHostView DisplayManager 方向变化 landscape=$landscape " +
+                    "displayId=$displayId size=${metrics.widthPixels}x${metrics.heightPixels}"
+        )
+        onWindowOrientationChanged?.invoke(landscape)
+    }
+
     fun setQuickLaunchApps(apps: List<AppInfo>) {
         content.quickLaunchList.post {
             quickLaunchApps = apps.take(3)
@@ -861,7 +948,35 @@ class AppWindowHostView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 是否允许在空窗口中展示“猜你喜欢”。窗口板只对最后一个固定窗口开启，
+     * 其余新开的空窗口只显示选择应用提示。
+     */
+    fun setQuickLaunchEnabled(enabled: Boolean) {
+        if (quickLaunchEnabled == enabled) return
+        quickLaunchEnabled = enabled
+        if (currentPackage == null && !appLaunchFailed) {
+            if (enabled) showQuickLaunch() else showEmptyWindowPlaceholder()
+        }
+    }
+
+    /** 当前窗口是否以横屏比例展示。 */
+    val isWindowLandscape: Boolean
+        get() = windowLandscape
+
+    fun setWindowLandscape(landscape: Boolean) {
+        if (windowLandscape == landscape) return
+        windowLandscape = landscape
+        // 窗口比例刚变化时先观察一段时间，避免把 resize 引发的
+        // 瞬时显示变化误判为应用再次切换方向。
+        lastOrientationChangeAt = SystemClock.elapsedRealtime()
+    }
+
     private fun updateQuickLaunchLayout() {
+        if (currentPackage == null && !quickLaunchEnabled && !appLaunchFailed) {
+            showEmptyWindowPlaceholder()
+            return
+        }
         val compact = height < DisplayUtils.dip2px(210f) ||
                 width < DisplayUtils.dip2px(260f)
         val horizontalPadding = DisplayUtils.dip2px(if (compact) 8f else 24f)
@@ -907,18 +1022,23 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         if (empty) return
 
-        val availableWidth = (measuredWidth - DisplayUtils.dip2px(if (compact) 16f else 48f))
-            .coerceAtLeast(DisplayUtils.dip2px(20f))
+        // 按“猜你喜欢”容器实际可用宽度分配 item，保证所有应用完整显示。
+        val containerWidth = content.llLikeMaybeContainer.width
+        val availableWidth = (if (containerWidth > 0) {
+            containerWidth
+        } else {
+            measuredWidth - horizontalPadding * 2
+        }).coerceAtLeast(DisplayUtils.dip2px(20f))
         val count = quickLaunchApps.size.coerceAtLeast(1)
         val gap = DisplayUtils.dip2px(if (compact) 6f else 10f)
         val itemPadding = DisplayUtils.dip2px(if (compact) 4f else 6f)
-        val maxItemWidth = ((availableWidth - gap * (count - 1)) / count)
-            .coerceAtLeast(DisplayUtils.dip2px(20f))
-        val heightCap = (height * 0.28f).toInt()
-            .coerceIn(DisplayUtils.dip2px(26f), DisplayUtils.dip2px(50f))
-        val iconSize = (maxItemWidth - itemPadding * 2)
-            .coerceIn(DisplayUtils.dip2px(26f), heightCap)
-        val itemWidth = iconSize + itemPadding * 2
+        val itemWidth = ((availableWidth - gap * (count - 1)) / count)
+            .coerceAtLeast(DisplayUtils.dip2px(24f))
+        val iconByWidth = (itemWidth - itemPadding * 2).coerceAtLeast(DisplayUtils.dip2px(20f))
+        // 垂直方向预留标题、间距等空间，避免列表超出窗口。
+        val iconByHeight = (height * 0.22f).toInt()
+            .coerceAtLeast(DisplayUtils.dip2px(24f))
+        val iconSize = minOf(iconByWidth, iconByHeight)
         quickLaunchAdapter.updateMetrics(iconSize, itemWidth, itemPadding, gap)
     }
 
@@ -926,10 +1046,35 @@ class AppWindowHostView @JvmOverloads constructor(
         appLaunchFailed = false
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = View.VISIBLE
+        content.appPlaceholder.isClickable = false
+        content.appPlaceholder.setOnClickListener(null)
         content.placeholderStatus.visibility = View.GONE
         content.placeholderAppIcon.visibility = View.GONE
         content.allAppsRow.visibility = View.GONE
+        content.quickLaunchEmpty.visibility = View.GONE
         updateQuickLaunchLayout()
+    }
+
+    /**
+     * 非最后一个窗口的空白状态：不展示“猜你喜欢”，只提示点击选择应用。
+     */
+    private fun showEmptyWindowPlaceholder() {
+        appLaunchFailed = false
+        content.appTexture.visibility = View.GONE
+        content.appPlaceholder.visibility = View.VISIBLE
+        content.placeholderStatus.visibility = View.GONE
+        content.placeholderAppIcon.setImageResource(R.drawable.ic_apps)
+        content.placeholderAppIcon.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(context, R.color.text_secondary)
+        )
+        content.placeholderAppIcon.visibility = View.VISIBLE
+        content.quickLaunchTitle.visibility = View.GONE
+        content.quickLaunchList.visibility = View.GONE
+        content.allAppsRow.visibility = View.GONE
+        content.quickLaunchEmpty.text = context.getString(R.string.window_empty_subtitle)
+        content.quickLaunchEmpty.visibility = View.VISIBLE
+        content.appPlaceholder.isClickable = true
+        content.appPlaceholder.setOnClickListener { onAllAppsClick?.invoke() }
     }
 
     private fun showLaunchError(packageName: String?, titleRes: Int) {
@@ -951,6 +1096,7 @@ class AppWindowHostView @JvmOverloads constructor(
             }.getOrNull()
         }
         content.placeholderAppIcon.setImageDrawable(icon)
+        content.placeholderAppIcon.imageTintList = null
         content.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
         content.placeholderStatus.text = context.getString(titleRes) + " · " + label
         content.placeholderStatus.visibility = View.VISIBLE
@@ -1217,6 +1363,8 @@ class AppWindowHostView @JvmOverloads constructor(
     private companion object {
         const val TAG = "AppWindowHost"
         const val TASK_PIN_INTERVAL_MS = 700L
+        const val DISPLAY_ORIENTATION_DEBOUNCE_MS = 120L
+        const val ORIENTATION_CHANGE_COOLDOWN_MS = 800L
         const val TAP_DURATION_MS = 35L
         const val TASK_RESIZE_INTERVAL_MS = 50L
         const val LAUNCH_VERIFY_DELAY_MS = 4_000L
