@@ -1,6 +1,5 @@
 package com.sven.cardesk.core.trafficlight
 
-import com.sven.cardesk.account.AuthExpiredHandler
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.member.MemberApi
 import com.sven.cardesk.member.MemberConfig
@@ -25,9 +24,6 @@ object TrafficLightRepository {
         }.onFailure {
             AppLog.w("TrafficLightRepository 激活红绿灯服务失败：${it.message}")
         }.getOrNull()
-        if (AuthExpiredHandler.handle(envelope?.code, envelope?.msg)) {
-            return null
-        }
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
             AppLog.w(

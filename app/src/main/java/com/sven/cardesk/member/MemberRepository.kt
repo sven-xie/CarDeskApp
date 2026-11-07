@@ -3,7 +3,6 @@ package com.sven.cardesk.member
 import android.content.Context
 import android.provider.Settings
 import com.google.gson.Gson
-import com.sven.cardesk.account.AuthExpiredHandler
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AppLog
 import kotlinx.coroutines.Dispatchers
@@ -41,9 +40,6 @@ object MemberRepository {
         }.onFailure {
             AppLog.w("MemberRepository 刷新会员信息失败：${it.message}")
         }.getOrNull()
-        if (AuthExpiredHandler.handle(envelope?.code, envelope?.msg)) {
-            return@withContext null
-        }
         val info = envelope?.takeIf { it.code == 200 }?.data
         if (info == null) {
             AppLog.w("MemberRepository 刷新会员信息无效：code=${envelope?.code} msg=${envelope?.msg}")
@@ -91,9 +87,6 @@ object MemberRepository {
         }.onFailure {
             AppLog.w("MemberRepository 注销账号请求失败：${it.message}")
         }.getOrNull()
-        if (AuthExpiredHandler.handle(envelope?.code, envelope?.msg)) {
-            return@withContext false
-        }
         val success = envelope?.code == 200
         if (success) {
             AppLog.i("MemberRepository 注销账号成功")
@@ -147,9 +140,6 @@ object MemberRepository {
         }.onFailure {
             AppLog.w("MemberRepository 创建订单失败：${it.message}")
         }.getOrNull()
-        if (AuthExpiredHandler.handle(envelope?.code, envelope?.msg)) {
-            return@withContext null
-        }
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
             AppLog.w("MemberRepository 创建订单无效：code=${envelope?.code} msg=${envelope?.msg}")

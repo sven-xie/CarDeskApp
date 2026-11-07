@@ -2,8 +2,7 @@ package com.sven.cardesk.member
 
 import com.sven.cardesk.account.AppConfig
 import com.sven.cardesk.data.BaseBean
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import com.sven.cardesk.network.ApiClient
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -164,10 +163,7 @@ interface MemberApi {
     ): LogoutEnvelope
 
     companion object {
-        fun create(): MemberApi = Retrofit.Builder()
-            .baseUrl(AppConfig.LOGIN_BASE_URL)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
+        fun create(): MemberApi = ApiClient.retrofit(AppConfig.LOGIN_BASE_URL)
             .create(MemberApi::class.java)
     }
 }
