@@ -1,0 +1,205 @@
+package com.sven.cardesk.ui.settings
+
+import android.content.Intent
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import androidx.lifecycle.lifecycleScope
+import com.sven.cardesk.BuildConfig
+import com.sven.cardesk.R
+import com.sven.cardesk.core.log.AnalyticsTracker
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.databinding.SettingsSectionAboutBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.ui.FeedbackActivity
+import com.sven.cardesk.ui.SettingsActivity
+import com.sven.cardesk.ui.WebViewActivity
+import com.sven.cardesk.update.AppUpdateManager
+import com.sven.cardesk.update.UpdateRepository
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 关于设置分组：版本信息、检查更新、反馈、使用帮助、官网、协议与调试服务器。
+ */
+class AboutSettingsHelper(
+    activity: SettingsActivity,
+    private val binding: SettingsSectionAboutBinding
+) : SettingsSectionHelper(activity) {
+
+    fun setup() {
+        val version = runCatching {
+            @Suppress("DEPRECATION")
+            activity.packageManager.getPackageInfo(activity.packageName, 0)
+        }.getOrNull()?.versionName ?: "1.0"
+        binding.versionText.text =
+            activity.getString(R.string.settings_version_edition, version)
+        updateLastUpdateText()
+        setupTestServerSetting()
+
+        binding.checkUpdateButton.setOnClickListener { checkForUpdate() }
+        binding.feedbackButton.setOnClickListener {
+            AnalyticsTracker.track("about_feedback_click")
+            activity.startActivity(Intent(activity, FeedbackActivity::class.java))
+        }
+        binding.howToButton.setOnClickListener {
+            AnalyticsTracker.track("about_how_to_click")
+            showHowTo()
+        }
+        binding.aboutWebsite.isClickable = true
+        binding.aboutWebsite.setOnClickListener {
+            AnalyticsTracker.track("about_website_click")
+            WebViewActivity.start(
+                activity,
+                activity.getString(R.string.app_name),
+                activity.getString(R.string.about_website_url)
+            )
+        }
+        binding.agreementUser.setOnClickListener {
+            openAgreement(
+                R.string.settings_agreement_user,
+                R.string.settings_agreement_user_url,
+                "user"
+            )
+        }
+        binding.agreementPrivacy.setOnClickListener {
+            openAgreement(
+                R.string.settings_agreement_privacy,
+                R.string.settings_agreement_privacy_url,
+                "privacy"
+            )
+        }
+        binding.agreementMember.setOnClickListener {
+            openAgreement(
+                R.string.settings_agreement_member,
+                R.string.settings_agreement_member_url,
+                "member"
+            )
+        }
+        AnalyticsTracker.track("about_show")
+    }
+
+    private fun setupTestServerSetting() {
+        if (!BuildConfig.DEBUG) {
+            binding.testServerRow.visibility = View.GONE
+            return
+        }
+        binding.testServerRow.visibility = View.VISIBLE
+        updateTestServerValue()
+        binding.testServerRow.setOnClickListener { showTestServerDialog() }
+    }
+
+    private fun updateTestServerValue() {
+        binding.testServerValue.text = preferences.testServerAddress.ifBlank {
+            activity.getString(R.string.settings_test_server_empty)
+        }
+    }
+
+    private fun showTestServerDialog() {
+        var inputView: EditText? = null
+        AppDialogManager.showCustom(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.settings_test_server),
+                message = activity.getString(R.string.settings_test_server_summary),
+                cancelText = activity.getString(android.R.string.cancel),
+                confirmText = activity.getString(android.R.string.ok),
+                widthDp = 480
+            ),
+            content = { inflater, parent ->
+                val view = inflater.inflate(R.layout.dialog_settings_input, parent, false)
+                val input = view.findViewById<EditText>(R.id.settingsInputEdit)
+                input.setText(preferences.testServerAddress)
+                input.setSelection(input.text.length)
+                input.hint = activity.getString(R.string.settings_test_server_hint)
+                input.inputType =
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                input.setSingleLine()
+                inputView = input
+                view
+            },
+            onConfirm = {
+                preferences.testServerAddress =
+                    inputView?.text?.toString()?.trim().orEmpty()
+                updateTestServerValue()
+                toast(activity.getString(R.string.settings_test_server_saved))
+            }
+        )
+    }
+
+    private fun checkForUpdate() {
+        AnalyticsTracker.track("about_check_update_click")
+        AppLog.i("SettingsActivity 开始手动检查更新")
+        toast(activity.getString(R.string.about_checking_update))
+        binding.checkUpdateButton.isEnabled = false
+        activity.lifecycleScope.launch {
+            val current = UpdateRepository.currentVersionCode(activity)
+            val info = runCatching { UpdateRepository.check(activity) }.getOrNull()
+            preferences.lastUpdateCheckAt = System.currentTimeMillis()
+            updateLastUpdateText()
+            if (info == null) {
+                AppLog.w("SettingsActivity 检查更新失败")
+                toast(activity.getString(R.string.about_update_failed))
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to "failed")
+                )
+                binding.checkUpdateButton.isEnabled = true
+                return@launch
+            }
+            val remote = info.versionCode ?: 0L
+            if (remote > current) {
+                AppLog.i("SettingsActivity 发现新版本：$current -> $remote")
+                toast(activity.getString(R.string.about_update_found))
+                val updated = runCatching {
+                    AppUpdateManager.checkAndInstallNow(activity)
+                }.getOrDefault(false)
+                AppLog.i("SettingsActivity 更新安装结果：${if (updated) "成功" else "失败"}")
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to if (updated) "installed" else "failed")
+                )
+                if (!updated) toast(activity.getString(R.string.about_update_failed))
+            } else {
+                AppLog.i("SettingsActivity 当前已是最新版本：$current")
+                toast(activity.getString(R.string.about_update_latest))
+                AnalyticsTracker.track(
+                    "about_update_result",
+                    mapOf("result" to "latest")
+                )
+            }
+            binding.checkUpdateButton.isEnabled = true
+        }
+    }
+
+    private fun updateLastUpdateText() {
+        val last = preferences.lastUpdateCheckAt
+        binding.lastUpdateText.text = if (last <= 0L) {
+            activity.getString(R.string.about_last_update_never)
+        } else {
+            activity.getString(
+                R.string.about_last_update,
+                SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(last))
+            )
+        }
+    }
+
+    private fun showHowTo() {
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.about_help_title),
+                message = activity.getString(R.string.about_help_message),
+                confirmText = activity.getString(R.string.about_ok)
+            )
+        )
+    }
+
+    private fun openAgreement(titleRes: Int, urlRes: Int, type: String) {
+        AnalyticsTracker.track("about_agreement_click", mapOf("type" to type))
+        WebViewActivity.start(activity, activity.getString(titleRes), activity.getString(urlRes))
+    }
+}
