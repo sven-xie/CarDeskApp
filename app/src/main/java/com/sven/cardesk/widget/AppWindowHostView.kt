@@ -70,7 +70,11 @@ class AppWindowHostView @JvmOverloads constructor(
     var onQuickLaunchApp: ((AppInfo) -> Unit)? = null
     var onAllAppsClick: (() -> Unit)? = null
     var onAppChanged: ((String?) -> Unit)? = null
+
+    /** 本次启动已经完成（成功显示或失败），用于开机恢复时串行启动下一个窗口。 */
+    var onLaunchSettled: (() -> Unit)? = null
     var onWindowOrientationChanged: ((Boolean) -> Unit)? = null
+    private var launchSettled = false
 
     private val content = ViewAppWindowContentBinding.inflate(
         LayoutInflater.from(context),
@@ -139,9 +143,16 @@ class AppWindowHostView @JvmOverloads constructor(
     private var latestResizeWidth = 0
     private var latestResizeHeight = 0
     private val launchCompatExecutor = Executors.newSingleThreadExecutor()
+
+    // 虚拟屏创建与“兼容启动”分开：兼容启动可能等待任务扫描/迁移数秒，
+    // 不能阻塞下一个窗口的显示创建。
+    private val displayCreateExecutor = Executors.newSingleThreadExecutor()
     private var pendingLaunchVerify: Runnable? = null
     private var pendingLoadingHide: Runnable? = null
+    private var pendingLaunchWatchdog: Runnable? = null
     private var launchLoadingStartedAt = 0L
+    private var displayCreateRetryCount = 0
+    private var launchWatchdogStage = 0
     private val orderGestureExecutor = Executors.newSingleThreadExecutor()
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -224,6 +235,9 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun launchApp(packageName: String, label: String? = null) {
         cancelLaunchVerification()
+        displayCreateRetryCount = 0
+        launchWatchdogStage = 0
+        launchSettled = false
         requestedPackage = packageName
         requestedLabel = label ?: resolveLabel(packageName)
         AppLog.i("AppWindowHostView 绑定应用 $packageName label=$requestedLabel")
@@ -442,7 +456,7 @@ class AppWindowHostView @JvmOverloads constructor(
 
         creatingVirtualDisplay = true
         val generation = ++displayCreateGeneration
-        launchCompatExecutor.execute {
+        displayCreateExecutor.execute {
             // 唯一创建入口：superServer 进程中的 UserService。
             var createdDisplayId = -1
             val displayId = runCatching {
@@ -480,7 +494,29 @@ class AppWindowHostView @JvmOverloads constructor(
                     glRenderer?.stop()
                     glRenderer = null
                     virtualDisplaySurface = null
-                    AppLog.w("AppWindowHostView 创建虚拟屏失败 name=$name ${width}x$height")
+                    AppLog.w(
+                        "AppWindowHostView 创建虚拟屏失败 name=$name ${width}x$height " +
+                                "retry=$displayCreateRetryCount"
+                    )
+                    // 服务端 / UserService 可能正在启动，短暂等待后重试，
+                    // 避免一次瞬时失败就直接停在错误页。
+                    if (displayCreateRetryCount < MAX_DISPLAY_CREATE_RETRIES &&
+                        launchInProgress &&
+                        requestedPackage != null
+                    ) {
+                        displayCreateRetryCount++
+                        AppLog.w("AppWindowHostView 第 $displayCreateRetryCount 次重试创建虚拟屏")
+                        launchTaskHandler.postDelayed({
+                            if (launchInProgress &&
+                                requestedPackage != null &&
+                                virtualDisplayDisplayId <= 0 &&
+                                outputSurface != null
+                            ) {
+                                createVirtualDisplay()
+                            }
+                        }, DISPLAY_CREATE_RETRY_DELAY_MS)
+                        return@post
+                    }
                     showLaunchError(requestedPackage, R.string.window_display_failed)
                     return@post
                 }
@@ -1066,6 +1102,12 @@ class AppWindowHostView @JvmOverloads constructor(
      * <p>打开第三方应用期间隐藏“猜你喜欢 / 全部应用”占位，只保留
      * TextureView 与加载动画，避免用户看到错误的应用选择占位。</p>
      */
+    private fun notifyLaunchSettled() {
+        if (launchSettled) return
+        launchSettled = true
+        onLaunchSettled?.invoke()
+    }
+
     private fun showLaunchLoading() {
         pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
         pendingLoadingHide = null
@@ -1078,13 +1120,66 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderAppIcon.visibility = View.GONE
         content.launchLoadingText.text = context.getString(R.string.window_opening)
         content.launchLoading.visibility = View.VISIBLE
+        scheduleLaunchWatchdog()
     }
 
     private fun hideLaunchLoading() {
         pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
         pendingLoadingHide = null
+        pendingLaunchWatchdog?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLaunchWatchdog = null
         launchInProgress = false
         content.launchLoading.visibility = View.GONE
+    }
+
+    /**
+     * 打开第三方应用的总兜底：
+     * 1. 5 秒仍无画面时尝试一次兼容启动 / 重新创建虚拟屏；
+     * 2. 10 秒仍无画面时显示失败提示，避免永久停在 loading。
+     */
+    private fun scheduleLaunchWatchdog() {
+        pendingLaunchWatchdog?.let { launchTaskHandler.removeCallbacks(it) }
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!launchInProgress) return
+                val packageName = requestedPackage ?: return
+                if (launchWatchdogStage == 0) {
+                    launchWatchdogStage = 1
+                    val displayId = virtualDisplayDisplayId
+                    AppLog.w(
+                        "AppWindowHostView 启动 5s 仍未显示画面，尝试恢复 " +
+                                "package=$packageName displayId=$displayId " +
+                                "creating=$creatingVirtualDisplay current=$currentPackage"
+                    )
+                    if (displayId > 0) {
+                        // 虚拟屏已存在但没有完成 startActivity 标记，重新发起一次启动；
+                        // 已标记成功时只需等待首帧 / loading 的 5 秒上限。
+                        if (currentPackage == null) {
+                            launchRequestedApp()
+                        }
+                    } else if (!creatingVirtualDisplay && outputSurface != null) {
+                        displayCreateRetryCount = 0
+                        createVirtualDisplay()
+                    }
+                    launchTaskHandler.postDelayed(this, LAUNCH_WATCHDOG_SECOND_MS)
+                    return
+                }
+
+                val elapsed = SystemClock.elapsedRealtime() - launchLoadingStartedAt
+                if (creatingVirtualDisplay && elapsed < LAUNCH_HARD_TIMEOUT_MS) {
+                    launchTaskHandler.postDelayed(this, LAUNCH_WATCHDOG_POLL_MS)
+                    return
+                }
+                AppLog.w(
+                    "AppWindowHostView 启动超时，显示失败提示 " +
+                            "package=$packageName elapsed=${elapsed}ms"
+                )
+                showLaunchError(packageName, R.string.window_start_failed)
+                onAppChanged?.invoke(null)
+            }
+        }
+        pendingLaunchWatchdog = runnable
+        launchTaskHandler.postDelayed(runnable, LAUNCH_WATCHDOG_FIRST_MS)
     }
 
     /**
@@ -1097,10 +1192,13 @@ class AppWindowHostView @JvmOverloads constructor(
         val startedAt = launchLoadingStartedAt
         val runnable = object : Runnable {
             override fun run() {
-                if (!launchInProgress ||
-                    requestedPackage != packageName ||
-                    virtualDisplayDisplayId != displayId
-                ) {
+                if (!launchInProgress) return
+                if (requestedPackage != packageName) return
+                if (virtualDisplayDisplayId != displayId) {
+                    // 虚拟屏在打开过程中被重建：隐藏当前加载态，
+                    // 由新的创建回调重新走一次启动流程，避免永久 loading。
+                    hideLaunchLoading()
+                    notifyLaunchSettled()
                     return
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
@@ -1113,6 +1211,8 @@ class AppWindowHostView @JvmOverloads constructor(
                     elapsed >= LOADING_MAX_SHOW_MS
                 ) {
                     hideLaunchLoading()
+                    // 首帧已出现（或等待到上限），串行恢复可以启动下一个窗口。
+                    notifyLaunchSettled()
                     return
                 }
                 launchTaskHandler.postDelayed(this, LOADING_CHECK_INTERVAL_MS)
@@ -1145,16 +1245,9 @@ class AppWindowHostView @JvmOverloads constructor(
         content.appTexture.visibility = View.GONE
         content.appPlaceholder.visibility = View.VISIBLE
         content.placeholderStatus.visibility = View.GONE
-        content.placeholderAppIcon.setImageResource(R.drawable.ic_apps)
-        content.placeholderAppIcon.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(context, R.color.text_secondary)
-        )
-        content.placeholderAppIcon.visibility = View.VISIBLE
         content.quickLaunchTitle.visibility = View.GONE
         content.quickLaunchList.visibility = View.GONE
         content.allAppsRow.visibility = View.GONE
-        content.quickLaunchEmpty.text = context.getString(R.string.window_empty_subtitle)
-        content.quickLaunchEmpty.visibility = View.VISIBLE
         content.appPlaceholder.isClickable = true
         content.appPlaceholder.setOnClickListener { onAllAppsClick?.invoke() }
     }
@@ -1183,6 +1276,7 @@ class AppWindowHostView @JvmOverloads constructor(
         content.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
         content.placeholderStatus.text = context.getString(titleRes) + " · " + label
         content.placeholderStatus.visibility = View.VISIBLE
+        notifyLaunchSettled()
     }
 
     // ------------------------------------------------------------------ 接单助手
@@ -1455,6 +1549,12 @@ class AppWindowHostView @JvmOverloads constructor(
         const val LOADING_MAX_SHOW_MS = 5_000L
         const val LOADING_CHECK_INTERVAL_MS = 50L
         const val LOADING_SAMPLE_SIZE = 96
+        const val LAUNCH_WATCHDOG_FIRST_MS = 5_000L
+        const val LAUNCH_WATCHDOG_SECOND_MS = 5_000L
+        const val LAUNCH_WATCHDOG_POLL_MS = 2_000L
+        const val LAUNCH_HARD_TIMEOUT_MS = 12_000L
+        const val MAX_DISPLAY_CREATE_RETRIES = 2
+        const val DISPLAY_CREATE_RETRY_DELAY_MS = 1_200L
         const val BLANK_CHECK_SAMPLE = 20
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
         const val TARGET_WINDOW_WIDTH_DP = 360f

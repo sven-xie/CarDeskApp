@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 object MySuperServerClient {
 
     private const val TAG = "MySuperServerClient"
-    private const val SERVER_START_TIMEOUT_MS = 12_000L
+    private const val SERVER_START_TIMEOUT_MS = 8_000L
     private const val RESTART_DELAY_MS = 3_000L
     private const val MAX_RESTART_ATTEMPTS = 5
 

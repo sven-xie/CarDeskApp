@@ -1,6 +1,8 @@
 package com.sven.cardesk.ui.main
 
 import android.content.res.ColorStateList
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -39,6 +41,9 @@ class WindowUiManager(
     private var targetWindowIndex = 0
     private var restoringWindows = false
     private var fullscreenWindowIndex: Int? = null
+    private val restoreHandler = Handler(Looper.getMainLooper())
+    private var restoreGeneration = 0
+    private var pendingRestoreStep: Runnable? = null
 
     fun setup() {
         board.onAllAppsClick = { index -> onRequestAllApps?.invoke(index) }
@@ -90,6 +95,7 @@ class WindowUiManager(
     }
 
     fun release() {
+        cancelRestoreSequence()
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
     }
 
@@ -122,7 +128,11 @@ class WindowUiManager(
 
     fun persistState() {
         preferences.windowCount = board.windowCount
-        val packages = windowBindings.map { it.appWindowHost.currentPackageName }
+        // 串行恢复时后续窗口还没有调用 launchApp，currentPackageName 为空；
+        // 此时使用 WindowBoardView 保存的 packageHint，避免被 persistState 清空。
+        val packages = windowBindings.mapIndexed { index, window ->
+            window.appWindowHost.currentPackageName ?: board.packageHintAt(index)
+        }
         repeat(preferences.windowCount) { index ->
             preferences.setWindowPackage(index, packages.getOrNull(index))
         }
@@ -132,6 +142,8 @@ class WindowUiManager(
     }
 
     fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
+        // 用户手动选择应用时停止自动恢复，避免后台继续串行拉起旧窗口。
+        cancelRestoreSequence()
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
         val existingWindow = windowBindings.indexOfFirst {
             it.appWindowHost.currentPackageName == app.packageName
@@ -193,7 +205,16 @@ class WindowUiManager(
         glass.refresh()
     }
 
+    /**
+     * 恢复上次打开的窗口。窗口按从左到右的顺序串行启动：
+     * 前一个窗口完成虚拟屏创建 / startActivity 后，才启动下一个，
+     * 避免首次打开 APP 时多个窗口同时创建虚拟屏造成偶发失败。
+     */
     private fun restoreWindowApps() {
+        cancelRestoreSequence()
+        val generation = restoreGeneration
+        val pending = mutableListOf<Pair<Int, String>>()
+
         windowBindings.forEachIndexed { index, window ->
             if (index == board.windowCount - 1) {
                 window.appWindowHost.clearApp()
@@ -208,13 +229,80 @@ class WindowUiManager(
                     window.appWindowHost.clearApp()
                     setWindowIcon(window, null)
                 } else {
-                    window.appWindowHost.launchApp(packageName)
+                    pending += index to packageName
                     setWindowIcon(window, packageName)
                 }
             } else {
                 setWindowIcon(window, packageName)
             }
         }
+
+        if (pending.isEmpty()) return
+        AppLog.i(
+            "WindowUiManager 依次恢复窗口：" +
+                    pending.joinToString { "${it.first + 1}:${it.second}" }
+        )
+        launchNextRestoreWindow(generation, pending, 0)
+    }
+
+    private fun launchNextRestoreWindow(
+        generation: Int,
+        pending: List<Pair<Int, String>>,
+        position: Int
+    ) {
+        if (generation != restoreGeneration) return
+        if (position >= pending.size) {
+            pendingRestoreStep = null
+            return
+        }
+        val window = windowBindings.getOrNull(pending[position].first)
+        if (window == null) {
+            launchNextRestoreWindow(generation, pending, position + 1)
+            return
+        }
+        val (index, packageName) = pending[position]
+        val host = window.appWindowHost
+
+        pendingRestoreStep?.let { restoreHandler.removeCallbacks(it) }
+        pendingRestoreStep = null
+
+        val timeout = Runnable {
+            if (generation != restoreGeneration) return@Runnable
+            host.onLaunchSettled = null
+            AppLog.w(
+                "WindowUiManager 恢复窗口等待超时，继续下一个 " +
+                        "index=$index package=$packageName"
+            )
+            launchNextRestoreWindow(generation, pending, position + 1)
+        }
+
+        host.onLaunchSettled = {
+            host.onLaunchSettled = null
+            if (generation == restoreGeneration && pendingRestoreStep === timeout) {
+                pendingRestoreStep = null
+                restoreHandler.removeCallbacks(timeout)
+                // 用 post 避免在 launchApp 的同步回调里递归启动下一个窗口。
+                restoreHandler.post {
+                    launchNextRestoreWindow(generation, pending, position + 1)
+                }
+            }
+        }
+        pendingRestoreStep = timeout
+        restoreHandler.postDelayed(timeout, RESTORE_STEP_TIMEOUT_MS)
+
+        AppLog.i(
+            "WindowUiManager 依次恢复窗口 ${position + 1}/${pending.size} " +
+                    "index=$index package=$packageName"
+        )
+        host.launchApp(packageName)
+        setWindowIcon(window, packageName)
+    }
+
+    private fun cancelRestoreSequence() {
+        restoreGeneration++
+        pendingRestoreStep?.let { restoreHandler.removeCallbacks(it) }
+        pendingRestoreStep = null
+        windowBindings.forEach { it.appWindowHost.onLaunchSettled = null }
     }
 
     private fun setWindowIcon(window: WindowAppBinding, packageName: String?) {
@@ -332,5 +420,13 @@ class WindowUiManager(
 
     private fun toast(message: String) {
         ToastUtils.show(activity, message)
+    }
+
+    private companion object {
+        /**
+         * 单个窗口恢复等待上限；正常情况下由 onLaunchSettled 提前触发。
+         * 该兜底时间大于启动 watchdog 的 12 秒，保证严格串行、不会重叠启动。
+         */
+        const val RESTORE_STEP_TIMEOUT_MS = 13_000L
     }
 }

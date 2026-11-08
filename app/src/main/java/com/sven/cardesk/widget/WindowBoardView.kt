@@ -387,7 +387,11 @@ class WindowBoardView @JvmOverloads constructor(
     fun normalizeEmptyWindows() {
         var keptEmpty = false
         for (index in items.indices.reversed()) {
-            val empty = items[index].binding.appWindowHost.currentPackageName == null
+            // 串行恢复时，尚未 launch 的窗口 currentPackageName 仍为空，
+            // 但 item.packageName 已保存了待恢复包名，不能当作空窗口删除。
+            val item = items[index]
+            val empty = item.binding.appWindowHost.currentPackageName == null &&
+                    item.packageName == null
             if (empty) {
                 if (keptEmpty) {
                     removeWindowItem(index)
