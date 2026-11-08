@@ -35,6 +35,9 @@ object VoiceAsrErrors {
     const val ERROR_INIT = -1001
     const val ERROR_START = -1002
 
+    /** 华为 AGC 配置错误：appId / apiKey / package 不匹配。 */
+    const val ERROR_CONFIG = -1003
+
     /** 华为在线识别错误码（与 MLAsrConstants 保持一致）。 */
     const val ERROR_NO_NETWORK = 11202
     const val ERROR_SERVICE_UNAVAILABLE = 11203
@@ -48,6 +51,8 @@ object VoiceAsrErrors {
         ERROR_SERVICE_UNAVAILABLE,
         ERROR_INVALID_TOKEN -> true
 
+        // 配置错误必须明确提示，不能静默降级后让用户以为华为识别可用。
+        ERROR_CONFIG -> false
         else -> false
     }
 }

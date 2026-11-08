@@ -9,6 +9,8 @@ pluginManagement {
         }
         mavenCentral()
         gradlePluginPortal()
+        // 配置HMS Core SDK的Maven仓地址。
+        maven { url = uri("https://developer.huawei.com/repo/") }
     }
 }
 plugins {

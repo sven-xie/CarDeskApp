@@ -455,5 +455,6 @@
     <string name="voice_assistant_error_network">网络不可用，请检查网络连接</string>
     <string name="voice_assistant_error_service">语音服务暂不可用，请检查 HMS Core / 系统语音识别服务</string>
     <string name="voice_assistant_error_token">语音服务鉴权失败，请检查语音识别 Key</string>
+    <string name="voice_assistant_error_config">华为语音配置错误：appId / API Key 与包名不匹配，请检查 agconnect-services.json</string>
     <string name="voice_assistant_error_unknown">语音识别失败，请稍后再试</string>
 </resources>

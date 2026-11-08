@@ -314,6 +314,10 @@ class VoiceAssistantService : Service() {
                 !VoiceAssistantBus.externalMicBusy
 
     private fun describeError(code: Int, message: String): String = when (code) {
+        VoiceAsrErrors.ERROR_CONFIG -> message.ifBlank {
+            getString(R.string.voice_assistant_error_config)
+        }
+
         VoiceAsrErrors.ERROR_NO_NETWORK -> getString(R.string.voice_assistant_error_network)
         VoiceAsrErrors.ERROR_SERVICE_UNAVAILABLE -> getString(R.string.voice_assistant_error_service)
         VoiceAsrErrors.ERROR_INVALID_TOKEN -> getString(R.string.voice_assistant_error_token)

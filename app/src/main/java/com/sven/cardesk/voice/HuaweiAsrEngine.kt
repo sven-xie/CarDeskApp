@@ -29,6 +29,8 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
     private var sessionId = 0
     private var active = false
 
+    private val subErrorRegex = Regex("subError code:\\s*(\\d+)")
+
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
         mainHandler.post {
             // 正常情况下上一轮已经自然结束（active=false），可复用 recognizer；
@@ -41,7 +43,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
 
             val created = recognizer ?: run {
                 val newRecognizer = runCatching {
-                    MLApplication.getInstance().setApiKey(BuildConfig.HUAWEI_ASR_API_KEY)
+                    MLApplication.getInstance().apiKey = BuildConfig.HUAWEI_ASR_API_KEY
                     MLAsrRecognizer.createAsrRecognizer(appContext)
                 }.onFailure {
                     AppLog.w("HuaweiAsrEngine 初始化失败：${it.message}")
@@ -99,10 +101,12 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
 
                 override fun onError(error: Int, errorMessage: String?) {
                     if (!isCurrent(id)) return
+                    val message = errorMessage.orEmpty()
                     mainHandler.post {
                         if (!isCurrent(id)) return@post
                         active = false
-                        listener.onError(error, errorMessage.orEmpty())
+                        val mapped = mapCloudError(error, message)
+                        listener.onError(mapped.first, mapped.second)
                     }
                 }
 
@@ -150,6 +154,26 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
     override fun isActive(): Boolean = active
 
     private fun isCurrent(id: Int): Boolean = active && id == sessionId
+
+    /**
+     * 华为云端错误码：
+     * 3001 token 无效、3002 参数非法（appId/package/API Key 配置不匹配）、
+     * 3022 额度不足、4005/4006/4007 服务未订购 / 已停用 / 免费额度用尽。
+     */
+    private fun mapCloudError(error: Int, message: String): Pair<Int, String> {
+        val subCode = subErrorRegex.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return when (subCode) {
+            3001 -> VoiceAsrErrors.ERROR_INVALID_TOKEN to
+                    "华为语音鉴权失败：请检查 API Key 是否有效"
+            3002 -> VoiceAsrErrors.ERROR_CONFIG to
+                    "华为语音配置错误：appId / API Key 与包名不匹配，请检查 agconnect-services.json"
+            3022 -> VoiceAsrErrors.ERROR_SERVICE_UNAVAILABLE to
+                    "华为语音服务额度不足，请检查 AGC 配额"
+            4005, 4006, 4007 -> VoiceAsrErrors.ERROR_SERVICE_UNAVAILABLE to
+                    "华为语音服务未开通或已停用，请在 AGC 开通 ML Kit ASR"
+            else -> error to message
+        }
+    }
 
     private fun stopInternal() {
         sessionId++

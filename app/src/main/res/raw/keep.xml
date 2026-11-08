@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    AGConnect 通过资源名反射读取 agc_* / agc_plugin_* 加密配置，
+    资源裁剪会把这些字符串误判为无用资源，必须显式保留。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/agc_*" />

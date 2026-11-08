@@ -2,6 +2,8 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    // 华为 AGC 配置插件：把 agconnect-services.json 转成 SDK 可读取的 appId/apiKey/region。
+    id("com.huawei.agconnect")
 }
 
 val localProperties = Properties().apply {
