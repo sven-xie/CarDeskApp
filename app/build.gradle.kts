@@ -20,6 +20,13 @@ val keystoreProperties = Properties().apply {
 
 fun mailConfig(key: String): String = localProperties.getProperty(key, "")
 
+/**
+ * 默认沿用 CarPhoneExtention 中已开通的华为在线语音识别 Key。
+ * 如需切换账号，在 local.properties 中配置 huawei.asrApiKey=xxx 即可覆盖。
+ */
+val HUAWEI_ASR_DEFAULT_API_KEY =
+    "DAEDAFppLDKXsxQTneiOf38k9/lzboFbeMyBWqLb39RSpVLs4nydziZySJyEv9nkQ7VSWFnB2f92OOnuZ0mbKykbjg2RsQbJwspqvQ=="
+
 fun signingValue(key: String): String? =
     keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
@@ -54,6 +61,12 @@ android {
             "String",
             "UMENG_CHANNEL",
             "\"${localProperties.getProperty("umeng.channel", "CarDesk")}\""
+        )
+        // 华为 HMS ML Kit 在线语音识别 API Key（可在 local.properties 用 huawei.asrApiKey 覆盖）。
+        buildConfigField(
+            "String",
+            "HUAWEI_ASR_API_KEY",
+            "\"${localProperties.getProperty("huawei.asrApiKey", HUAWEI_ASR_DEFAULT_API_KEY)}\""
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -199,6 +212,13 @@ dependencies {
     implementation("org.greenrobot:eventbus:3.3.1")
     implementation("com.github.sven-xie.HiddenApi:compat:sven1109")
     implementation("com.github.sven-xie.HiddenApi:stub:sven1109")
+    // 华为 HMS ML Kit 在线语音识别（参考 CarPhoneExtention 的接入方式）
+    implementation("com.huawei.hms:ml-computer-voice-asr:3.15.1.301") {
+        exclude(group = "com.huawei.hms", module = "network-embedded")
+    }
+    implementation("com.huawei.hms:network-embedded:8.0.1.316")
+    // 本地离线唤醒词识别（sherpa-ncnn 流式中文模型，参考 CarPhoneExtention 的 sherpa 模块）
+    implementation(project(":sherpa"))
     // 红绿灯领航原生 SDK（参考 CarPhoneExtention trafficlight 模块）
     implementation(files("libs/light.aar"))
     testImplementation(libs.junit)

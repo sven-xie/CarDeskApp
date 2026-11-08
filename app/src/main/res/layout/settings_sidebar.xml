@@ -99,6 +99,19 @@
                 android:textSize="16sp" />
 
             <TextView
+                android:id="@+id/navVoiceAssistant"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_settings_nav"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="18dp"
+                android:text="@string/settings_nav_voice_assistant"
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
+
+            <TextView
                 android:id="@+id/navAppearance"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"

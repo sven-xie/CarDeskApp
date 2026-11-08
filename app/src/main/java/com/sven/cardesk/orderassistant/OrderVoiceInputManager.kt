@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.voice.VoiceAssistantBus
 
 /**
  * “报手机尾号”流程的语音采集。
@@ -53,6 +54,7 @@ class OrderVoiceInputManager(context: Context) {
                 return@post
             }
             recognizer = created
+            VoiceAssistantBus.setExternalMicBusy(true)
             created.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     listening = true
@@ -73,6 +75,7 @@ class OrderVoiceInputManager(context: Context) {
 
                 override fun onResults(results: Bundle?) {
                     listening = false
+                    VoiceAssistantBus.setExternalMicBusy(false)
                     val text = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
@@ -88,6 +91,7 @@ class OrderVoiceInputManager(context: Context) {
 
                 override fun onError(error: Int) {
                     listening = false
+                    VoiceAssistantBus.setExternalMicBusy(false)
                     AppLog.w("OrderVoiceInputManager 语音识别出错 error=$error")
                     onError(errorMessage(error))
                 }
@@ -116,6 +120,7 @@ class OrderVoiceInputManager(context: Context) {
                 .onFailure {
                     AppLog.i("OrderVoiceInputManager start failed: $it")
                     listening = false
+                    VoiceAssistantBus.setExternalMicBusy(false)
                     onError("语音识别启动失败")
                 }
             listening = true
@@ -125,6 +130,7 @@ class OrderVoiceInputManager(context: Context) {
     fun stop() {
         mainHandler.post {
             listening = false
+            VoiceAssistantBus.setExternalMicBusy(false)
             AppLog.i("OrderVoiceInputManager 停止语音输入")
             runCatching { recognizer?.stopListening() }
         }
@@ -133,6 +139,7 @@ class OrderVoiceInputManager(context: Context) {
     fun release() {
         mainHandler.post {
             listening = false
+            VoiceAssistantBus.setExternalMicBusy(false)
             AppLog.i("OrderVoiceInputManager 释放语音输入资源")
             releaseRecognizer()
         }

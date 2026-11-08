@@ -235,6 +235,20 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, value).apply()
         }
 
+    /** 语音助手（“你好小伴”语音唤醒）。 */
+    var voiceAssistantEnabled: Boolean
+        get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_ENABLED, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_ENABLED, value).apply()
+        }
+
+    /** 唤醒后是否通过 TTS 播报“我在”。 */
+    var voiceAssistantTtsReply: Boolean
+        get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, value).apply()
+        }
+
     var orderAssistantWelcomeText: String
         get() = preferences.getString(
             KEY_ORDER_ASSISTANT_WELCOME_TEXT,
@@ -361,6 +375,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_ORDER_ASSISTANT_TEACH_SHOWN = "order_assistant_teach_shown"
         private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =
             "order_assistant_disabled_packages"
+        private const val KEY_VOICE_ASSISTANT_ENABLED = "voice_assistant_enabled"
+        private const val KEY_VOICE_ASSISTANT_TTS_REPLY = "voice_assistant_tts_reply"
 
         private const val KEY_DEVICE_UUID = "device_uuid"
 

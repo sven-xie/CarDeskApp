@@ -35,6 +35,7 @@ import com.sven.cardesk.ui.main.GpsStatus
 import com.sven.cardesk.ui.main.PerformanceStatus
 import com.sven.cardesk.ui.main.TopBarUiManager
 import com.sven.cardesk.ui.main.WindowUiManager
+import com.sven.cardesk.voice.VoiceAssistantService
 
 /**
  * 桌面主界面。
@@ -126,6 +127,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
         windowUi.onResume()
         OrderAssistantEngine.start(this)
+        if (preferences.voiceAssistantEnabled) {
+            VoiceAssistantService.start(this)
+        }
         actionBarUi.applyHeight()
         actionBarUi.start()
         appDrawerUi.loadAppsIfNeeded()
@@ -262,6 +266,14 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         if (requestCode == REQUEST_RUNTIME_PERMISSIONS) {
             val granted = grantResults.count { it == PackageManager.PERMISSION_GRANTED }
             AppLog.i("MainActivity 权限请求完成：通过 $granted/${grantResults.size}")
+            if (preferences.voiceAssistantEnabled &&
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                VoiceAssistantService.start(this)
+            }
             monitorManager.refreshAll()
         }
     }
@@ -380,16 +392,19 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         ) {
             permissions += Manifest.permission.READ_PHONE_STATE
         }
-        if (preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
+        if ((preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput) ||
+            preferences.voiceAssistantEnabled
         ) {
-            permissions += Manifest.permission.RECORD_AUDIO
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.RECORD_AUDIO
+            }
         }
         if (permissions.isNotEmpty()) {
-            requestPermissions(permissions.toTypedArray(), REQUEST_RUNTIME_PERMISSIONS)
+            requestPermissions(permissions.distinct().toTypedArray(), REQUEST_RUNTIME_PERMISSIONS)
         }
     }
 

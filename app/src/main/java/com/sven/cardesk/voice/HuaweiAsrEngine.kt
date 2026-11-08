@@ -1,0 +1,164 @@
+package com.sven.cardesk.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import com.huawei.hms.mlsdk.asr.MLAsrConstants
+import com.huawei.hms.mlsdk.asr.MLAsrListener
+import com.huawei.hms.mlsdk.asr.MLAsrRecognizer
+import com.huawei.hms.mlsdk.common.MLApplication
+import com.sven.cardesk.BuildConfig
+import com.sven.cardesk.core.log.AppLog
+
+/**
+ * 华为 HMS ML Kit 在线语音识别。
+ *
+ * 参考 CarPhoneExtention 的 `MyOnlineSpeechRecognizer`：
+ * - `zh-CN` + 流式返回（onRecognizingResults），保证唤醒词尽快命中；
+ * - 通过 VAD 前后静音时长控制一轮会话；
+ * - 自然结束后复用 recognizer，唤醒命中 / 主动停止时才销毁。
+ */
+class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
+
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var recognizer: MLAsrRecognizer? = null
+    private var sessionId = 0
+    private var active = false
+
+    override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
+        mainHandler.post {
+            // 正常情况下上一轮已经自然结束（active=false），可复用 recognizer；
+            // 若仍处于录音中（异常调用），先彻底停止再重建。
+            if (active) {
+                stopInternal()
+            }
+            val id = ++sessionId
+            active = true
+
+            val created = recognizer ?: run {
+                val newRecognizer = runCatching {
+                    MLApplication.getInstance().setApiKey(BuildConfig.HUAWEI_ASR_API_KEY)
+                    MLAsrRecognizer.createAsrRecognizer(appContext)
+                }.onFailure {
+                    AppLog.w("HuaweiAsrEngine 初始化失败：${it.message}")
+                }.getOrNull()
+                if (newRecognizer == null) {
+                    active = false
+                    listener.onError(VoiceAsrErrors.ERROR_INIT, "语音识别初始化失败")
+                    return@post
+                }
+                recognizer = newRecognizer
+                newRecognizer
+            }
+
+            created.setAsrListener(object : MLAsrListener {
+                override fun onStartListening() {
+                    if (!isCurrent(id)) return
+                    mainHandler.post {
+                        if (isCurrent(id)) listener.onListening()
+                    }
+                }
+
+                override fun onStartingOfSpeech() {
+                    if (!isCurrent(id)) return
+                    mainHandler.post {
+                        if (isCurrent(id)) listener.onSpeechStart()
+                    }
+                }
+
+                override fun onVoiceDataReceived(
+                    data: ByteArray?,
+                    energy: Float,
+                    bundle: Bundle?
+                ) = Unit
+
+                override fun onRecognizingResults(results: Bundle?) {
+                    if (!isCurrent(id)) return
+                    val text = results?.getString(MLAsrRecognizer.RESULTS_RECOGNIZING).orEmpty()
+                    if (text.isBlank()) return
+                    mainHandler.post {
+                        if (isCurrent(id)) listener.onPartial(text)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    if (!isCurrent(id)) return
+                    val text = results?.getString(MLAsrRecognizer.RESULTS_RECOGNIZED)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: results?.getString(MLAsrRecognizer.RESULTS_RECOGNIZING).orEmpty()
+                    mainHandler.post {
+                        if (!isCurrent(id)) return@post
+                        active = false
+                        listener.onResult(text)
+                    }
+                }
+
+                override fun onError(error: Int, errorMessage: String?) {
+                    if (!isCurrent(id)) return
+                    mainHandler.post {
+                        if (!isCurrent(id)) return@post
+                        active = false
+                        listener.onError(error, errorMessage.orEmpty())
+                    }
+                }
+
+                override fun onState(state: Int, params: Bundle?) {
+                    if (!isCurrent(id)) return
+                    mainHandler.post {
+                        if (isCurrent(id)) listener.onState(state)
+                    }
+                }
+            })
+
+            val intent = Intent(MLAsrConstants.ACTION_HMS_ASR_SPEECH).apply {
+                putExtra(MLAsrConstants.LANGUAGE, MLAsrConstants.LAN_ZH_CN)
+                putExtra(MLAsrConstants.FEATURE, MLAsrConstants.FEATURE_WORDFLUX)
+                putExtra(MLAsrConstants.VAD_START_MUTE_DURATION, config.startMuteMs)
+                putExtra(MLAsrConstants.VAD_END_MUTE_DURATION, config.endMuteMs)
+                putExtra(MLAsrConstants.PUNCTUATION_ENABLE, config.punctuation)
+            }
+            val started = runCatching { created.startRecognizing(intent) }
+                .onFailure {
+                    AppLog.w("HuaweiAsrEngine 启动识别失败：${it.message}")
+                }
+                .isSuccess
+            if (!started) {
+                active = false
+                listener.onError(VoiceAsrErrors.ERROR_START, "语音识别启动失败")
+                stopInternal()
+            } else {
+                AppLog.i(
+                    "HuaweiAsrEngine 开始识别 session=$id " +
+                            "startMute=${config.startMuteMs} endMute=${config.endMuteMs}"
+                )
+            }
+        }
+    }
+
+    override fun stop() {
+        mainHandler.post { stopInternal() }
+    }
+
+    override fun release() {
+        mainHandler.post { stopInternal() }
+    }
+
+    override fun isActive(): Boolean = active
+
+    private fun isCurrent(id: Int): Boolean = active && id == sessionId
+
+    private fun stopInternal() {
+        sessionId++
+        active = false
+        val old = recognizer
+        recognizer = null
+        if (old != null) {
+            runCatching { old.destroy() }
+                .onFailure { AppLog.w("HuaweiAsrEngine 释放识别器失败：${it.message}") }
+        }
+    }
+}

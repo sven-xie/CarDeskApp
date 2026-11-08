@@ -164,3 +164,16 @@
 
 # 可访问性服务配置 / 资源类
 -keep class com.sven.cardesk.R$xml { *; }
+
+# ------------------------------------------------------------
+# 华为 HMS ML Kit 在线语音识别
+# ------------------------------------------------------------
+-ignorewarnings
+-keepattributes *Annotation*
+-keepattributes Exceptions
+-keepattributes InnerClasses
+-keepattributes Signature
+-keepattributes SourceFile,LineNumberTable
+-keep class com.huawei.hianalytics.**{*;}
+-keep class com.huawei.updatesdk.**{*;}
+-keep class com.huawei.hms.**{*;}

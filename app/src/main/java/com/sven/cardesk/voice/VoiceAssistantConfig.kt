@@ -1,0 +1,40 @@
+package com.sven.cardesk.voice
+
+/**
+ * 语音助手固定参数。
+ *
+ * 唤醒词由本地 sherpa-ncnn 离线模型持续监听；唤醒后的指令识别
+ * 使用华为在线 ASR（失败时降级系统识别），因此这里只保留指令识别参数。
+ */
+object VoiceAssistantConfig {
+
+    /** 唤醒词；匹配时会对同音字做归一化处理。 */
+    const val WAKE_PHRASE = "你好小伴"
+
+    /** 唤醒后 TTS 应答。 */
+    const val TTS_WAKE_REPLY = "我在"
+
+    /** 指令识别：唤醒后最多等待 10s 开口，静音 900ms 后结束。 */
+    const val COMMAND_START_MUTE_MS = 10_000
+    const val COMMAND_END_MUTE_MS = 900
+
+    /** 指令识别的兜底超时，避免 SDK 不回调时一直占用麦克风。 */
+    const val COMMAND_WATCHDOG_MS = 25_000L
+
+    /** 识别结果在悬浮窗停留时长。 */
+    const val RESULT_HOLD_MS = 5_000L
+
+    /** 正常轮次结束后的重启间隔。 */
+    const val RESTART_DELAY_MS = 200L
+
+    /** 网络 / 服务异常后的重启间隔，避免频繁重建造成耗电。 */
+    const val ERROR_RESTART_DELAY_MS = 2_000L
+
+    /** 本地唤醒引擎初始化失败后的重试间隔。 */
+    const val LOCAL_WAKE_RETRY_MS = 30_000L
+
+    /** 灵动岛悬浮窗尺寸（dp）。 */
+    const val ISLAND_COMPACT_WIDTH_DP = 264
+    const val ISLAND_EXPANDED_WIDTH_DP = 480
+    const val ISLAND_TOP_MARGIN_DP = 16
+}

@@ -27,6 +27,7 @@ class SettingsNavigationHelper(
         sidebar.navOrderAssistant,
         sidebar.navShortcut,
         sidebar.navDesktop,
+        sidebar.navVoiceAssistant,
         sidebar.navAppearance,
         sidebar.navTopBar,
         sidebar.navDock,

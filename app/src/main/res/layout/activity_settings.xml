@@ -56,6 +56,10 @@
                     layout="@layout/settings_section_desktop" />
 
                 <include
+                    android:id="@+id/sectionVoiceAssistant"
+                    layout="@layout/settings_section_voice_assistant" />
+
+                <include
                     android:id="@+id/sectionAppearance"
                     layout="@layout/settings_section_appearance" />
 

@@ -20,6 +20,7 @@ import com.sven.cardesk.ui.settings.SettingsAppListHelper
 import com.sven.cardesk.ui.settings.SettingsNavigationHelper
 import com.sven.cardesk.ui.settings.ShortcutAppsSettingsHelper
 import com.sven.cardesk.ui.settings.TopBarSettingsHelper
+import com.sven.cardesk.ui.settings.VoiceAssistantSettingsHelper
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -47,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var topBarHelper: TopBarSettingsHelper
     private lateinit var shortcutHelper: ShortcutAppsSettingsHelper
     private lateinit var desktopHelper: DesktopSettingsHelper
+    private lateinit var voiceAssistantHelper: VoiceAssistantSettingsHelper
     private lateinit var orderAssistantHelper: OrderAssistantSettingsHelper
     private lateinit var dockHelper: DockSettingsHelper
     private lateinit var aboutHelper: AboutSettingsHelper
@@ -84,6 +86,8 @@ class SettingsActivity : AppCompatActivity() {
         topBarHelper = TopBarSettingsHelper(this, binding.sectionTopBar)
         shortcutHelper = ShortcutAppsSettingsHelper(this, binding.sectionShortcut, appListHelper)
         desktopHelper = DesktopSettingsHelper(this, binding.sectionDesktop)
+        voiceAssistantHelper =
+            VoiceAssistantSettingsHelper(this, binding.sectionVoiceAssistant)
         orderAssistantHelper =
             OrderAssistantSettingsHelper(this, binding.sectionOrderAssistant, appListHelper)
         dockHelper = DockSettingsHelper(this, binding.sectionDock)
@@ -94,6 +98,7 @@ class SettingsActivity : AppCompatActivity() {
         topBarHelper.setup()
         shortcutHelper.setup()
         desktopHelper.refresh()
+        voiceAssistantHelper.setup()
         orderAssistantHelper.setup()
         dockHelper.setup()
         aboutHelper.setup()
@@ -103,6 +108,7 @@ class SettingsActivity : AppCompatActivity() {
                 binding.sectionOrderAssistant.root,
                 binding.sectionShortcut.root,
                 binding.sectionDesktop.root,
+                binding.sectionVoiceAssistant.root,
                 binding.sectionAppearance.root,
                 binding.sectionTopBar.root,
                 binding.sectionDock.root,
@@ -128,6 +134,7 @@ class SettingsActivity : AppCompatActivity() {
         appearanceHelper.onResume()
         accountHelper.onResume()
         desktopHelper.refresh()
+        voiceAssistantHelper.onResume()
         orderAssistantHelper.onResume()
     }
 
