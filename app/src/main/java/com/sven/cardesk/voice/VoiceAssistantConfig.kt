@@ -8,8 +8,13 @@ package com.sven.cardesk.voice
  */
 object VoiceAssistantConfig {
 
-    /** 唤醒词；匹配时会对同音字做归一化处理。 */
+    /** 默认唤醒词；匹配时会对同音字做归一化处理。 */
     const val WAKE_PHRASE = "你好小伴"
+
+    /** 唤醒灵敏度：1（稳健）～ 5（灵敏），默认 3。 */
+    const val DEFAULT_WAKE_SENSITIVITY = 3
+    const val MIN_WAKE_SENSITIVITY = 1
+    const val MAX_WAKE_SENSITIVITY = 5
 
     /** 唤醒后 TTS 应答。 */
     const val TTS_WAKE_REPLY = "我在"

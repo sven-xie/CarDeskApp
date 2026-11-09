@@ -5,14 +5,20 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.View
+import android.widget.EditText
+import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.ui.SettingsActivity
+import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.voice.WakeWordMatcher
 
 /**
- * 语音助手设置分组：开关、唤醒应答与悬浮窗权限。
+ * 语音助手设置分组：开关、自定义唤醒词、唤醒灵敏度、唤醒应答与悬浮窗权限。
  */
 class VoiceAssistantSettingsHelper(
     activity: SettingsActivity,
@@ -50,16 +56,113 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.voiceAssistantTtsReply = checked
         }
+        binding.voiceAssistantWakeWordEdit.setOnClickListener { editWakeWord() }
         binding.voiceAssistantOverlayButton.setOnClickListener {
             openOverlayPermission()
         }
+        setupSensitivity()
+        updateWakeWordUi()
         updateOverlayUi()
     }
 
     fun onResume() {
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         binding.voiceAssistantTtsSwitch.isChecked = preferences.voiceAssistantTtsReply
+        updateWakeWordUi()
+        binding.voiceAssistantSensitivitySeek.progress =
+            preferences.voiceAssistantWakeSensitivity
+        updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
         updateOverlayUi()
+    }
+
+    // ---------------------------------------------------------------- 唤醒词
+
+    private fun editWakeWord() {
+        var inputView: EditText? = null
+        AppDialogManager.showCustom(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.settings_voice_assistant_wake_word_dialog_title),
+                message = activity.getString(R.string.settings_voice_assistant_wake_word_input_hint),
+                cancelText = activity.getString(android.R.string.cancel),
+                confirmText = activity.getString(android.R.string.ok),
+                widthDp = 480
+            ),
+            content = { inflater, parent ->
+                val view = inflater.inflate(R.layout.dialog_settings_input, parent, false)
+                val input = view.findViewById<EditText>(R.id.settingsInputEdit)
+                input.setText(preferences.voiceAssistantWakeWord)
+                input.setSelection(input.text.length)
+                input.hint = activity.getString(R.string.settings_voice_assistant_wake_word_input_hint)
+                input.setSingleLine()
+                inputView = input
+                view
+            },
+            onConfirm = {
+                val wakeWord = WakeWordMatcher.sanitize(inputView?.text?.toString().orEmpty())
+                if (wakeWord.length < MIN_WAKE_WORD_LENGTH ||
+                    wakeWord.length > MAX_WAKE_WORD_LENGTH
+                ) {
+                    toast(activity.getString(R.string.settings_voice_assistant_wake_word_invalid))
+                    return@showCustom
+                }
+                preferences.voiceAssistantWakeWord = wakeWord
+                updateWakeWordUi()
+                reloadAssistant()
+                toast(activity.getString(R.string.settings_voice_assistant_wake_word_saved))
+            }
+        )
+    }
+
+    private fun updateWakeWordUi() {
+        binding.voiceAssistantWakeWordValue.text = preferences.voiceAssistantWakeWord
+    }
+
+    // ---------------------------------------------------------------- 灵敏度
+
+    private fun setupSensitivity() {
+        binding.voiceAssistantSensitivitySeek.apply {
+            min = VoiceAssistantConfig.MIN_WAKE_SENSITIVITY
+            max = VoiceAssistantConfig.MAX_WAKE_SENSITIVITY
+            progress = preferences.voiceAssistantWakeSensitivity
+            updateSensitivityLabel(progress)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    updateSensitivityLabel(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    val level = seekBar.progress.coerceIn(
+                        VoiceAssistantConfig.MIN_WAKE_SENSITIVITY,
+                        VoiceAssistantConfig.MAX_WAKE_SENSITIVITY
+                    )
+                    if (level == preferences.voiceAssistantWakeSensitivity) return
+                    preferences.voiceAssistantWakeSensitivity = level
+                    reloadAssistant()
+                }
+            })
+        }
+    }
+
+    private fun updateSensitivityLabel(level: Int) {
+        binding.voiceAssistantSensitivityValue.text =
+            activity.getString(R.string.settings_voice_assistant_sensitivity_value, level)
+    }
+
+    // ---------------------------------------------------------------- 公共
+
+    private fun reloadAssistant() {
+        if (preferences.voiceAssistantEnabled &&
+            VoiceAssistantService.hasMicPermission(activity)
+        ) {
+            VoiceAssistantService.reload(activity)
+        }
     }
 
     private fun updateOverlayUi() {
@@ -85,5 +188,10 @@ class VoiceAssistantSettingsHelper(
                     toast(activity.getString(R.string.settings_voice_assistant_overlay_denied))
                 }
             }
+    }
+
+    private companion object {
+        const val MIN_WAKE_WORD_LENGTH = 2
+        const val MAX_WAKE_WORD_LENGTH = 12
     }
 }

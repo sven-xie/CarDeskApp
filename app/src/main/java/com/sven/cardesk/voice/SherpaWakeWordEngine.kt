@@ -16,24 +16,25 @@ import com.sven.cardesk.core.log.AppLog
 /**
  * 本地离线唤醒词引擎（sherpa-ncnn 流式中文模型）。
  *
- * 唤醒词识别完全在本机完成，不依赖系统 SpeechRecognizer、不联网，
- * 适合大陆地区没有 Google 语音服务的车机。
+ * 唤醒词识别完全在本机完成，不依赖系统 SpeechRecognizer、不联网。
  *
- * 注意：ncnn 内置 OpenMP，模型必须在固定的单一线程中使用；
- * 因此这里使用一个常驻解码线程，通过 [start]/[stop] 控制录音，
- * 避免每轮唤醒都新建线程导致 OpenMP 线程池状态异常。
+ * 关键约束：
+ * - ncnn 内置 OpenMP，model 必须在固定的单一线程中使用；
+ * - 同一进程内重复创建 model 会触发 ncnn 原生崩溃，因此这里把
+ *   model 和常驻解码线程做成**进程级单例**，服务停止时只停止录音，
+ *   不销毁模型。设置页修改唤醒词/灵敏度时也只重启会话，不重建模型。
  */
-class SherpaWakeWordEngine(context: Context) {
+object SherpaWakeWordEngine {
 
     interface Listener {
         fun onWakeWord(tail: String)
         fun onError(message: String)
     }
 
-    private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Object()
 
+    private var appContext: Context? = null
     private var model: SherpaNcnn? = null
     private var worker: Thread? = null
     private var listener: Listener? = null
@@ -45,15 +46,28 @@ class SherpaWakeWordEngine(context: Context) {
     private var running = false
 
     @Volatile
-    private var released = false
+    private var wakeWord: String = VoiceAssistantConfig.WAKE_PHRASE
+
+    @Volatile
+    private var sensitivity: Int = VoiceAssistantConfig.DEFAULT_WAKE_SENSITIVITY
 
     private var sessionId = 0
 
-    fun start(listener: Listener) {
+    fun start(
+        context: Context,
+        listener: Listener,
+        wakeWord: String = VoiceAssistantConfig.WAKE_PHRASE,
+        sensitivity: Int = VoiceAssistantConfig.DEFAULT_WAKE_SENSITIVITY
+    ) {
+        appContext = context.applicationContext
         this.listener = listener
-        if (released) return
         synchronized(stateLock) {
             if (running) return
+            this.wakeWord = wakeWord.trim().ifBlank { VoiceAssistantConfig.WAKE_PHRASE }
+            this.sensitivity = sensitivity.coerceIn(
+                VoiceAssistantConfig.MIN_WAKE_SENSITIVITY,
+                VoiceAssistantConfig.MAX_WAKE_SENSITIVITY
+            )
             running = true
             sessionId++
             val currentWorker = worker
@@ -82,27 +96,9 @@ class SherpaWakeWordEngine(context: Context) {
         AppLog.i("SherpaWakeWordEngine 停止本地唤醒监听")
     }
 
+    /** 服务销毁时调用：只停止录音并清空监听，不销毁模型/线程。 */
     fun release() {
-        synchronized(stateLock) {
-            released = true
-            running = false
-            sessionId++
-            stateLock.notifyAll()
-        }
-        releaseAudioRecord(audioRecord)
-        val currentWorker = worker
-        worker = null
-        val exited = if (currentWorker != null) {
-            runCatching {
-                currentWorker.join(RELEASE_JOIN_TIMEOUT_MS)
-                !currentWorker.isAlive
-            }.getOrDefault(false)
-        } else {
-            true
-        }
-        if (exited) {
-            model = null
-        }
+        stop()
         listener = null
     }
 
@@ -115,10 +111,9 @@ class SherpaWakeWordEngine(context: Context) {
             while (true) {
                 val id: Int
                 synchronized(stateLock) {
-                    while (!running && !released) {
+                    while (!running) {
                         stateLock.wait()
                     }
-                    if (released) return
                     id = sessionId
                 }
                 try {
@@ -129,7 +124,6 @@ class SherpaWakeWordEngine(context: Context) {
                 } finally {
                     releaseAudioRecord(audioRecord)
                     synchronized(stateLock) {
-                        // 如果此时上层已经调用了下一次 start，则不要把新一轮的 running 清掉。
                         if (id == sessionId) running = false
                     }
                 }
@@ -160,6 +154,8 @@ class SherpaWakeWordEngine(context: Context) {
 
         val buffer = ShortArray(BUFFER_SAMPLES)
         val preRoll = ArrayDeque<FloatArray>()
+        val sessionWakeWord = wakeWord
+        val profile = WakeProfile.forLevel(sensitivity)
         var inSpeech = false
         var speechFrames = 0
         var silenceFrames = 0
@@ -168,13 +164,18 @@ class SherpaWakeWordEngine(context: Context) {
 
         fun feed(frame: FloatArray) {
             if (woke) return
+            val startedAt = System.nanoTime()
             engine.acceptSamples(frame)
             while (engine.isReady()) {
                 engine.decode()
             }
+            val costMs = (System.nanoTime() - startedAt) / 1_000_000
+            if (costMs > 80L) {
+                AppLog.w("SherpaWakeWordEngine 解码延迟 ${costMs}ms（超过 100ms 帧长）")
+            }
             val text = engine.text
             if (text.isNotBlank()) {
-                val match = WakeWordMatcher.match(text)
+                val match = WakeWordMatcher.match(text, sessionWakeWord)
                 if (match != null) {
                     woke = true
                     AppLog.i("SherpaWakeWordEngine 命中唤醒词，tail长度=${match.tail.length}")
@@ -197,13 +198,28 @@ class SherpaWakeWordEngine(context: Context) {
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
             val energy = frameEnergy(samples)
-            val threshold = maxOf(MIN_SPEECH_ENERGY, noiseFloor * SPEECH_NOISE_RATIO)
+            val threshold = maxOf(profile.minEnergy, noiseFloor * profile.noiseRatio)
+
+//            if (profile.alwaysFeed) {
+//                // 5 档：不做语音门限，所有音频都送入模型，最大化唤醒率。
+//                feed(samples)
+//                if (energy < profile.minEnergy) {
+//                    silenceFrames++
+//                    if (silenceFrames >= ALWAYS_LISTEN_RESET_FRAMES) {
+//                        silenceFrames = 0
+//                        engine.reset()
+//                    }
+//                } else {
+//                    silenceFrames = 0
+//                }
+//                continue
+//            }
 
             if (!inSpeech) {
                 if (energy > threshold) {
                     speechFrames++
-                    // 连续两帧超过阈值才认为开口，避免瞬时噪声唤醒。
-                    if (speechFrames >= 2) {
+                    // 达到当前灵敏度要求的连续帧数才认为开口，避免瞬时噪声唤醒。
+                    if (speechFrames >= profile.onsetFrames) {
                         inSpeech = true
                         silenceFrames = 0
                         // 先补喂开口前的预录帧，避免丢掉唤醒词开头。
@@ -242,7 +258,7 @@ class SherpaWakeWordEngine(context: Context) {
 
     private fun notifyWake(id: Int, tail: String) {
         synchronized(stateLock) {
-            if (id != sessionId || released) return
+            if (id != sessionId) return
             running = false
         }
         val target = listener
@@ -251,7 +267,7 @@ class SherpaWakeWordEngine(context: Context) {
 
     private fun notifyError(id: Int, message: String) {
         synchronized(stateLock) {
-            if (id != sessionId || released) return
+            if (id != sessionId) return
             running = false
         }
         val target = listener
@@ -262,8 +278,9 @@ class SherpaWakeWordEngine(context: Context) {
 
     private fun ensureModel(): SherpaNcnn? {
         model?.let { return it }
+        val context = appContext ?: return null
         // 车机上 ncnn 的 Vulkan 初始化会与 HWUI 渲染线程冲突，固定使用 CPU。
-        val created = runCatching { createModel(useGPU = false) }
+        val created = runCatching { createModel(context) }
             .onFailure { AppLog.e("SherpaWakeWordEngine 模型创建失败", it) }
             .getOrNull()
         if (created != null) {
@@ -273,16 +290,16 @@ class SherpaWakeWordEngine(context: Context) {
         return created
     }
 
-    private fun createModel(useGPU: Boolean): SherpaNcnn {
+    private fun createModel(context: Context): SherpaNcnn {
         val featConfig = getFeatureExtractorConfig(
             sampleRate = SAMPLE_RATE.toFloat(),
             featureDim = FEATURE_DIM
         )
-        val modelConfig = requireNotNull(getModelConfig(type = MODEL_TYPE, useGPU = useGPU)) {
+        val modelConfig = requireNotNull(getModelConfig(type = MODEL_TYPE, useGPU = false)) {
             "sherpa 模型配置为空"
         }
         // 单线程解码：避免 ncnn 内置 OpenMP 在线程切换/多核亲和性初始化时断言崩溃。
-        modelConfig.numThreads = 1
+        modelConfig.numThreads = 4
         val decoderConfig = getDecoderConfig(
             method = "modified_beam_search",
             numActivePaths = ACTIVE_PATHS
@@ -293,10 +310,14 @@ class SherpaWakeWordEngine(context: Context) {
             decoderConfig = decoderConfig,
             // 句尾由本地能量门限 + reset 控制，关闭模型内置 endpoint。
             enableEndpoint = false,
+            // 模型只加载一次，热词固定使用默认“你好小伴”的资源；
+            // 自定义唤醒词交给模型本身识别，不重建模型。
             hotwordsFile = HOTWORDS_ASSET,
             hotwordsScore = HOTWORDS_SCORE
         )
-        return SherpaNcnn(assetManager = appContext.assets, config = config)
+        return synchronized(MODEL_LOCK) {
+            SherpaNcnn(assetManager = context.assets, config = config)
+        }
     }
 
     // ---------------------------------------------------------------- 麦克风
@@ -344,15 +365,15 @@ class SherpaWakeWordEngine(context: Context) {
         }
     }
 
-    /** 使用一阶差分能量，弱化低频路噪，突出人声。 */
+    /**
+     * 使用 RMS 能量而不是一阶差分：
+     * 差分能量会明显削弱低频男声，导致真实说话声不触发门限。
+     */
     private fun frameEnergy(samples: FloatArray): Float {
         if (samples.isEmpty()) return 0f
         var sum = 0.0
-        var previous = 0f
         for (sample in samples) {
-            val diff = sample - previous
-            sum += diff * diff
-            previous = sample
+            sum += sample * sample
         }
         return kotlin.math.sqrt(sum / samples.size).toFloat()
     }
@@ -368,18 +389,32 @@ class SherpaWakeWordEngine(context: Context) {
         runCatching { record.release() }
     }
 
-    private companion object {
-        const val SAMPLE_RATE = 16_000
-        const val FEATURE_DIM = 80
-        const val BUFFER_SAMPLES = 1_600 // 100ms
-        const val MODEL_TYPE = 5 // sherpa-ncnn-streaming-zipformer-zh-14M-2023-02-23
-        const val ACTIVE_PATHS = 8
-        const val MIN_SPEECH_ENERGY = 0.006f
-        const val SPEECH_NOISE_RATIO = 3.0f
-        const val PRE_ROLL_FRAMES = 8
-        const val END_SILENCE_FRAMES = 6
-        const val HOTWORDS_ASSET = "hotwords_wake.txt"
-        const val HOTWORDS_SCORE = 3.0f
-        const val RELEASE_JOIN_TIMEOUT_MS = 1_500L
+    /** 不同灵敏度档位对应的能量门限与开口确认帧数。 */
+    private data class WakeProfile(
+        val minEnergy: Float,
+        val noiseRatio: Float,
+        val onsetFrames: Int
+    ) {
+        companion object {
+            fun forLevel(level: Int): WakeProfile = when (level.coerceIn(1, 5)) {
+                1 -> WakeProfile(0.008f, 2.5f, 2)
+                2 -> WakeProfile(0.006f, 2.0f, 2)
+                3 -> WakeProfile(0.004f, 1.5f, 1)
+                4 -> WakeProfile(0.0025f, 1.2f, 1)
+                // 5 档：RMS 门限极低，略高于底噪即进入识别。
+                else -> WakeProfile(0.0015f, 1.0f, 1)
+            }
+        }
     }
+
+    private const val SAMPLE_RATE = 16_000
+    private const val FEATURE_DIM = 80
+    private const val BUFFER_SAMPLES = 1_600 // 100ms
+    private const val MODEL_TYPE = 5 // sherpa-ncnn-streaming-zipformer-zh-14M-2023-02-23
+    private const val ACTIVE_PATHS = 4
+    private const val PRE_ROLL_FRAMES = 10
+    private const val END_SILENCE_FRAMES = 8
+    private const val HOTWORDS_ASSET = "hotwords_wake.txt"
+    private const val HOTWORDS_SCORE = 3.0f
+    private val MODEL_LOCK = Any()
 }

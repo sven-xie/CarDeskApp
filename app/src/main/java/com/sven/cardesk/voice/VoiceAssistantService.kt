@@ -47,7 +47,6 @@ class VoiceAssistantService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var preferences: DesktopPreferences
-    private lateinit var wakeEngine: SherpaWakeWordEngine
     private lateinit var commandEngine: VoiceAsrRouter
     private lateinit var tts: VoiceAssistantTts
     private lateinit var island: VoiceAssistantIsland
@@ -73,7 +72,6 @@ class VoiceAssistantService : Service() {
     override fun onCreate() {
         super.onCreate()
         preferences = DesktopPreferences(this)
-        wakeEngine = SherpaWakeWordEngine(this)
         commandEngine = VoiceAsrRouter(this)
         tts = VoiceAssistantTts(this)
         island = VoiceAssistantIsland(this)
@@ -96,6 +94,10 @@ class VoiceAssistantService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RELOAD) {
+            reloadVoiceAssistantConfig()
+            return START_STICKY
+        }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
             AppLog.w("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
             stopSelf()
@@ -109,11 +111,36 @@ class VoiceAssistantService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * 设置页修改唤醒词 / 灵敏度后热重启唤醒会话。
+     * 模型是进程级单例，不做重建，避免 ncnn 二次加载崩溃。
+     */
+    private fun reloadVoiceAssistantConfig() {
+        AppLog.i(
+            "VoiceAssistantService 重新加载配置 wakeWord=${preferences.voiceAssistantWakeWord} " +
+                    "sensitivity=${preferences.voiceAssistantWakeSensitivity}"
+        )
+        if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
+            stopSelf()
+            return
+        }
+        startRunnable?.let { mainHandler.removeCallbacks(it) }
+        startRunnable = null
+        LocalWakeWordEngine.release()
+        commandEngine.stop()
+        tts.stop()
+        island.hide()
+        cancelCommandWatchdog()
+        state = State.IDLE
+        updateNotification()
+        scheduleWake(VoiceAssistantConfig.RESTART_DELAY_MS)
+    }
+
     override fun onDestroy() {
         AppLog.i("VoiceAssistantService 销毁")
         VoiceAssistantBus.removeMicBusyListener(micBusyListener)
         mainHandler.removeCallbacksAndMessages(null)
-        wakeEngine.release()
+        LocalWakeWordEngine.release()
         commandEngine.release()
         tts.shutdown()
         island.release()
@@ -134,7 +161,12 @@ class VoiceAssistantService : Service() {
                 return@Runnable
             }
             island.hide()
-            wakeEngine.start(wakeListener)
+            LocalWakeWordEngine.start(
+                context = this,
+                listener = wakeListener,
+                wakeWord = preferences.voiceAssistantWakeWord,
+                sensitivity = preferences.voiceAssistantWakeSensitivity
+            )
         }
         startRunnable = runnable
         mainHandler.postDelayed(runnable, delayMs)
@@ -155,7 +187,7 @@ class VoiceAssistantService : Service() {
 
     private fun handleWakeEngineError(message: String) {
         AppLog.w("VoiceAssistantService 本地唤醒引擎异常：$message")
-        wakeEngine.stop()
+        LocalWakeWordEngine.stop()
         state = State.IDLE
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         if (!wakeErrorShown) {
@@ -175,7 +207,7 @@ class VoiceAssistantService : Service() {
         if (state != State.WAKE) return
         state = State.WAKING
         AppLog.i("VoiceAssistantService 唤醒命中，附带指令长度=${tail.length}")
-        wakeEngine.stop()
+        LocalWakeWordEngine.stop()
         island.showReplying()
         if (!preferences.voiceAssistantTtsReply) {
             mainHandler.postDelayed({ startCommand(tail) }, TTS_SKIP_DELAY_MS)
@@ -287,7 +319,7 @@ class VoiceAssistantService : Service() {
                     AppLog.i("VoiceAssistantService 接单助手占用麦克风，暂停语音助手")
                     startRunnable?.let { mainHandler.removeCallbacks(it) }
                     startRunnable = null
-                    wakeEngine.stop()
+                    LocalWakeWordEngine.stop()
                     commandEngine.stop()
                     cancelCommandWatchdog()
                     island.hide()
@@ -331,7 +363,12 @@ class VoiceAssistantService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_voice_assistant)
             .setContentTitle(getString(R.string.voice_assistant_notification_title))
-            .setContentText(getString(R.string.voice_assistant_notification_text))
+            .setContentText(
+                getString(
+                    R.string.voice_assistant_notification_text,
+                    preferences.voiceAssistantWakeWord
+                )
+            )
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -357,10 +394,32 @@ class VoiceAssistantService : Service() {
             getString(R.string.voice_assistant_notification_channel),
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = getString(R.string.voice_assistant_notification_text)
+            description = getString(
+                R.string.voice_assistant_notification_text,
+                preferences.voiceAssistantWakeWord
+            )
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+    }
+
+    private fun updateNotification() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_voice_assistant)
+            .setContentTitle(getString(R.string.voice_assistant_notification_title))
+            .setContentText(
+                getString(
+                    R.string.voice_assistant_notification_text,
+                    preferences.voiceAssistantWakeWord
+                )
+            )
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setContentIntent(mainActivityIntent())
+            .build()
+        runCatching { manager.notify(NOTIFICATION_ID, notification) }
     }
 
     private fun mainActivityIntent(): PendingIntent {
@@ -383,6 +442,7 @@ class VoiceAssistantService : Service() {
         private const val EXTERNAL_MIC_RESUME_DELAY_MS = 800L
         private const val WAKE_ERROR_HOLD_MS = 3_500L
         private const val MIN_LOCAL_TAIL_LENGTH = 2
+        private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
 
         /** 在权限和开关允许时启动语音助手服务。 */
         fun start(context: Context) {
@@ -402,6 +462,20 @@ class VoiceAssistantService : Service() {
 
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, VoiceAssistantService::class.java)) }
+        }
+
+        /** 唤醒词 / 灵敏度修改后通知服务热重启唤醒引擎。 */
+        fun reload(context: Context) {
+            val prefs = DesktopPreferences(context)
+            if (!prefs.voiceAssistantEnabled || !hasMicPermission(context)) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceAssistantService::class.java).setAction(ACTION_RELOAD)
+                )
+            }.onFailure {
+                AppLog.w("VoiceAssistantService 重载配置失败：${it.message}")
+            }
         }
 
         fun hasMicPermission(context: Context): Boolean =

@@ -33,9 +33,12 @@ object WakeWordMatcher {
         val tail: String
     )
 
-    /** 归一化为只包含汉字 / 字母 / 数字的紧凑文本。 */
+    /** 仅去除空格 / 标点并转小写，用于保存用户自定义唤醒词。 */
+    fun sanitize(text: String): String = STRIP_REGEX.replace(text.trim().lowercase(), "")
+
+    /** 归一化为只包含汉字 / 字母 / 数字的紧凑文本（含同音字归一化）。 */
     fun normalize(text: String): String {
-        val compact = STRIP_REGEX.replace(text.lowercase(), "")
+        val compact = sanitize(text)
         if (compact.isEmpty()) return ""
         val builder = StringBuilder(compact.length)
         for (ch in compact) {
@@ -44,12 +47,17 @@ object WakeWordMatcher {
         return builder.toString()
     }
 
-    /** 命中唤醒词时返回唤醒词后的剩余内容，否则返回 null。 */
-    fun match(text: String): Match? {
+    /**
+     * 命中唤醒词时返回唤醒词后的剩余内容，否则返回 null。
+     * 自定义唤醒词同样支持去除标点 / 空格的宽松匹配。
+     */
+    fun match(text: String, wakeWord: String = WAKE_PHRASE): Match? {
+        val phrase = normalize(wakeWord)
+        if (phrase.isEmpty()) return null
         val normalized = normalize(text)
         if (normalized.isEmpty()) return null
-        val index = normalized.indexOf(WAKE_PHRASE)
+        val index = normalized.indexOf(phrase)
         if (index < 0) return null
-        return Match(tail = normalized.substring(index + WAKE_PHRASE.length))
+        return Match(tail = normalized.substring(index + phrase.length))
     }
 }

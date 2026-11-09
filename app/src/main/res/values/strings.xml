@@ -426,6 +426,14 @@
     <string name="settings_voice_assistant_wake_word">唤醒词</string>
     <string name="settings_voice_assistant_wake_word_value">你好小伴</string>
     <string name="settings_voice_assistant_wake_word_hint">本地离线识别，支持同音字；嘈杂环境下建议靠近车机说话</string>
+    <string name="settings_voice_assistant_wake_word_edit">修改</string>
+    <string name="settings_voice_assistant_wake_word_dialog_title">自定义唤醒词</string>
+    <string name="settings_voice_assistant_wake_word_input_hint">请输入唤醒词，例如：你好小伴</string>
+    <string name="settings_voice_assistant_wake_word_invalid">唤醒词需要 2-12 个字符</string>
+    <string name="settings_voice_assistant_wake_word_saved">唤醒词已更新</string>
+    <string name="settings_voice_assistant_sensitivity">唤醒灵敏度</string>
+    <string name="settings_voice_assistant_sensitivity_summary">1 档最稳健，5 档最灵敏；档位越高误触发概率也越高</string>
+    <string name="settings_voice_assistant_sensitivity_value">%1$d 档</string>
     <string name="settings_voice_assistant_engine">唤醒：本地 sherpa-ncnn 离线模型；识别：华为在线语音识别（不可用时切换系统识别）</string>
     <string name="settings_voice_assistant_tts">唤醒应答</string>
     <string name="settings_voice_assistant_tts_summary">唤醒后通过 TTS 播报“我在”，再开始识别</string>
@@ -437,7 +445,7 @@
 
     <string name="voice_assistant_notification_channel">语音助手</string>
     <string name="voice_assistant_notification_title">语音助手</string>
-    <string name="voice_assistant_notification_text">本地语音唤醒已开启，说“你好小伴”唤醒</string>
+    <string name="voice_assistant_notification_text">本地语音唤醒已开启，说“%1$s”唤醒</string>
     <string name="voice_assistant_wake_reply">我在</string>
     <string name="voice_assistant_hint_replying">请说，我在听</string>
     <string name="voice_assistant_hint_listening">请说出您的内容</string>

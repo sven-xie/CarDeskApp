@@ -249,6 +249,31 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, value).apply()
         }
 
+    /** 自定义唤醒词；默认“你好小伴”。保存时已去除空格和标点。 */
+    var voiceAssistantWakeWord: String
+        get() = preferences.getString(KEY_VOICE_ASSISTANT_WAKE_WORD, "")
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_VOICE_ASSISTANT_WAKE_WORD
+        set(value) {
+            preferences.edit().putString(KEY_VOICE_ASSISTANT_WAKE_WORD, value.trim()).apply()
+        }
+
+    /** 唤醒灵敏度，1（稳健）～ 5（灵敏），默认 3。 */
+    var voiceAssistantWakeSensitivity: Int
+        get() = preferences.getInt(KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY, DEFAULT_VOICE_ASSISTANT_SENSITIVITY)
+            .coerceIn(MIN_VOICE_ASSISTANT_SENSITIVITY, MAX_VOICE_ASSISTANT_SENSITIVITY)
+        set(value) {
+            preferences.edit()
+                .putInt(
+                    KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY,
+                    value.coerceIn(
+                        MIN_VOICE_ASSISTANT_SENSITIVITY,
+                        MAX_VOICE_ASSISTANT_SENSITIVITY
+                    )
+                )
+                .apply()
+        }
+
     var orderAssistantWelcomeText: String
         get() = preferences.getString(
             KEY_ORDER_ASSISTANT_WELCOME_TEXT,
@@ -377,6 +402,14 @@ class DesktopPreferences(context: Context) {
             "order_assistant_disabled_packages"
         private const val KEY_VOICE_ASSISTANT_ENABLED = "voice_assistant_enabled"
         private const val KEY_VOICE_ASSISTANT_TTS_REPLY = "voice_assistant_tts_reply"
+        private const val KEY_VOICE_ASSISTANT_WAKE_WORD = "voice_assistant_wake_word"
+        private const val KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY =
+            "voice_assistant_wake_sensitivity"
+
+        const val DEFAULT_VOICE_ASSISTANT_WAKE_WORD = "你好小伴"
+        const val DEFAULT_VOICE_ASSISTANT_SENSITIVITY = 3
+        const val MIN_VOICE_ASSISTANT_SENSITIVITY = 1
+        const val MAX_VOICE_ASSISTANT_SENSITIVITY = 5
 
         private const val KEY_DEVICE_UUID = "device_uuid"
 

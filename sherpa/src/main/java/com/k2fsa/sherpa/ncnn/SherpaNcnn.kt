@@ -49,6 +49,9 @@ class SherpaNcnn(
 ) {
     private val ptr: Long
 
+    @Volatile
+    private var released = false
+
     init {
         if (assetManager != null) {
             ptr = newFromAsset(assetManager, config)
@@ -58,6 +61,14 @@ class SherpaNcnn(
     }
 
     protected fun finalize() {
+        close()
+    }
+
+    /** 显式释放 native 模型，避免重载唤醒词时同时存在两个 ncnn 模型。 */
+    @Synchronized
+    fun close() {
+        if (released) return
+        released = true
         delete(ptr)
     }
 

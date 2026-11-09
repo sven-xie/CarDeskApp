@@ -36,6 +36,18 @@ class WakeWordMatcherTest {
     }
 
     @Test
+    fun matchesCustomWakeWord() {
+        val match = WakeWordMatcher.match("小伴同学，打开空调", "小伴同学")
+        assertNotNull(match)
+        assertEquals("打开空调", match!!.tail)
+    }
+
+    @Test
+    fun sanitizesCustomWakeWord() {
+        assertEquals("你好小伴", WakeWordMatcher.sanitize(" 你好，小伴。 "))
+    }
+
+    @Test
     fun ignoresOtherPhrases() {
         assertNull(WakeWordMatcher.match("你好，小班同学"))
         assertNull(WakeWordMatcher.match("小伴小伴"))
