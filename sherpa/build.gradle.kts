@@ -18,7 +18,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    // JNI 库与 assets 直接由 AGP 打包（模型目录约 24MB）。
+    // JNI 库与 assets 直接由 AGP 打包（sherpa-ncnn ASR + sherpa-onnx KWS 模型）。
     packaging {
         jniLibs {
             useLegacyPackaging = false
@@ -28,4 +28,6 @@ android {
 
 dependencies {
     implementation("androidx.annotation:annotation:1.9.1")
+    // sherpa-onnx KWS 引擎（KeywordSpotter API + libsherpa-onnx-jni.so）
+    implementation(files("libs/sherpa-onnx.aar"))
 }

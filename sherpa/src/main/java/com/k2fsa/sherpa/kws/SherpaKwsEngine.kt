@@ -1,29 +1,37 @@
-package com.sven.cardesk.voice
+package com.k2fsa.sherpa.kws
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.sven.cardesk.core.log.AppLog
 
 /**
- * sherpa-onnx 专用关键词唤醒（KWS）。
+ * sherpa-onnx 专用关键词唤醒（KWS）引擎。
  *
- * 与“完整 ASR + 文本匹配”不同，KWS 模型只有 3.3M 参数，专门为唤醒词训练，
- * 持续监听时 CPU 占用很低，且对“你好小伴”这类固定短语识别率更高。
+ * 统一收敛在 sherpa module 内：
+ * - KWS 的 AAR、ONNX Runtime、模型与关键词资源都在本 module；
+ * - App 只传入 Context / 灵敏度 / 回调，不感知 sherpa-onnx API。
  *
- * model 与常驻线程都是进程级单例；修改灵敏度时只重建 KeywordSpotter
- * （ONNX Runtime 可以安全重建），不会影响服务。
+ * 模型为 3.3M 参数的中文 KWS 模型，持续监听 CPU 远低于完整流式 ASR。
  */
 object SherpaKwsEngine {
+
+    interface Listener {
+        fun onWakeWord()
+        fun onError(message: String)
+    }
+
+    private const val TAG = "SherpaKwsEngine"
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Object()
@@ -33,7 +41,7 @@ object SherpaKwsEngine {
     private var spotterThreshold = Float.NaN
     private var stream: OnlineStream? = null
     private var worker: Thread? = null
-    private var listener: SherpaWakeWordEngine.Listener? = null
+    private var listener: Listener? = null
 
     @Volatile
     private var audioRecord: AudioRecord? = null
@@ -41,22 +49,22 @@ object SherpaKwsEngine {
     @Volatile
     private var running = false
 
-    private var sensitivity = VoiceAssistantConfig.DEFAULT_WAKE_SENSITIVITY
+    private var sensitivity = DEFAULT_SENSITIVITY
     private var sessionId = 0
 
+    /**
+     * @param sensitivity 1（稳健）～ 5（灵敏）
+     */
     fun start(
         context: Context,
-        listener: SherpaWakeWordEngine.Listener,
-        sensitivity: Int = VoiceAssistantConfig.DEFAULT_WAKE_SENSITIVITY
+        listener: Listener,
+        sensitivity: Int = DEFAULT_SENSITIVITY
     ) {
         appContext = context.applicationContext
         this.listener = listener
         synchronized(stateLock) {
             if (running) return
-            this.sensitivity = sensitivity.coerceIn(
-                VoiceAssistantConfig.MIN_WAKE_SENSITIVITY,
-                VoiceAssistantConfig.MAX_WAKE_SENSITIVITY
-            )
+            this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             running = true
             sessionId++
             val currentWorker = worker
@@ -65,10 +73,10 @@ object SherpaKwsEngine {
                     isDaemon = true
                     start()
                 }
-                AppLog.i("SherpaKwsEngine 启动 KWS 唤醒线程")
+                Log.i(TAG, "启动 KWS 唤醒线程")
             } else {
                 stateLock.notifyAll()
-                AppLog.i("SherpaKwsEngine 恢复 KWS 唤醒监听")
+                Log.i(TAG, "恢复 KWS 唤醒监听")
             }
         }
     }
@@ -81,7 +89,7 @@ object SherpaKwsEngine {
             stateLock.notifyAll()
         }
         releaseAudioRecord(audioRecord)
-        AppLog.i("SherpaKwsEngine 停止 KWS 唤醒监听")
+        Log.i(TAG, "停止 KWS 唤醒监听")
     }
 
     fun release() {
@@ -104,7 +112,7 @@ object SherpaKwsEngine {
                 try {
                     runSession(id)
                 } catch (t: Throwable) {
-                    AppLog.e("SherpaKwsEngine 运行异常", t)
+                    Log.e(TAG, "运行异常", t)
                     notifyError(id, "本地唤醒引擎异常：${t.message ?: t.javaClass.simpleName}")
                 } finally {
                     releaseStream()
@@ -115,7 +123,7 @@ object SherpaKwsEngine {
                 }
             }
         } catch (interrupted: InterruptedException) {
-            AppLog.i("SherpaKwsEngine KWS 线程被中断")
+            Log.i(TAG, "KWS 线程被中断")
         }
     }
 
@@ -136,9 +144,8 @@ object SherpaKwsEngine {
         audioRecord = record
         if (!isCurrent(id)) return
 
-        // 使用 config 中的 keywordsFile；自定义关键词后续再传入。
         val keywordStream = runCatching { engine.createStream() }
-            .onFailure { AppLog.e("SherpaKwsEngine 创建识别流失败", it) }
+            .onFailure { Log.e(TAG, "创建识别流失败", it) }
             .getOrNull()
         if (keywordStream == null) {
             notifyError(id, "唤醒识别流初始化失败")
@@ -146,7 +153,7 @@ object SherpaKwsEngine {
         }
         stream = keywordStream
         record.startRecording()
-        AppLog.i("SherpaKwsEngine 麦克风已开始录音 threshold=$threshold")
+        Log.i(TAG, "麦克风已开始录音 threshold=$threshold")
 
         val buffer = ShortArray(BUFFER_SAMPLES)
         var lastResetAt = System.currentTimeMillis()
@@ -169,7 +176,7 @@ object SherpaKwsEngine {
             }
             val result = engine.getResult(keywordStream)
             if (result != null && result.keyword.isNotBlank()) {
-                AppLog.i("SherpaKwsEngine 命中唤醒词 keyword=${result.keyword}")
+                Log.i(TAG, "命中唤醒词 keyword=${result.keyword}")
                 notifyWake(id)
                 break
             }
@@ -190,7 +197,7 @@ object SherpaKwsEngine {
             running = false
         }
         val target = listener
-        mainHandler.post { target?.onWakeWord("") }
+        mainHandler.post { target?.onWakeWord() }
     }
 
     private fun notifyError(id: Int, message: String) {
@@ -214,12 +221,12 @@ object SherpaKwsEngine {
         spotter = null
         spotterThreshold = Float.NaN
         val created = runCatching { createSpotter(context, threshold) }
-            .onFailure { AppLog.e("SherpaKwsEngine 模型创建失败", it) }
+            .onFailure { Log.e(TAG, "模型创建失败", it) }
             .getOrNull()
         if (created != null) {
             spotter = created
             spotterThreshold = threshold
-            AppLog.i("SherpaKwsEngine 本地 KWS 模型加载完成 threshold=$threshold")
+            Log.i(TAG, "本地 KWS 模型加载完成 threshold=$threshold")
         }
         return created
     }
@@ -257,6 +264,7 @@ object SherpaKwsEngine {
 
     // ---------------------------------------------------------------- 麦克风
 
+    @SuppressLint("MissingPermission")
     private fun createAudioRecord(): AudioRecord? {
         val minBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
@@ -264,7 +272,7 @@ object SherpaKwsEngine {
             AudioFormat.ENCODING_PCM_16BIT
         )
         if (minBuffer <= 0) {
-            AppLog.w("SherpaKwsEngine 无效的最小缓冲区大小：$minBuffer")
+            Log.w(TAG, "无效的最小缓冲区大小：$minBuffer")
             return null
         }
         val bufferBytes = maxOf(minBuffer * 2, BUFFER_SAMPLES * 2 * 2)
@@ -282,7 +290,7 @@ object SherpaKwsEngine {
                     bufferBytes
                 )
             }.onFailure {
-                AppLog.w("SherpaKwsEngine 创建 AudioRecord 失败 source=$source：${it.message}")
+                Log.w(TAG, "创建 AudioRecord 失败 source=$source：${it.message}")
             }.getOrNull()
             if (record == null) continue
             if (record.state == AudioRecord.STATE_INITIALIZED) {
@@ -310,16 +318,21 @@ object SherpaKwsEngine {
         runCatching { old?.release() }
     }
 
-    /** 灵敏度 1（稳健）～ 5（灵敏）：阈值越低越容易触发。 */
-    private fun thresholdFor(level: Int): Float = when (level.coerceIn(1, 5)) {
-        1 -> 0.40f
-        2 -> 0.32f
-        3 -> 0.25f
-        4 -> 0.18f
-        else -> 0.12f
-    }
+    /**
+     * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
+     */
+    private fun thresholdFor(level: Int): Float =
+        when (level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)) {
+            1 -> 0.40f
+            2 -> 0.32f
+            3 -> 0.25f
+            4 -> 0.18f
+            else -> 0.12f
+        }
 
-    private fun keywordsString(): String = DEFAULT_KEYWORDS
+    const val MIN_SENSITIVITY = 1
+    const val MAX_SENSITIVITY = 5
+    const val DEFAULT_SENSITIVITY = 3
 
     private const val SAMPLE_RATE = 16_000
     private const val FEATURE_DIM = 80
@@ -335,7 +348,4 @@ object SherpaKwsEngine {
         "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
     private const val TOKENS_ASSET = "$MODEL_DIR/tokens.txt"
     private const val KEYWORDS_ASSET = "$MODEL_DIR/keywords.txt"
-
-    /** “你好小伴”的拼音 token（与 KWS 模型 tokens.txt 对齐）。 */
-    private const val DEFAULT_KEYWORDS = "n ǐ h ǎo x iǎo b àn @你好小伴\n"
 }

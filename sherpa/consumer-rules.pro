@@ -16,3 +16,13 @@
 -keepclassmembers class * {
     @androidx.annotation.Keep *;
 }
+
+
+# ========== sherpa-onnx KWS ==========
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keepclasseswithmembernames class com.k2fsa.sherpa.onnx.** {
+    native <methods>;
+}
+-dontwarn com.k2fsa.sherpa.onnx.**
+
+-keep class com.k2fsa.sherpa.kws.** { *; }

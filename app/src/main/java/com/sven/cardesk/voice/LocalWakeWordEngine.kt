@@ -1,6 +1,7 @@
 package com.sven.cardesk.voice
 
 import android.content.Context
+import com.k2fsa.sherpa.kws.SherpaKwsEngine
 
 /**
  * 本地唤醒路由：
@@ -17,7 +18,15 @@ object LocalWakeWordEngine {
     ) {
         if (wakeWord == VoiceAssistantConfig.WAKE_PHRASE) {
             SherpaWakeWordEngine.stop()
-            SherpaKwsEngine.start(context, listener, sensitivity)
+            SherpaKwsEngine.start(
+                context = context,
+                listener = object : SherpaKwsEngine.Listener {
+                    override fun onWakeWord() = listener.onWakeWord("")
+
+                    override fun onError(message: String) = listener.onError(message)
+                },
+                sensitivity = sensitivity
+            )
         } else {
             SherpaKwsEngine.stop()
             SherpaWakeWordEngine.start(context, listener, wakeWord, sensitivity)

@@ -34,8 +34,7 @@ my_app_key
 /system/build/
 
 # sherpa 离线唤醒模型依赖的文本资源（全局 gitignore 默认忽略 *.txt）
-!sherpa/src/main/assets/hotwords.txt
 !sherpa/src/main/assets/hotwords_wake.txt
 !sherpa/src/main/assets/sherpa-ncnn-streaming-zipformer-zh-14M-2023-02-23/tokens.txt
-!app/src/main/assets/kws/tokens.txt
-!app/src/main/assets/kws/keywords.txt
+!sherpa/src/main/assets/kws/tokens.txt
+!sherpa/src/main/assets/kws/keywords.txt
