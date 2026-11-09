@@ -420,7 +420,7 @@
     <!-- 语音助手 -->
     <string name="settings_nav_voice_assistant">语音助手</string>
     <string name="settings_voice_assistant">语音助手</string>
-    <string name="settings_voice_assistant_summary">本地离线识别“你好小伴”唤醒，识别内容通过顶部灵动岛悬浮窗展示</string>
+    <string name="settings_voice_assistant_summary">本地离线唤醒，语音指令由 AI 回答，顶部灵动岛展示并通过 TTS 播报</string>
     <string name="settings_voice_assistant_enable">语音唤醒</string>
     <string name="settings_voice_assistant_enable_summary">使用本地离线模型持续监听，不依赖网络和系统语音服务</string>
     <string name="settings_voice_assistant_wake_word">唤醒词</string>
@@ -435,7 +435,7 @@
     <string name="settings_voice_assistant_sensitivity">唤醒灵敏度</string>
     <string name="settings_voice_assistant_sensitivity_summary">1 档最稳健，5 档最灵敏；档位越高误触发概率也越高</string>
     <string name="settings_voice_assistant_sensitivity_value">%1$d 档</string>
-    <string name="settings_voice_assistant_engine">唤醒：本地 sherpa-ncnn 离线模型；识别：华为在线语音识别（不可用时切换系统识别）</string>
+    <string name="settings_voice_assistant_engine">唤醒：本地 KWS 离线模型；识别：华为在线语音识别（网络异常时切换 sherpa 本地识别）</string>
     <string name="settings_voice_assistant_tts">唤醒应答</string>
     <string name="settings_voice_assistant_tts_summary">唤醒后通过 TTS 播报“我在”，再开始识别</string>
     <string name="settings_voice_assistant_overlay">悬浮窗权限</string>
@@ -452,6 +452,7 @@
     <string name="voice_assistant_title_result">已识别</string>
     <string name="voice_assistant_title_error">语音助手</string>
     <string name="voice_assistant_title_no_speech">没有听清</string>
+    <string name="voice_assistant_title_thinking">正在思考中...</string>
     <string name="voice_assistant_title_unavailable">语音服务不可用</string>
     <string name="voice_assistant_hint_result">说“你好小伴”可以再次唤醒</string>
     <string name="voice_assistant_hint_no_speech">请再说一次，或重新唤醒</string>
@@ -459,9 +460,11 @@
     <string name="voice_assistant_badge_awake">已唤醒</string>
     <string name="voice_assistant_badge_listening">聆听中</string>
     <string name="voice_assistant_badge_done">完成</string>
+    <string name="voice_assistant_badge_thinking">思考中</string>
     <string name="voice_assistant_error_network">网络不可用，请检查网络连接</string>
     <string name="voice_assistant_error_service">语音服务暂不可用，请检查 HMS Core / 系统语音识别服务</string>
     <string name="voice_assistant_error_token">语音服务鉴权失败，请检查语音识别 Key</string>
     <string name="voice_assistant_error_config">华为语音配置错误：appId / API Key 与包名不匹配，请检查 agconnect-services.json</string>
     <string name="voice_assistant_error_unknown">语音识别失败，请稍后再试</string>
+    <string name="voice_assistant_error_ai">AI 服务暂不可用，请稍后再试</string>
 </resources>

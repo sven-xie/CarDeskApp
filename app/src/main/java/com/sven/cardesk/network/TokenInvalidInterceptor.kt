@@ -60,6 +60,7 @@ class TokenInvalidInterceptor : Interceptor {
         val IGNORED_PATHS = listOf(
             "/car/login",
             "/car/getConfigByKey",
+            "/car/getAiTalk",
             "/car/getWxTicketInfo",
             "/mycar/appVersion"
         )

@@ -12,9 +12,11 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * 灵动岛左侧的语音律动指示器。
+ * 灵动岛左侧的语音指示器。
  *
- * 使用纯 Canvas 绘制，不依赖图片资源；监听时持续律动，停止时回到静态形态。
+ * 使用纯 Canvas 绘制，不依赖图片资源：
+ * - [Mode.WAVE]：聆听 / 识别中，持续律动；
+ * - [Mode.THINKING]：调用 AI 接口期间，三点呼吸动画。
  */
 class VoiceWaveIndicator @JvmOverloads constructor(
     context: Context,
@@ -22,13 +24,26 @@ class VoiceWaveIndicator @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    enum class Mode {
+        WAVE,
+        THINKING
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = ContextCompat.getColor(context, R.color.accent_cyan)
     }
 
     private var phase = 0f
+    private var mode = Mode.WAVE
     private var animator: android.animation.ValueAnimator? = null
+
+    fun setMode(value: Mode) {
+        if (mode == value) return
+        mode = value
+        phase = 0f
+        invalidate()
+    }
 
     fun start() {
         if (animator != null) return
@@ -62,6 +77,14 @@ class VoiceWaveIndicator @JvmOverloads constructor(
         val height = height.toFloat()
         if (width <= 0f || height <= 0f) return
 
+        when (mode) {
+            Mode.WAVE -> drawWave(canvas, width, height)
+            Mode.THINKING -> drawThinking(canvas, width, height)
+        }
+    }
+
+    /** 声波柱状图：监听 / 识别中的状态。 */
+    private fun drawWave(canvas: Canvas, width: Float, height: Float) {
         val count = BAR_COUNT
         val gap = width * 0.16f
         val barWidth = (width - gap * (count - 1)) / count
@@ -77,7 +100,24 @@ class VoiceWaveIndicator @JvmOverloads constructor(
         }
     }
 
+    /** 三点呼吸动画：调用 AI 接口时的“思考中”状态。 */
+    private fun drawThinking(canvas: Canvas, width: Float, height: Float) {
+        val count = DOT_COUNT
+        val dotRadius = minOf(width, height) * 0.13f
+        val spacing = width / (count + 1)
+        val cy = height / 2f
+        for (index in 0 until count) {
+            // 三个点依次亮起，形成循环等待的节奏。
+            val wave = 0.35f + 0.65f * abs(sin(phase + index * 0.9f))
+            paint.alpha = (wave * 255).toInt().coerceIn(60, 255)
+            val cx = spacing * (index + 1)
+            canvas.drawCircle(cx, cy, dotRadius, paint)
+        }
+        paint.alpha = 255
+    }
+
     private companion object {
         const val BAR_COUNT = 4
+        const val DOT_COUNT = 3
     }
 }

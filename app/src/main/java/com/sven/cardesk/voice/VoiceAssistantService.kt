@@ -21,23 +21,31 @@ import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.k2fsa.sherpa.asr.VoiceAsrStates
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.R
+import com.sven.cardesk.ai.AiTalkRepository
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 语音助手前台服务。
  *
  * 唤醒与识别拆分：
- * - 唤醒：本地 sherpa-ncnn 离线模型持续监听“你好小伴”，不依赖系统
- *   SpeechRecognizer，也不联网；
- * - 识别：唤醒后使用华为在线 ASR（HMS ML Kit）识别用户指令，
- *   华为不可用时自动降级系统识别；
- * - 展示：全局灵动岛悬浮窗显示“我在”、实时识别内容和提示。
+ * - 唤醒：本地 KWS 离线模型持续监听唤醒词，不依赖系统 SpeechRecognizer，也不联网；
+ * - 识别：唤醒后优先使用华为在线 ASR（HMS ML Kit），网络异常时降级
+ *   sherpa 本地流式识别；
+ * - 对话：识别文本调用服务端 /car/getAiTalk（混元 OpenAI 兼容接口）；
+ * - 展示：全局灵动岛悬浮窗显示思考状态、AI 回答，并通过 TTS 播报。
  *
  * 状态机：
  * `IDLE -> WAKE（本地唤醒监听）-> WAKING（TTS 我在）
- *  -> COMMAND（华为在线 ASR）-> RESULT（悬浮窗展示）-> IDLE`
+ *  -> COMMAND（华为在线 ASR）-> THINKING（调用 AI）
+ *  -> RESULT（展示回答 + TTS 播报）-> IDLE`
  */
 class VoiceAssistantService : Service() {
 
@@ -46,10 +54,12 @@ class VoiceAssistantService : Service() {
         WAKE,
         WAKING,
         COMMAND,
+        THINKING,
         RESULT
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private lateinit var preferences: DesktopPreferences
     private lateinit var commandEngine: VoiceAsrRouter
@@ -63,6 +73,7 @@ class VoiceAssistantService : Service() {
     private var startRunnable: Runnable? = null
     private var commandWatchdog: Runnable? = null
     private var resultRunnable: Runnable? = null
+    private var aiJob: Job? = null
 
     private val micBusyListener: (Boolean) -> Unit = { busy ->
         mainHandler.post { onExternalMicChanged(busy) }
@@ -131,6 +142,8 @@ class VoiceAssistantService : Service() {
         }
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         startRunnable = null
+        aiJob?.cancel()
+        aiJob = null
         SherpaKwsEngine.release()
         commandEngine.stop()
         tts.stop()
@@ -145,6 +158,8 @@ class VoiceAssistantService : Service() {
         AppLog.i("VoiceAssistantService 销毁")
         VoiceAssistantBus.removeMicBusyListener(micBusyListener)
         mainHandler.removeCallbacksAndMessages(null)
+        aiJob?.cancel()
+        serviceScope.cancel()
         SherpaKwsEngine.release()
         commandEngine.release()
         tts.shutdown()
@@ -287,16 +302,52 @@ class VoiceAssistantService : Service() {
 
     private fun showCommandOutcome(text: String?) {
         cancelCommandWatchdog()
-        state = State.RESULT
+        // 识别结束立即释放麦克风，避免 AI 对话期间仍占用录音。
+        commandEngine.stop()
         if (text.isNullOrBlank()) {
+            state = State.RESULT
             island.showNoSpeech()
-        } else {
-            island.showResult(text.trim())
+            scheduleResultDismiss()
+            return
         }
-        scheduleResultDismiss()
+        startAiTalk(text.trim())
     }
 
-    private fun scheduleResultDismiss() {
+    // ---------------------------------------------------------------- AI 对话
+
+    private fun startAiTalk(text: String) {
+        state = State.THINKING
+        island.showThinking()
+        aiJob?.cancel()
+        aiJob = serviceScope.launch {
+            val result = AiTalkRepository.talk(this@VoiceAssistantService, text)
+            if (state != State.THINKING) return@launch
+            val reply = result.reply?.trim()
+            if (result.success && !reply.isNullOrEmpty()) {
+                showAiReply(reply)
+            } else {
+                state = State.RESULT
+                island.showError(
+                    result.message?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.voice_assistant_error_ai)
+                )
+                scheduleResultDismiss()
+            }
+        }
+    }
+
+    /** 灵动岛展示 AI 回答，并用 TTS 播报；播报结束后再收起。 */
+    private fun showAiReply(reply: String) {
+        state = State.RESULT
+        island.showAiResult(reply)
+        tts.speak(reply) {
+            if (state == State.RESULT) {
+                scheduleResultDismiss(VoiceAssistantConfig.AI_RESULT_HOLD_MS)
+            }
+        }
+    }
+
+    private fun scheduleResultDismiss(holdMs: Long = VoiceAssistantConfig.RESULT_HOLD_MS) {
         resultRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             resultRunnable = null
@@ -306,7 +357,7 @@ class VoiceAssistantService : Service() {
             scheduleWake(VoiceAssistantConfig.RESTART_DELAY_MS)
         }
         resultRunnable = runnable
-        mainHandler.postDelayed(runnable, VoiceAssistantConfig.RESULT_HOLD_MS)
+        mainHandler.postDelayed(runnable, holdMs)
     }
 
     // ---------------------------------------------------------------- 外部麦克风协调

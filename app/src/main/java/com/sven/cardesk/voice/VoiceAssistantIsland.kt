@@ -76,6 +76,28 @@ class VoiceAssistantIsland(context: Context) {
         )
     }
 
+    /** 调用 AI 接口期间：左侧三点呼吸动画 + “正在思考中...”。 */
+    fun showThinking() {
+        render(
+            title = R.string.voice_assistant_title_thinking,
+            badge = R.string.voice_assistant_badge_thinking,
+            content = null,
+            expanded = false,
+            status = 3,
+        )
+    }
+
+    /** AI 回答：展示文案，左侧变为绿色圆点。 */
+    fun showAiResult(text: String) {
+        render(
+            title = R.string.voice_assistant_title_result,
+            badge = R.string.voice_assistant_badge_done,
+            content = text,
+            expanded = true,
+            status = 1,
+        )
+    }
+
     fun showNoSpeech() {
         render(
             title = R.string.voice_assistant_hint_no_speech,
@@ -176,6 +198,7 @@ class VoiceAssistantIsland(context: Context) {
         when (status) {
             0 -> {
                 view.voiceWave.visibility = View.VISIBLE
+                view.voiceWave.setMode(VoiceWaveIndicator.Mode.WAVE)
                 view.asrFinished.visibility = View.GONE
                 view.asrFinished.background = null
             }
@@ -192,6 +215,13 @@ class VoiceAssistantIsland(context: Context) {
                 view.asrFinished.visibility = View.VISIBLE
                 view.asrFinished.background =
                     CommonUtils.getDrawable(R.drawable.bg_asr_complete_red)
+            }
+
+            3 -> {
+                view.voiceWave.visibility = View.VISIBLE
+                view.voiceWave.setMode(VoiceWaveIndicator.Mode.THINKING)
+                view.asrFinished.visibility = View.GONE
+                view.asrFinished.background = null
             }
 
             else -> {}

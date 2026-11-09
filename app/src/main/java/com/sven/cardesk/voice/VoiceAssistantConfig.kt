@@ -3,8 +3,8 @@ package com.sven.cardesk.voice
 /**
  * 语音助手固定参数。
  *
- * 唤醒词由本地 sherpa-ncnn 离线模型持续监听；唤醒后的指令识别
- * 使用华为在线 ASR（失败时降级系统识别），因此这里只保留指令识别参数。
+ * 唤醒词由本地 KWS 离线模型持续监听；唤醒后的指令识别优先华为在线 ASR，
+ * 网络异常时降级 sherpa 本地流式识别。
  */
 object VoiceAssistantConfig {
 
@@ -28,6 +28,9 @@ object VoiceAssistantConfig {
 
     /** 识别结果在悬浮窗停留时长。 */
     const val RESULT_HOLD_MS = 5_000L
+
+    /** AI 回答播报结束后，在悬浮窗额外停留时长。 */
+    const val AI_RESULT_HOLD_MS = 1_500L
 
     /** 正常轮次结束后的重启间隔。 */
     const val RESTART_DELAY_MS = 200L
