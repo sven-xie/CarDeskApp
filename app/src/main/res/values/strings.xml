@@ -448,9 +448,7 @@
     <string name="voice_assistant_notification_title">语音助手</string>
     <string name="voice_assistant_notification_text">本地语音唤醒已开启，说“%1$s”唤醒</string>
     <string name="voice_assistant_wake_reply">我在</string>
-    <string name="voice_assistant_hint_replying">请说，我在听</string>
-    <string name="voice_assistant_hint_listening">请说出您的内容</string>
-    <string name="voice_assistant_title_listening">我在听</string>
+    <string name="voice_assistant_title_listening">请说，我在听...</string>
     <string name="voice_assistant_title_result">已识别</string>
     <string name="voice_assistant_title_error">语音助手</string>
     <string name="voice_assistant_title_no_speech">没有听清</string>

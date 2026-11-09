@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.annotation.StringRes
 import com.sven.cardesk.R
+import com.sven.cardesk.core.base.CommonUtils
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ViewVoiceAssistantIslandBinding
 
@@ -37,71 +38,71 @@ class VoiceAssistantIsland(context: Context) {
 
     fun showReplying() {
         render(
-            title = R.string.voice_assistant_wake_reply,
-            hint = R.string.voice_assistant_hint_replying,
+            title = R.string.voice_assistant_title_listening,
             badge = R.string.voice_assistant_badge_awake,
             content = null,
-            expanded = false
+            expanded = false,
+            status = 0,
         )
     }
 
     fun showListening() {
         render(
             title = R.string.voice_assistant_title_listening,
-            hint = R.string.voice_assistant_hint_listening,
             badge = R.string.voice_assistant_badge_listening,
             content = null,
-            expanded = false
+            expanded = false,
+            status = 0,
         )
     }
 
     fun showPartial(text: String) {
         render(
             title = R.string.voice_assistant_title_listening,
-            hint = R.string.voice_assistant_hint_listening,
             badge = R.string.voice_assistant_badge_listening,
             content = text,
-            expanded = true
+            expanded = true,
+            status = 0,
         )
     }
 
     fun showResult(text: String) {
         render(
-            title = R.string.voice_assistant_title_result,
-            hint = R.string.voice_assistant_hint_result,
+            title = R.string.voice_assistant_hint_result,
             badge = R.string.voice_assistant_badge_done,
             content = text,
-            expanded = true
+            expanded = true,
+            status = 1,
         )
     }
 
     fun showNoSpeech() {
         render(
-            title = R.string.voice_assistant_title_no_speech,
-            hint = R.string.voice_assistant_hint_no_speech,
+            title = R.string.voice_assistant_hint_no_speech,
             badge = R.string.voice_assistant_badge_done,
             content = null,
-            expanded = false
+            expanded = false,
+            status = 2,
         )
     }
 
     fun showError(message: String) {
         render(
-            title = R.string.voice_assistant_title_error,
-            hint = R.string.voice_assistant_hint_error,
+            title = R.string.voice_assistant_hint_no_speech,
             badge = R.string.voice_assistant_badge_done,
             content = message,
-            expanded = true
+            expanded = true,
+            status = 2,
         )
     }
 
     fun showUnavailable(message: String) {
         render(
-            title = R.string.voice_assistant_title_unavailable,
-            hint = R.string.voice_assistant_hint_error,
+            title = R.string.voice_assistant_hint_error,
             badge = R.string.voice_assistant_badge_done,
             content = message,
-            expanded = true
+            expanded = true,
+            status = 2,
         )
     }
 
@@ -149,13 +150,13 @@ class VoiceAssistantIsland(context: Context) {
 
     private fun render(
         @StringRes title: Int,
-        @StringRes hint: Int,
         @StringRes badge: Int,
         content: String?,
-        expanded: Boolean
+        expanded: Boolean,
+        status: Int,
     ) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { render(title, hint, badge, content, expanded) }
+            mainHandler.post { render(title, badge, content, expanded, status) }
             return
         }
         val existed = attached
@@ -168,19 +169,38 @@ class VoiceAssistantIsland(context: Context) {
             view.root.scaleY = 1f
         }
         view.voiceIslandTitle.setText(title)
-        view.voiceIslandHint.setText(hint)
         view.voiceIslandBadge.setText(badge)
-        if (content.isNullOrBlank()) {
-            view.voiceIslandContent.visibility = View.GONE
-        } else {
-            view.voiceIslandContent.text = content
-            view.voiceIslandContent.visibility = View.VISIBLE
+        if (!content.isNullOrEmpty()) {
+            view.voiceIslandTitle.text = content
+        }
+        when (status) {
+            0 -> {
+                view.voiceWave.visibility = View.VISIBLE
+                view.asrFinished.visibility = View.GONE
+                view.asrFinished.background = null
+            }
+
+            1 -> {
+                view.voiceWave.visibility = View.GONE
+                view.asrFinished.visibility = View.VISIBLE
+                view.asrFinished.background =
+                    CommonUtils.getDrawable(R.drawable.bg_asr_complete_green)
+            }
+
+            2 -> {
+                view.voiceWave.visibility = View.GONE
+                view.asrFinished.visibility = View.VISIBLE
+                view.asrFinished.background =
+                    CommonUtils.getDrawable(R.drawable.bg_asr_complete_red)
+            }
+
+            else -> {}
         }
         view.voiceWave.start()
-        animateWidth(
-            if (expanded) VoiceAssistantConfig.ISLAND_EXPANDED_WIDTH_DP
-            else VoiceAssistantConfig.ISLAND_COMPACT_WIDTH_DP
-        )
+//        animateWidth(
+//            if (expanded) VoiceAssistantConfig.ISLAND_EXPANDED_WIDTH_DP
+//            else VoiceAssistantConfig.ISLAND_COMPACT_WIDTH_DP
+//        )
     }
 
     private fun ensureView(): ViewVoiceAssistantIslandBinding? {
@@ -193,7 +213,7 @@ class VoiceAssistantIsland(context: Context) {
             LayoutInflater.from(appContext)
         )
         val layoutParams = WindowManager.LayoutParams(
-            dp(VoiceAssistantConfig.ISLAND_COMPACT_WIDTH_DP),
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -205,7 +225,7 @@ class VoiceAssistantIsland(context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(VoiceAssistantConfig.ISLAND_TOP_MARGIN_DP)
-            setTitle("VoiceAssistantIsland")
+            title = "VoiceAssistantIsland"
         }
         val added = runCatching {
             manager.addView(inflated.root, layoutParams)

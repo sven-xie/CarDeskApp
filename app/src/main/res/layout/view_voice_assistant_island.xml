@@ -1,30 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/voiceIslandRoot"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_voice_island"
     android:elevation="14dp"
     android:orientation="vertical"
-    android:paddingHorizontal="18dp"
-    android:paddingVertical="13dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="6dp">
 
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <com.sven.cardesk.voice.VoiceWaveIndicator
             android:id="@+id/voiceWave"
-            android:layout_width="30dp"
-            android:layout_height="30dp" />
+            android:layout_width="16dp"
+            android:layout_height="16dp" />
+
+        <View
+            android:id="@+id/asrFinished"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:background="@drawable/bg_asr_complete_green"
+            android:visibility="gone" />
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
             android:orientation="vertical">
 
             <TextView
@@ -32,19 +39,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="@string/voice_assistant_wake_reply"
+                android:text="@string/voice_assistant_title_listening"
                 android:textColor="@color/white"
-                android:textSize="16sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/voiceIslandHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/voice_assistant_hint_replying"
-                android:textColor="#B3FFFFFF"
-                android:textSize="12sp" />
         </LinearLayout>
 
         <TextView
@@ -56,18 +54,8 @@
             android:paddingVertical="3dp"
             android:text="@string/voice_assistant_badge_awake"
             android:textColor="@color/accent_cyan"
-            android:textSize="10sp" />
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/voiceIslandContent"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="9dp"
-        android:ellipsize="end"
-        android:lineSpacingExtra="3dp"
-        android:maxLines="3"
-        android:textColor="#E6FFFFFF"
-        android:textSize="15sp"
-        android:visibility="gone" />
 </LinearLayout>
