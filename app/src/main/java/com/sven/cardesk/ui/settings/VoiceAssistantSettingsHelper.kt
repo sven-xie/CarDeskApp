@@ -13,9 +13,9 @@ import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.ui.SettingsActivity
+import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
-import com.sven.cardesk.voice.WakeWordMatcher
 
 /**
  * 语音助手设置分组：开关、自定义唤醒词、唤醒灵敏度、唤醒应答与悬浮窗权限。
@@ -99,11 +99,19 @@ class VoiceAssistantSettingsHelper(
                 view
             },
             onConfirm = {
-                val wakeWord = WakeWordMatcher.sanitize(inputView?.text?.toString().orEmpty())
+                val wakeWord = SherpaKwsEngine.sanitizeWakeWord(inputView?.text?.toString().orEmpty())
                 if (wakeWord.length < MIN_WAKE_WORD_LENGTH ||
                     wakeWord.length > MAX_WAKE_WORD_LENGTH
                 ) {
                     toast(activity.getString(R.string.settings_voice_assistant_wake_word_invalid))
+                    return@showCustom
+                }
+                if (!SherpaKwsEngine.isWakeWordSupported(activity, wakeWord)) {
+                    toast(
+                        activity.getString(
+                            R.string.settings_voice_assistant_wake_word_unsupported
+                        )
+                    )
                     return@showCustom
                 }
                 preferences.voiceAssistantWakeWord = wakeWord

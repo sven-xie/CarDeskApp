@@ -1,28 +1,38 @@
 package com.sven.cardesk.voice
 
 import android.content.Context
+import com.k2fsa.sherpa.asr.SherpaAsrEngine
+import com.k2fsa.sherpa.asr.VoiceAsrConfig
+import com.k2fsa.sherpa.asr.VoiceAsrEngine
+import com.k2fsa.sherpa.asr.VoiceAsrErrors
+import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.sven.cardesk.core.log.AppLog
 
 /**
- * 语音识别路由：优先华为在线识别，不可用时自动降级为系统识别。
+ * 指令识别路由：
+ * - 默认优先华为在线语音识别；
+ * - 华为因网络 / 服务异常不可用时，自动降级为 sherpa-ncnn 本地流式识别；
+ * - 配置错误（3002 等）不降级，直接提示用户检查 AGC 配置。
  *
- * 降级是进程级、单向的（一旦确认华为不可用，本次进程生命周期内都使用系统识别），
- * 避免在一次唤醒流程里反复尝试导致延迟。
+ * 每次新的指令识别都会重新从华为开始，网络恢复后自动回到在线识别。
  */
 class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
 
     private val huaweiEngine = HuaweiAsrEngine(context)
-    private val systemEngine = SystemAsrEngine(context)
+    private val sherpaEngine = SherpaAsrEngine
 
-    private var useHuawei = true
     private var activeEngine: VoiceAsrEngine? = null
     private var listener: VoiceAsrListener? = null
     private var config: VoiceAsrConfig? = null
 
+    init {
+        SherpaAsrEngine.initialize(context)
+    }
+
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
         this.config = config
         this.listener = listener
-        startWith(if (useHuawei) huaweiEngine else systemEngine)
+        startWith(huaweiEngine)
     }
 
     override fun stop() {
@@ -34,7 +44,7 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
         listener = null
         config = null
         huaweiEngine.release()
-        systemEngine.release()
+        sherpaEngine.release()
     }
 
     override fun isActive(): Boolean = activeEngine?.isActive() == true
@@ -56,15 +66,28 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
             override fun onState(state: Int) = target.onState(state)
 
             override fun onError(code: Int, message: String) {
-                if (engine === huaweiEngine && VoiceAsrErrors.shouldFallbackToSystem(code)) {
-                    AppLog.w("VoiceAsrRouter 华为语音不可用 code=$code message=$message，切换到系统语音识别")
-                    useHuawei = false
+                if (engine === huaweiEngine && shouldFallbackToSherpa(code)) {
+                    AppLog.w(
+                        "VoiceAsrRouter 华为识别失败 code=$code message=$message，" +
+                                "切换到 sherpa 本地流式识别"
+                    )
                     huaweiEngine.stop()
-                    startWith(systemEngine)
+                    startWith(sherpaEngine)
                     return
                 }
                 target.onError(code, message)
             }
         })
+    }
+
+    /**
+     * 网络 / 服务 / 鉴权 / 初始化异常都降级到本地 sherpa；
+     * 配置错误和“没有听清”不降级，避免掩盖真实问题或重复识别。
+     */
+    private fun shouldFallbackToSherpa(code: Int): Boolean = when (code) {
+        VoiceAsrErrors.ERROR_CONFIG,
+        VoiceAsrErrors.ERROR_NO_UNDERSTAND -> false
+
+        else -> true
     }
 }

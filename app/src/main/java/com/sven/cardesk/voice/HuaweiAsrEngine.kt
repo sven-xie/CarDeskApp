@@ -9,6 +9,10 @@ import com.huawei.hms.mlsdk.asr.MLAsrConstants
 import com.huawei.hms.mlsdk.asr.MLAsrListener
 import com.huawei.hms.mlsdk.asr.MLAsrRecognizer
 import com.huawei.hms.mlsdk.common.MLApplication
+import com.k2fsa.sherpa.asr.VoiceAsrConfig
+import com.k2fsa.sherpa.asr.VoiceAsrEngine
+import com.k2fsa.sherpa.asr.VoiceAsrErrors
+import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AppLog
 

@@ -430,6 +430,7 @@
     <string name="settings_voice_assistant_wake_word_dialog_title">自定义唤醒词</string>
     <string name="settings_voice_assistant_wake_word_input_hint">请输入唤醒词，例如：你好小伴</string>
     <string name="settings_voice_assistant_wake_word_invalid">唤醒词需要 2-12 个字符</string>
+    <string name="settings_voice_assistant_wake_word_unsupported">当前唤醒词暂不支持，请使用常用中文短词</string>
     <string name="settings_voice_assistant_wake_word_saved">唤醒词已更新</string>
     <string name="settings_voice_assistant_sensitivity">唤醒灵敏度</string>
     <string name="settings_voice_assistant_sensitivity_summary">1 档最稳健，5 档最灵敏；档位越高误触发概率也越高</string>

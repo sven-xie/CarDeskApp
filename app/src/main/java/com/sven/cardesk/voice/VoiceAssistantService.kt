@@ -15,6 +15,11 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.k2fsa.sherpa.asr.VoiceAsrConfig
+import com.k2fsa.sherpa.asr.VoiceAsrErrors
+import com.k2fsa.sherpa.asr.VoiceAsrListener
+import com.k2fsa.sherpa.asr.VoiceAsrStates
+import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
@@ -126,7 +131,7 @@ class VoiceAssistantService : Service() {
         }
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         startRunnable = null
-        LocalWakeWordEngine.release()
+        SherpaKwsEngine.release()
         commandEngine.stop()
         tts.stop()
         island.hide()
@@ -140,7 +145,7 @@ class VoiceAssistantService : Service() {
         AppLog.i("VoiceAssistantService 销毁")
         VoiceAssistantBus.removeMicBusyListener(micBusyListener)
         mainHandler.removeCallbacksAndMessages(null)
-        LocalWakeWordEngine.release()
+        SherpaKwsEngine.release()
         commandEngine.release()
         tts.shutdown()
         island.release()
@@ -161,7 +166,7 @@ class VoiceAssistantService : Service() {
                 return@Runnable
             }
             island.hide()
-            LocalWakeWordEngine.start(
+            SherpaKwsEngine.start(
                 context = this,
                 listener = wakeListener,
                 wakeWord = preferences.voiceAssistantWakeWord,
@@ -172,11 +177,11 @@ class VoiceAssistantService : Service() {
         mainHandler.postDelayed(runnable, delayMs)
     }
 
-    private val wakeListener = object : SherpaWakeWordEngine.Listener {
-        override fun onWakeWord(tail: String) {
+    private val wakeListener = object : SherpaKwsEngine.Listener {
+        override fun onWakeWord() {
             if (state != State.WAKE) return
             wakeErrorShown = false
-            triggerWake(tail)
+            triggerWake()
         }
 
         override fun onError(message: String) {
@@ -187,7 +192,7 @@ class VoiceAssistantService : Service() {
 
     private fun handleWakeEngineError(message: String) {
         AppLog.w("VoiceAssistantService 本地唤醒引擎异常：$message")
-        LocalWakeWordEngine.stop()
+        SherpaKwsEngine.stop()
         state = State.IDLE
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         if (!wakeErrorShown) {
@@ -203,28 +208,23 @@ class VoiceAssistantService : Service() {
         mainHandler.postDelayed(retry, VoiceAssistantConfig.LOCAL_WAKE_RETRY_MS)
     }
 
-    private fun triggerWake(tail: String) {
+    private fun triggerWake() {
         if (state != State.WAKE) return
         state = State.WAKING
-        AppLog.i("VoiceAssistantService 唤醒命中，附带指令长度=${tail.length}")
-        LocalWakeWordEngine.stop()
+        AppLog.i("VoiceAssistantService 唤醒命中")
+        SherpaKwsEngine.stop()
         island.showReplying()
         if (!preferences.voiceAssistantTtsReply) {
-            mainHandler.postDelayed({ startCommand(tail) }, TTS_SKIP_DELAY_MS)
+            mainHandler.postDelayed({ startCommand() }, TTS_SKIP_DELAY_MS)
             return
         }
-        tts.speak(VoiceAssistantConfig.TTS_WAKE_REPLY) { startCommand(tail) }
+        tts.speak(VoiceAssistantConfig.TTS_WAKE_REPLY) { startCommand() }
     }
 
     // ---------------------------------------------------------------- 在线指令识别
 
-    private fun startCommand(tail: String) {
+    private fun startCommand() {
         if (state != State.WAKING) return
-        if (tail.trim().length >= MIN_LOCAL_TAIL_LENGTH) {
-            // 本地唤醒模型已经带出了唤醒词后面的内容，直接作为结果显示。
-            showCommandOutcome(tail)
-            return
-        }
         state = State.COMMAND
         island.showListening()
         commandEngine.start(commandSessionConfig, commandListener)
@@ -319,7 +319,7 @@ class VoiceAssistantService : Service() {
                     AppLog.i("VoiceAssistantService 接单助手占用麦克风，暂停语音助手")
                     startRunnable?.let { mainHandler.removeCallbacks(it) }
                     startRunnable = null
-                    LocalWakeWordEngine.stop()
+                    SherpaKwsEngine.stop()
                     commandEngine.stop()
                     cancelCommandWatchdog()
                     island.hide()
@@ -441,7 +441,6 @@ class VoiceAssistantService : Service() {
         private const val TTS_SKIP_DELAY_MS = 200L
         private const val EXTERNAL_MIC_RESUME_DELAY_MS = 800L
         private const val WAKE_ERROR_HOLD_MS = 3_500L
-        private const val MIN_LOCAL_TAIL_LENGTH = 2
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
 
         /** 在权限和开关允许时启动语音助手服务。 */

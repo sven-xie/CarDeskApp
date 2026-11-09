@@ -28,6 +28,8 @@ android {
 
 dependencies {
     implementation("androidx.annotation:annotation:1.9.1")
-    // sherpa-onnx KWS 引擎（KeywordSpotter API + libsherpa-onnx-jni.so）
-    implementation(files("libs/sherpa-onnx.aar"))
+    // sherpa-onnx KWS 引擎 API（从 AAR 中提取的 classes.jar，避免 library 模块直接依赖本地 AAR）
+    implementation(files("libs/sherpa-onnx-classes.jar"))
+    // 自定义唤醒词：中文转拼音 token
+    implementation("com.belerweb:pinyin4j:2.5.1")
 }

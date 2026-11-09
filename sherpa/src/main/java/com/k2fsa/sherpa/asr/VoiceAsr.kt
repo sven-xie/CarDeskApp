@@ -1,4 +1,4 @@
-package com.sven.cardesk.voice
+package com.k2fsa.sherpa.asr
 
 /** 一轮语音识别的参数。 */
 data class VoiceAsrConfig(

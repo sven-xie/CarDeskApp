@@ -26,3 +26,6 @@
 -dontwarn com.k2fsa.sherpa.onnx.**
 
 -keep class com.k2fsa.sherpa.kws.** { *; }
+
+# ========== 本地流式 ASR ==========
+-keep class com.k2fsa.sherpa.asr.** { *; }

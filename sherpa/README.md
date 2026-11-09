@@ -7,10 +7,13 @@
 ```
 sherpa/
 ├── libs/
-│   └── sherpa-onnx.aar                 # KeywordSpotter API + libsherpa-onnx-jni.so
+│   └── sherpa-onnx-classes.jar         # KeywordSpotter API（从 sherpa-onnx AAR 提取）
 ├── src/main/java/com/k2fsa/sherpa/
-│   ├── kws/SherpaKwsEngine.kt          # 默认唤醒词“你好小伴”的 KWS 引擎
-│   └── ncnn/SherpaNcnn.kt              # 自定义唤醒词用的 sherpa-ncnn 流式 ASR
+│   ├── kws/SherpaKwsEngine.kt          # 固定使用 KWS 做唤醒
+│   ├── kws/KwsKeywordBuilder.kt        # 中文唤醒词 -> 拼音 token
+│   ├── asr/SherpaAsrEngine.kt          # 华为网络失败时的本地流式 ASR 兜底
+│   ├── asr/VoiceAsr.kt                 # 识别引擎接口/错误码
+│   └── ncnn/SherpaNcnn.kt              # sherpa-ncnn 流式 ASR
 ├── src/main/assets/
 │   ├── kws/                            # sherpa-onnx KWS 模型（int8，约 5.3MB）
 │   │   ├── encoder-...int8.onnx
@@ -19,17 +22,17 @@ sherpa/
 │   │   ├── tokens.txt
 │   │   └── keywords.txt                # 默认关键词 token
 │   └── sherpa-ncnn-streaming-zipformer-zh-14M-2023-02-23/
-└── src/main/jniLibs/                   # sherpa-ncnn + onnxruntime 原生库
+└── src/main/jniLibs/                   # sherpa-ncnn / sherpa-onnx / onnxruntime 原生库
 ```
 
 ## 两个唤醒引擎
 
 | 场景 | 引擎 | 说明 |
 |---|---|---|
-| 默认唤醒词 `你好小伴` | `SherpaKwsEngine` | sherpa-onnx 3.3M 参数 KWS，CPU 低、唤醒率高 |
-| 自定义唤醒词 | `SherpaWakeWordEngine` | sherpa-ncnn 流式 ASR + 文本匹配，支持任意中文 |
+| 任意唤醒词 | `SherpaKwsEngine` | sherpa-onnx 3.3M 参数 KWS，CPU 低、唤醒率高；自定义词运行时生成拼音 token |
+| 指令识别兜底 | `SherpaAsrEngine` | 华为在线 ASR 网络失败时，用 sherpa-ncnn 流式 ASR 本地识别 |
 
-App 侧的 `LocalWakeWordEngine` 根据设置自动选择。
+唤醒固定走 KWS；App 侧不再保留 ASR 唤醒引擎。
 
 ## KWS 关键词格式
 

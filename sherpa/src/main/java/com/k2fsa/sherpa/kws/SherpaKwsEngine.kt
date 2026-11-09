@@ -50,20 +50,24 @@ object SherpaKwsEngine {
     private var running = false
 
     private var sensitivity = DEFAULT_SENSITIVITY
+    private var wakeWord = KwsKeywordBuilder.DEFAULT_WAKE_WORD
     private var sessionId = 0
 
     /**
+     * @param wakeWord 自定义唤醒词；必须是中文且能生成 KWS 拼音 token
      * @param sensitivity 1（稳健）～ 5（灵敏）
      */
     fun start(
         context: Context,
         listener: Listener,
+        wakeWord: String = KwsKeywordBuilder.DEFAULT_WAKE_WORD,
         sensitivity: Int = DEFAULT_SENSITIVITY
     ) {
         appContext = context.applicationContext
         this.listener = listener
         synchronized(stateLock) {
             if (running) return
+            this.wakeWord = wakeWord.trim().ifBlank { KwsKeywordBuilder.DEFAULT_WAKE_WORD }
             this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             running = true
             sessionId++
@@ -128,6 +132,7 @@ object SherpaKwsEngine {
     }
 
     private fun runSession(id: Int) {
+        val context = appContext ?: return
         val threshold = thresholdFor(sensitivity)
         val engine = ensureSpotter(threshold)
         if (engine == null) {
@@ -144,8 +149,19 @@ object SherpaKwsEngine {
         audioRecord = record
         if (!isCurrent(id)) return
 
-        val keywordStream = runCatching { engine.createStream() }
-            .onFailure { Log.e(TAG, "创建识别流失败", it) }
+        // 默认唤醒词使用 assets/kws/keywords.txt；
+        // 自定义唤醒词在运行时生成拼音 keyword 字符串。
+        val sessionWakeWord = wakeWord
+        val keywordStream = runCatching {
+            if (sessionWakeWord == KwsKeywordBuilder.DEFAULT_WAKE_WORD) {
+                engine.createStream()
+            } else {
+                engine.createStream(
+                    KwsKeywordBuilder.build(context, sessionWakeWord)
+                        ?: KwsKeywordBuilder.DEFAULT_KEYWORDS
+                )
+            }
+        }.onFailure { Log.e(TAG, "创建识别流失败", it) }
             .getOrNull()
         if (keywordStream == null) {
             notifyError(id, "唤醒识别流初始化失败")
@@ -153,7 +169,7 @@ object SherpaKwsEngine {
         }
         stream = keywordStream
         record.startRecording()
-        Log.i(TAG, "麦克风已开始录音 threshold=$threshold")
+        Log.i(TAG, "麦克风已开始录音 wakeWord=$sessionWakeWord threshold=$threshold")
 
         val buffer = ShortArray(BUFFER_SAMPLES)
         var lastResetAt = System.currentTimeMillis()
@@ -329,6 +345,11 @@ object SherpaKwsEngine {
             4 -> 0.18f
             else -> 0.12f
         }
+
+    fun isWakeWordSupported(context: Context, wakeWord: String): Boolean =
+        KwsKeywordBuilder.isSupported(context, wakeWord)
+
+    fun sanitizeWakeWord(wakeWord: String): String = KwsKeywordBuilder.sanitize(wakeWord)
 
     const val MIN_SENSITIVITY = 1
     const val MAX_SENSITIVITY = 5
