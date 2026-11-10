@@ -67,12 +67,16 @@ class LoginQrActivity : AppCompatActivity() {
         AppLog.i("LoginQrActivity 开始加载扫码登录 ticket")
         showLoading()
         lifecycleScope.launch {
-            val ticket = LoginRepository.getTicket()
+            val result = LoginRepository.getTicket()
+            val ticket = result.data
             if (ticket?.ticketStr.isNullOrBlank() ||
                 ticket?.nonceStr.isNullOrBlank() ||
                 ticket?.timestamp == null
             ) {
-                AppLog.w("LoginQrActivity ticket 数据不完整，展示重试")
+                AppLog.w("LoginQrActivity ticket 数据不完整，展示重试：${result.error}")
+                if (!result.error.isNullOrBlank()) {
+                    ToastUtils.show(this@LoginQrActivity, result.error)
+                }
                 showError()
                 return@launch
             }
@@ -118,7 +122,12 @@ class LoginQrActivity : AppCompatActivity() {
                             AppLog.i("LoginQrActivity 扫码授权成功")
                             loginWithCode(code)
                         } else {
-                            AppLog.w("LoginQrActivity 扫码授权失败：$errCode")
+                            // -1(NormalErr) 常见原因：服务端 sdk_ticket 为空/过期导致签名不匹配，
+                            // 或该 AppID 未开通扫码登录能力；可结合服务端日志排查。
+                            AppLog.w(
+                                "LoginQrActivity 扫码授权失败：$errCode（code=${errCode?.code}）" +
+                                    "，请检查服务端 sdk_ticket 与签名"
+                            )
                             showError()
                         }
                     }
