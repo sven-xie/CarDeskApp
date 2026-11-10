@@ -270,9 +270,9 @@ class ActionBarUiManager(
         addModule(bar, controls.root, marginStart = 12, marginEnd = 12)
         addModule(bar, dockCommonApps, marginStart = 5, marginEnd = 10)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 10)
+        addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 5)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, traffic.root, marginStart = 10, marginEnd = 12)
+        addModule(bar, traffic.root, marginStart = 10, marginEnd = 1)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
         addModule(bar, rightActions.root, marginStart = 10, marginEnd = 12)
 

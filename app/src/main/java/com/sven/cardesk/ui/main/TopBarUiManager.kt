@@ -1,5 +1,6 @@
 package com.sven.cardesk.ui.main
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -49,7 +50,7 @@ class TopBarUiManager(
     private var lastSpeedKmh = 0f
     private var lastDistanceKm = 0.0
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("M月d日 EEEE", Locale.CHINA)
+    private val dateFormat = SimpleDateFormat("M月d日", Locale.CHINA)
 
     fun setup() {
         renderInitialClock()
@@ -145,20 +146,22 @@ class TopBarUiManager(
             if (status.charging) View.VISIBLE else View.GONE
     }
 
+    @SuppressLint("SetTextI18n")
     fun renderWeather(weather: WeatherInfo?) {
         if (weather == null) {
             if (lastWeather == null) {
                 binding.topBar.topWeatherTemp.text =
                     activity.getString(R.string.weather_unavailable)
-                binding.topBar.topWeatherDesc.text = ""
             }
             return
         }
         lastWeather = weather
         val isSunny = weather.iconRes == R.drawable.ic_sun
         binding.topBar.topWeatherTemp.text =
-            activity.getString(R.string.weather_temperature, weather.temperatureC)
-        binding.topBar.topWeatherDesc.text = weather.description
+            weather.description + activity.getString(
+                R.string.weather_temperature,
+                weather.temperatureC
+            )
         binding.topBar.topWeatherIcon.setImageResource(weather.iconRes)
         binding.topBar.topWeatherIcon.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(activity, if (isSunny) R.color.black else R.color.white)
@@ -326,7 +329,6 @@ class TopBarUiManager(
         binding.topBar.topClock.setTextColor(leftPrimary)
         binding.topBar.topWeatherTemp.setTextColor(leftPrimary)
         binding.topBar.topDate.setTextColor(leftSecondary)
-        binding.topBar.topWeatherDesc.setTextColor(leftSecondary)
         val batteryColor = ContextCompat.getColor(
             activity,
             if (lightRightBackground) R.color.top_bar_black else R.color.top_bar_white
@@ -374,9 +376,9 @@ class TopBarUiManager(
         resizeHeight(binding.topBar.topSpeedDivider, 12f, iconScale)
         resizeView(binding.topBar.topSpeedIcon, 20f, 20f, iconScale)
 
-        resizeView(binding.topBar.cpuGauge, 48f, 26f, iconScale)
-        resizeView(binding.topBar.memGauge, 48f, 26f, iconScale)
-        resizeView(binding.topBar.tempGauge, 48f, 26f, iconScale)
+        resizeView(binding.topBar.cpuGauge, 44f, 26f, iconScale)
+        resizeView(binding.topBar.memGauge, 44f, 26f, iconScale)
+        resizeView(binding.topBar.tempGauge, 44f, 26f, iconScale)
 
         resizeView(binding.topBar.topWifi, 24f, 24f, iconScale)
         resizeView(binding.topBar.topBluetooth, 32f, 32f, iconScale)
@@ -387,7 +389,7 @@ class TopBarUiManager(
         resizeView(binding.topBar.topCellular, 36f, 32f, iconScale)
         resizeView(binding.topBar.topCellBars, 20f, 20f, iconScale)
         resizeHeight(binding.topBar.topNetworkLabel, 20f, iconScale)
-        resizeView(binding.topBar.topBattery, 40f, 18f, iconScale)
+        resizeView(binding.topBar.topBattery, 34f, 18f, iconScale)
         setLabelTopMargin(binding.topBar.topGpsLabel, 4f, iconScale)
         setLabelTopMargin(binding.topBar.topNetworkLabel, 4f, iconScale)
 
@@ -407,7 +409,6 @@ class TopBarUiManager(
         setTextSize(binding.topBar.topClock, 17f, textScale)
         setTextSize(binding.topBar.topDate, 12f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
-        setTextSize(binding.topBar.topWeatherDesc, 12f, textScale)
         setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
         setTextSize(binding.topBar.topSpeedValue, 14f, textScale)
         setTextSize(binding.topBar.topSpeedUnit, 12f, textScale)
@@ -452,7 +453,12 @@ class TopBarUiManager(
 
     private fun openSettings(action: String) {
         runCatching { activity.startActivity(Intent(action)) }
-            .onFailure { ToastUtils.show(activity, activity.getString(R.string.dock_toggle_failed)) }
+            .onFailure {
+                ToastUtils.show(
+                    activity,
+                    activity.getString(R.string.dock_toggle_failed)
+                )
+            }
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())

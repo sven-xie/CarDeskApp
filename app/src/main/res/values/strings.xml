@@ -27,7 +27,7 @@
 
     <string name="top_traffic_cruise">巡航里程</string>
     <string name="top_traffic_distance_value">%1$skm</string>
-    <string name="top_traffic_no_data">20</string>
+    <string name="top_traffic_no_data">--</string>
     <string name="top_traffic_left">左转红绿灯</string>
     <string name="top_traffic_straight">直行红绿灯</string>
     <string name="top_traffic_right">右转红绿灯</string>

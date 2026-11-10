@@ -75,7 +75,7 @@ class DesktopMonitorManager(
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("M月d日 EEEE", Locale.CHINA)
+    private val dateFormat = SimpleDateFormat("M月d日", Locale.CHINA)
 
     private val batteryManager by lazy {
         appContext.getSystemService(BatteryManager::class.java)

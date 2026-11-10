@@ -37,7 +37,7 @@
                 android:id="@+id/topDate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="4dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/dock_date"
@@ -48,7 +48,7 @@
                 android:id="@+id/topWeatherIconBg"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_circle"
                 android:backgroundTint="@color/accent_yellow">
 
@@ -66,30 +66,18 @@
                 android:id="@+id/topWeatherTemp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="@string/weather_unavailable"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/topWeatherDesc"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
                 android:layout_marginStart="3dp"
-                android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/weather_loading"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
 
             <View
                 android:id="@+id/topDistanceDivider"
                 android:layout_width="1dp"
                 android:layout_height="12dp"
-                android:layout_marginHorizontal="8dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@color/divider" />
 
             <ImageView
@@ -104,7 +92,7 @@
                 android:id="@+id/topCruiseDistance"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="2dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/top_traffic_no_data"
@@ -115,7 +103,7 @@
                 android:id="@+id/topSpeedDivider"
                 android:layout_width="1dp"
                 android:layout_height="12dp"
-                android:layout_marginHorizontal="8dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@color/divider" />
 
             <ImageView
@@ -130,7 +118,7 @@
                 android:id="@+id/topSpeedValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="2dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/top_speed_zero"
@@ -142,7 +130,7 @@
                 android:id="@+id/topSpeedUnit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="3dp"
+                android:layout_marginStart="1dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/top_speed_unit"
@@ -257,7 +245,7 @@
 
             <com.sven.cardesk.widget.CylinderGaugeView
                 android:id="@+id/cpuGauge"
-                android:layout_width="52dp"
+                android:layout_width="48dp"
                 android:layout_height="32dp"
                 android:layout_marginStart="10dp"
                 app:gaugeColor="@color/accent_cyan"
@@ -265,14 +253,14 @@
 
             <com.sven.cardesk.widget.CylinderGaugeView
                 android:id="@+id/memGauge"
-                android:layout_width="52dp"
+                android:layout_width="48dp"
                 android:layout_height="32dp"
                 app:gaugeColor="@color/accent_purple"
                 app:gaugeLabel="@string/dock_mem" />
 
             <com.sven.cardesk.widget.CylinderGaugeView
                 android:id="@+id/tempGauge"
-                android:layout_width="52dp"
+                android:layout_width="48dp"
                 android:layout_height="32dp"
                 app:gaugeColor="@color/accent_orange"
                 app:gaugeLabel="@string/dock_temp" />
@@ -289,8 +277,8 @@
 
             <com.sven.cardesk.widget.BatteryIndicatorView
                 android:id="@+id/topBattery"
-                android:layout_width="48dp"
-                android:layout_height="18dp"
+                android:layout_width="38dp"
+                android:layout_height="20dp"
                 android:contentDescription="@string/top_battery_level" />
         </LinearLayout>
     </LinearLayout>
