@@ -8,14 +8,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.core.privacy.PrivacyConsent
-import com.sven.cardesk.data.DesktopPreferences
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,9 +16,14 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/**
+ * APK 下载、校验与静默安装。
+ *
+ * 更新检查与提示统一由 [AppUpdatePrompt] / [UpdateRepository] 负责，
+ * 这里只负责把确认后的版本安装到设备。
+ */
 object AppUpdateManager {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -34,84 +32,56 @@ object AppUpdateManager {
             .build()
     }
 
-    @Volatile
-    private var started = false
-
-    fun start(context: Context) {
-        if (started) return
-        val appContext = context.applicationContext
-        if (!PrivacyConsent.canInitialize(appContext, "AppUpdateManager")) return
-        started = true
-        AppLog.i("AppUpdateManager 启动定时检查更新")
-        scope.launch {
-            delay(UpdateConfig.INITIAL_DELAY_MS)
-            while (isActive) {
-                val result = runCatching { checkAndInstall(appContext) }
-                result.onFailure {
-                    AppLog.w("AppUpdateManager 更新检查失败：${it.message}")
-                }
-                DesktopPreferences(appContext).lastUpdateCheckAt = System.currentTimeMillis()
-                delay(
-                    if (result.isSuccess) {
-                        UpdateConfig.CHECK_INTERVAL_MS
-                    } else {
-                        UpdateConfig.RETRY_INTERVAL_MS
-                    }
-                )
-            }
-        }
-    }
-
-    suspend fun checkAndInstallNow(context: Context): Boolean = withContext(Dispatchers.IO) {
-        AppLog.i("AppUpdateManager 用户手动触发更新检查")
-        val appContext = context.applicationContext
-        DesktopPreferences(appContext).lastUpdateCheckAt = System.currentTimeMillis()
-        checkAndInstall(appContext)
-    }
-
-    private suspend fun checkAndInstall(context: Context): Boolean = withContext(Dispatchers.IO) {
-        if (context.checkSelfPermission(Manifest.permission.INSTALL_PACKAGES) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            AppLog.w("AppUpdateManager 未授予 INSTALL_PACKAGES 权限，跳过静默更新")
-            return@withContext false
-        }
-        val currentCode = UpdateRepository.currentVersionCode(context)
-        val update = UpdateRepository.check(context) ?: return@withContext false
-        val remoteCode = update.versionCode ?: return@withContext false
-        if (remoteCode <= currentCode) {
-            AppLog.i("AppUpdateManager 当前已是最新版本：$currentCode")
-            return@withContext false
-        }
-
-        val downloadUrl = update.downloadUrl?.takeIf { it.isNotBlank() }
-            ?: run {
-                AppLog.w("AppUpdateManager 更新信息缺少下载地址")
+    /**
+     * 下载并安装指定版本。
+     *
+     * @return true 表示已提交安装（最终安装结果由 [UpdateInstallReceiver] 接收）
+     */
+    suspend fun installNow(context: Context, update: UpdateInfo): Boolean =
+        withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            if (appContext.checkSelfPermission(Manifest.permission.INSTALL_PACKAGES) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                AppLog.w("AppUpdateManager 未授予 INSTALL_PACKAGES 权限，无法静默更新")
                 return@withContext false
             }
-        val resolvedUrl = UpdateRepository.resolveDownloadUrl(downloadUrl)
-        if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
-            AppLog.w("AppUpdateManager 拒绝非 HTTPS 的更新地址")
-            return@withContext false
-        }
 
-        AppLog.i("AppUpdateManager 发现新版本：$currentCode -> $remoteCode，开始下载")
-        val apk = File(context.cacheDir, UpdateConfig.APK_NAME)
-        if (apk.exists()) apk.delete()
-        try {
-            download(resolvedUrl, apk)
-            verifySha256(apk, update.sha256)
-            verifyApk(context, apk, remoteCode)
-            AppLog.i("AppUpdateManager 更新包校验通过，开始安装")
-            install(context, apk)
-            AppLog.i("AppUpdateManager 更新 $remoteCode 已提交安装")
-            true
-        } catch (error: Exception) {
-            AppLog.e("AppUpdateManager 更新失败：${error.message}", error)
-            apk.delete()
-            throw error
+            val currentCode = UpdateRepository.currentVersionCode(appContext)
+            val remoteCode = update.versionCode
+            if (remoteCode <= currentCode) {
+                AppLog.i("AppUpdateManager 当前已是最新版本：$currentCode")
+                return@withContext false
+            }
+
+            val downloadUrl = update.downloadUrl?.takeIf { it.isNotBlank() }
+                ?: run {
+                    AppLog.w("AppUpdateManager 更新信息缺少下载地址")
+                    return@withContext false
+                }
+            val resolvedUrl = UpdateRepository.resolveDownloadUrl(downloadUrl)
+            if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
+                AppLog.w("AppUpdateManager 拒绝非 HTTPS 的更新地址")
+                return@withContext false
+            }
+
+            AppLog.i("AppUpdateManager 发现新版本：$currentCode -> $remoteCode，开始下载")
+            val apk = File(appContext.cacheDir, UpdateConfig.APK_NAME)
+            if (apk.exists()) apk.delete()
+            try {
+                download(resolvedUrl, apk)
+                verifySha256(apk, update.sha256)
+                verifyApk(appContext, apk, remoteCode)
+                AppLog.i("AppUpdateManager 更新包校验通过，开始安装")
+                install(appContext, apk)
+                AppLog.i("AppUpdateManager 更新 $remoteCode 已提交安装")
+                true
+            } catch (error: Exception) {
+                AppLog.e("AppUpdateManager 更新失败：${error.message}", error)
+                apk.delete()
+                false
+            }
         }
-    }
 
     private fun download(url: String, target: File) {
         AppLog.i("AppUpdateManager 开始下载更新包")

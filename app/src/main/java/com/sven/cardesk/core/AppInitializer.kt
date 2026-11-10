@@ -10,7 +10,6 @@ import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.superserver.MySuperServerClient
-import com.sven.cardesk.update.AppUpdateManager
 import com.tencent.bugly.crashreport.CrashReport
 import com.umeng.analytics.MobclickAgent
 import com.umeng.commonsdk.UMConfigure
@@ -42,7 +41,6 @@ object AppInitializer {
         initUmeng(appContext)
         WeChatAuthManager.init(appContext)
         MySpeedMonitor.start(appContext)
-        AppUpdateManager.start(appContext)
         AppLog.i("AppInitializer 初始化完成（用户已同意隐私协议）")
     }
 

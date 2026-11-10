@@ -96,19 +96,21 @@ object MemberRepository {
         success
     }
 
-    suspend fun loadConfig(): MemberConfig? = withContext(Dispatchers.IO) {
+    suspend fun loadConfig(): MemberConfig? = loadConfigByKey("my_car_config")
+
+    suspend fun loadConfigByKey(configKey: String): MemberConfig? = withContext(Dispatchers.IO) {
         val envelope = runCatching {
-            api().getConfig(ConfigRequest())
+            api().getConfig(ConfigRequest(configKey))
         }.onFailure {
-            AppLog.w("MemberRepository 加载会员价格失败：${it.message}")
+            AppLog.w("MemberRepository 加载配置失败($configKey)：${it.message}")
         }.getOrNull()
         val json = envelope?.takeIf { it.code == 200 }?.data
         if (json.isNullOrBlank()) {
-            AppLog.w("MemberRepository 会员价格为空：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.w("MemberRepository 配置为空($configKey)：code=${envelope?.code} msg=${envelope?.msg}")
             return@withContext null
         }
         runCatching { gson.fromJson(json, MemberConfig::class.java) }
-            .onFailure { AppLog.w("MemberRepository 解析会员价格失败：${it.message}") }
+            .onFailure { AppLog.w("MemberRepository 解析配置失败($configKey)：${it.message}") }
             .getOrNull()
     }
 

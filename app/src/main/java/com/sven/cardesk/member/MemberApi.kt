@@ -52,7 +52,25 @@ data class MemberConfig(
     val prices: List<MemberPrice>? = null,
     val agentStatus: Int = 0,
     /** 红绿灯领航原生 SDK 的授权 key；为空表示服务端未开通该功能。 */
-    val trafficLight: String? = null
+    val trafficLight: String? = null,
+    /** APP 更新配置（与会员价格同属 my_car_config）。 */
+    val update: UpdateConfigInfo? = null
+) : BaseBean()
+
+/**
+ * 服务端 my_car_config 中的 update 节点。
+ *
+ * forceVersionCode：当前版本小于该值时强制更新（弹窗不可取消）。
+ */
+data class UpdateConfigInfo(
+    val versionCode: Long = 0,
+    val versionName: String? = null,
+    val downloadUrl: String? = null,
+    val sha256: String? = null,
+    val changelog: String? = null,
+    val forceVersionCode: Long = 0,
+    val fileSize: String? = null,
+    val force: Boolean = false
 ) : BaseBean()
 
 data class MemberPrice(
@@ -92,7 +110,7 @@ data class MemberOrderData(
 
 /** /car/getConfigByKey 请求体。 */
 data class ConfigRequest(
-    val configKey: String = "car_common_config"
+    val configKey: String = "my_car_config"
 ) : BaseBean()
 
 /** /car/logout 请求体。 */

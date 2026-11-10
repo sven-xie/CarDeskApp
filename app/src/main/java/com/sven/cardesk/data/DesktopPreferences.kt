@@ -197,6 +197,13 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
         }
 
+    /** 用户点击“稍后更新”时忽略的版本号；服务端发布更高版本后会再次提示。 */
+    var ignoredUpdateVersion: Long
+        get() = preferences.getLong(KEY_IGNORED_UPDATE_VERSION, 0L)
+        set(value) {
+            preferences.edit().putLong(KEY_IGNORED_UPDATE_VERSION, value).apply()
+        }
+
     var orderAssistantEnabled: Boolean
         get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_ENABLED, false)
         set(value) {
@@ -383,6 +390,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_TOP_BAR_BACKGROUND_COLOR = "top_bar_background_color"
         private const val KEY_TOP_BAR_BACKGROUND_ALPHA = "top_bar_background_alpha"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+        private const val KEY_IGNORED_UPDATE_VERSION = "ignored_update_version"
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_TRAFFIC_LIGHT_KEY = "traffic_light_key"
         private const val KEY_TRAFFIC_LIGHT_DEVICE_ID = "traffic_light_device_id"

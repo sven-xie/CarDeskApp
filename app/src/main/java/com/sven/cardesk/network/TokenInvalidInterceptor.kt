@@ -61,8 +61,7 @@ class TokenInvalidInterceptor : Interceptor {
             "/car/login",
             "/car/getConfigByKey",
             "/car/getAiTalk",
-            "/car/getWxTicketInfo",
-            "/mycar/appVersion"
+            "/car/getWxTicketInfo"
         )
     }
 }

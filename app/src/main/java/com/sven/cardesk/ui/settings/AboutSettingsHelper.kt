@@ -15,8 +15,7 @@ import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.ui.FeedbackActivity
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.ui.WebViewActivity
-import com.sven.cardesk.update.AppUpdateManager
-import com.sven.cardesk.update.UpdateRepository
+import com.sven.cardesk.update.AppUpdatePrompt
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -136,40 +135,31 @@ class AboutSettingsHelper(
         toast(activity.getString(R.string.about_checking_update))
         binding.checkUpdateButton.isEnabled = false
         activity.lifecycleScope.launch {
-            val current = UpdateRepository.currentVersionCode(activity)
-            val info = runCatching { UpdateRepository.check(activity) }.getOrNull()
-            preferences.lastUpdateCheckAt = System.currentTimeMillis()
+            val result = AppUpdatePrompt.checkAndPrompt(activity, manual = true)
             updateLastUpdateText()
-            if (info == null) {
-                AppLog.w("SettingsActivity 检查更新失败")
-                toast(activity.getString(R.string.about_update_failed))
-                AnalyticsTracker.track(
-                    "about_update_result",
-                    mapOf("result" to "failed")
-                )
-                binding.checkUpdateButton.isEnabled = true
-                return@launch
-            }
-            val remote = info.versionCode ?: 0L
-            if (remote > current) {
-                AppLog.i("SettingsActivity 发现新版本：$current -> $remote")
-                toast(activity.getString(R.string.about_update_found))
-                val updated = runCatching {
-                    AppUpdateManager.checkAndInstallNow(activity)
-                }.getOrDefault(false)
-                AppLog.i("SettingsActivity 更新安装结果：${if (updated) "成功" else "失败"}")
-                AnalyticsTracker.track(
-                    "about_update_result",
-                    mapOf("result" to if (updated) "installed" else "failed")
-                )
-                if (!updated) toast(activity.getString(R.string.about_update_failed))
-            } else {
-                AppLog.i("SettingsActivity 当前已是最新版本：$current")
-                toast(activity.getString(R.string.about_update_latest))
-                AnalyticsTracker.track(
-                    "about_update_result",
-                    mapOf("result" to "latest")
-                )
+            when (result) {
+                AppUpdatePrompt.Result.NO_UPDATE -> {
+                    toast(activity.getString(R.string.about_update_latest))
+                    AnalyticsTracker.track(
+                        "about_update_result",
+                        mapOf("result" to "latest")
+                    )
+                }
+
+                AppUpdatePrompt.Result.FAILED -> {
+                    toast(activity.getString(R.string.about_update_failed))
+                    AnalyticsTracker.track(
+                        "about_update_result",
+                        mapOf("result" to "failed")
+                    )
+                }
+
+                AppUpdatePrompt.Result.PROMPTED -> {
+                    AnalyticsTracker.track(
+                        "about_update_result",
+                        mapOf("result" to "prompted")
+                    )
+                }
             }
             binding.checkUpdateButton.isEnabled = true
         }

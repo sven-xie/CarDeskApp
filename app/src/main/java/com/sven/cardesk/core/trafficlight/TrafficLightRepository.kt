@@ -10,12 +10,28 @@ import com.sven.cardesk.member.TrafficActiveRequest
 /**
  * 红绿灯领航服务配置与激活。
  *
- * 配置来自 cardesk/car/getConfigByKey 返回的 trafficLight 授权 key；
- * 激活复用 cardesk/car/activeTraffic，返回服务端分配的 deviceId。
+ * 配置优先读取 `my_car_config.trafficLight`；该字段为空时回退读取历史
+ * `car_common_config`，避免切换配置 key 后老设备 / 新装设备丢失授权 key。
  */
 object TrafficLightRepository {
 
-    suspend fun loadConfig(): MemberConfig? = MemberRepository.loadConfig()
+    private const val LEGACY_CONFIG_KEY = "car_common_config"
+
+    suspend fun loadConfig(): MemberConfig? {
+        val config = MemberRepository.loadConfig()
+        if (!config?.trafficLight.isNullOrBlank()) {
+            return config
+        }
+        val legacyKey = runCatching {
+            MemberRepository.loadConfigByKey(LEGACY_CONFIG_KEY)?.trafficLight
+        }.getOrNull()?.trim().orEmpty()
+        if (legacyKey.isEmpty()) {
+            return config
+        }
+        AppLog.i("TrafficLightRepository 使用 car_common_config 中的红绿灯 key")
+        return config?.copy(trafficLight = legacyKey)
+            ?: MemberConfig(trafficLight = legacyKey)
+    }
 
     suspend fun activate(deviceUUID: String): TrafficActiveData? {
         if (deviceUUID.isBlank()) return null

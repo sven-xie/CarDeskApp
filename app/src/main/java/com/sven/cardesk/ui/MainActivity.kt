@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
@@ -35,7 +36,9 @@ import com.sven.cardesk.ui.main.GpsStatus
 import com.sven.cardesk.ui.main.PerformanceStatus
 import com.sven.cardesk.ui.main.TopBarUiManager
 import com.sven.cardesk.ui.main.WindowUiManager
+import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.voice.VoiceAssistantService
+import kotlinx.coroutines.launch
 
 /**
  * 桌面主界面。
@@ -112,6 +115,12 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         actionBarUi.updateCommonApps()
         requestRuntimePermissions()
         AppLog.i("MainActivity 界面初始化完成，窗口数=${preferences.windowCount}")
+
+        // 启动检查更新：通过 cardesk/car/getConfigByKey 读取 my_car_config.update。
+        lifecycleScope.launch {
+            runCatching { AppUpdatePrompt.checkAndPrompt(this@MainActivity) }
+                .onFailure { AppLog.w("MainActivity 启动检查更新失败：${it.message}") }
+        }
     }
 
     override fun onResume() {
