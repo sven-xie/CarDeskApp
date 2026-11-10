@@ -30,6 +30,7 @@ object TrafficLightManager {
 
     private const val POLL_INTERVAL_MS = 500L
     private const val LOCATION_INTERVAL_MS = 1_000L
+    private const val TRAFFIC_LIGHT_APP_KEY = "tnQGjhr6EmPD51ufPZmt4iqa"
     private const val ACTIVATE_AHEAD_MS = 29L * 24L * 60L * 60L * 1000L
     private const val MIN_LOCATION_UPDATE_COUNT = 4
 
@@ -113,18 +114,9 @@ object TrafficLightManager {
         val context = appContext ?: return
         val preferences = DesktopPreferences(context)
 
-        var trafficLightKey = preferences.trafficLightKey
+        val trafficLightKey = TRAFFIC_LIGHT_APP_KEY
         var deviceId = preferences.trafficLightDeviceId
         var expireTime = preferences.trafficLightExpireTime
-
-        val config = runCatching { TrafficLightRepository.loadConfig() }.getOrNull()
-        val remoteKey = config?.trafficLight?.trim().orEmpty()
-        if (remoteKey.isNotEmpty()) {
-            trafficLightKey = remoteKey
-            preferences.trafficLightKey = remoteKey
-        } else if (trafficLightKey.isBlank()) {
-            AppLog.w("TrafficLightManager 服务端未配置红绿灯授权 key")
-        }
 
         val now = System.currentTimeMillis()
         if (deviceId <= 0L || expireTime - now < ACTIVATE_AHEAD_MS) {
