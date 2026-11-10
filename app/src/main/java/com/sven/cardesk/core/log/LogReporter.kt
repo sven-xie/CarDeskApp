@@ -11,7 +11,7 @@ import com.sven.cardesk.data.BaseBean
 
 object LogReporter {
 
-    private const val MAX_FILES_PER_TYPE = 5
+    private const val MAX_FILES_PER_TYPE = 6
 
     data class SendResult(
         val success: Boolean,
