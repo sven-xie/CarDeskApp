@@ -435,7 +435,7 @@
     <string name="settings_voice_assistant_sensitivity">唤醒灵敏度</string>
     <string name="settings_voice_assistant_sensitivity_summary">1 档最稳健，5 档最灵敏；档位越高误触发概率也越高</string>
     <string name="settings_voice_assistant_sensitivity_value">%1$d 档</string>
-    <string name="settings_voice_assistant_engine">唤醒：本地 KWS 离线模型；识别：华为在线语音识别（网络异常时切换 sherpa 本地识别）</string>
+    <string name="settings_voice_assistant_engine">唤醒：本地 KWS 离线模型；识别：华为在线（网络异常时切换 sherpa 本地）；AI 模型由服务端后台统一配置</string>
     <string name="settings_voice_assistant_tts">唤醒应答</string>
     <string name="settings_voice_assistant_tts_summary">唤醒后通过 TTS 播报“我在”，再开始识别</string>
     <string name="settings_voice_assistant_overlay">悬浮窗权限</string>

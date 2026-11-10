@@ -27,6 +27,7 @@ object AiTalkRepository {
             return@withContext Result(null, "没有听清，请再说一次", false)
         }
         val userId = resolveUserId(context)
+        // 模型由服务端后台统一控制，客户端不传 model。
         val request = AiTalkRequest(text = content, userId = userId)
         val envelope = runCatching {
             AiTalkApi.create().getAiTalk(request)

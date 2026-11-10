@@ -195,6 +195,9 @@ class VoiceAssistantIsland(context: Context) {
         if (!content.isNullOrEmpty()) {
             view.voiceIslandTitle.text = content
         }
+        // 单行显示；文字超长时靠 selected 状态启动跑马灯。
+        view.voiceIslandTitle.isSelected = false
+        view.voiceIslandTitle.isSelected = true
         when (status) {
             0 -> {
                 view.voiceWave.visibility = View.VISIBLE
