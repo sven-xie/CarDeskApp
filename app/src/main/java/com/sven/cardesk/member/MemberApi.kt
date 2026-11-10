@@ -61,11 +61,12 @@ data class MemberConfig(
  * forceVersionCode：当前版本小于该值时强制更新（弹窗不可取消）。
  */
 data class UpdateConfigInfo(
-    val versionCode: Int = 0,
+    val versionCode: Long = 0,
     val versionName: String? = null,
     val downloadUrl: String? = null,
+    val sha256: String? = null,
     val changelog: String? = null,
-    val forceVersionCode: Int = 0,
+    val forceVersionCode: Long = 0,
     val fileSize: String? = null,
     val force: Boolean = false
 ) : BaseBean()

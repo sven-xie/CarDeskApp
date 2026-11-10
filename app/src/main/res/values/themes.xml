@@ -59,6 +59,18 @@
         <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
     </style>
 
+    <!-- 更新下载进度弹窗：居中浮层卡片 -->
+    <style name="Theme.MyCarDesk.Dialog.Progress" parent="Theme.MaterialComponents.DayNight.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
+    </style>
+
     <style name="Theme.MyCarDesk.Translucent" parent="Theme.MyCarDesk">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

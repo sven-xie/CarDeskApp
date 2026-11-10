@@ -154,6 +154,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }, 800L)
+
+        // 从“安装未知应用”设置页返回后，权限已开启则自动继续安装。
+        AppUpdatePrompt.onActivityResumed(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -232,6 +235,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        AppUpdatePrompt.onActivityDestroyed(this)
         if (!privacyReady) return
         OrderAssistantEngine.stop()
         windowUi.release()

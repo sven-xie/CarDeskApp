@@ -10,6 +10,7 @@ import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.LoginStateChangedEvent
 import com.sven.cardesk.databinding.ActivitySettingsBinding
+import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.ui.settings.AboutSettingsHelper
 import com.sven.cardesk.ui.settings.AccountSettingsHelper
 import com.sven.cardesk.ui.settings.AppearanceSettingsHelper
@@ -136,6 +137,7 @@ class SettingsActivity : AppCompatActivity() {
         desktopHelper.refresh()
         voiceAssistantHelper.onResume()
         orderAssistantHelper.onResume()
+        AppUpdatePrompt.onActivityResumed(this)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -152,6 +154,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        AppUpdatePrompt.onActivityDestroyed(this)
         if (!privacyReady) return
         appearanceHelper.onPause()
     }

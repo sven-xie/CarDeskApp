@@ -34,13 +34,18 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     runCatching { context.startActivity(confirmation) }
                         .onFailure {
                             AppLog.w("UpdateInstallReceiver 无法打开安装确认界面：${it.message}")
+                            AppUpdatePrompt.onInstallFinished(false)
                         }
+                } else {
+                    AppLog.w("UpdateInstallReceiver 安装确认 Intent 为空")
+                    AppUpdatePrompt.onInstallFinished(false)
                 }
             }
 
             else -> {
                 AppLog.w("UpdateInstallReceiver 安装失败：status=$status message=$message")
                 File(context.cacheDir, UpdateConfig.APK_NAME).delete()
+                AppUpdatePrompt.onInstallFinished(false)
             }
         }
     }
