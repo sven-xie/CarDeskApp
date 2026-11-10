@@ -4,6 +4,7 @@ import com.sven.cardesk.account.AppConfig
 import com.sven.cardesk.data.BaseBean
 import com.sven.cardesk.network.ApiClient
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.POST
 
 /** /car/getAiTalk 请求体。 */
@@ -28,7 +29,10 @@ data class AiTalkData(
 interface AiTalkApi {
 
     @POST("cardesk/car/getAiTalk")
-    suspend fun getAiTalk(@Body request: AiTalkRequest): AiTalkEnvelope
+    suspend fun getAiTalk(
+        @Header("token") token: String,
+        @Body request: AiTalkRequest
+    ): AiTalkEnvelope
 
     companion object {
         /** 大模型推理耗时可能超过普通接口，读超时放宽到 30 秒。 */

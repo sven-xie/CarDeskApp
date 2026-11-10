@@ -29,8 +29,9 @@ object AiTalkRepository {
         val userId = resolveUserId(context)
         // 模型由服务端后台统一控制，客户端不传 model。
         val request = AiTalkRequest(text = content, userId = userId)
+        val token = LoginStore.token(context) ?: ""
         val envelope = runCatching {
-            AiTalkApi.create().getAiTalk(request)
+            AiTalkApi.create().getAiTalk(token, request)
         }.onFailure {
             AppLog.w("AiTalkRepository 请求失败：${it.message}")
         }.getOrNull()
