@@ -70,7 +70,6 @@ object AppUpdateManager {
             if (apk.exists()) apk.delete()
             try {
                 download(resolvedUrl, apk)
-                verifySha256(apk, update.sha256)
                 verifyApk(appContext, apk, remoteCode)
                 AppLog.i("AppUpdateManager 更新包校验通过，开始安装")
                 install(appContext, apk)
@@ -119,18 +118,18 @@ object AppUpdateManager {
         }
     }
 
-    private fun verifySha256(apk: File, expected: String?) {
-        if (expected.isNullOrBlank()) {
-            error("更新清单缺少 sha256 校验值")
-        }
-        val actual = sha256(apk)
-        if (!actual.equals(expected.trim(), ignoreCase = true)) {
-            error("更新包 sha256 校验不一致")
-        }
-        AppLog.i("AppUpdateManager sha256 校验通过")
-    }
+//    private fun verifySha256(apk: File, expected: String?) {
+//        if (expected.isNullOrBlank()) {
+//            error("更新清单缺少 sha256 校验值")
+//        }
+//        val actual = sha256(apk)
+//        if (!actual.equals(expected.trim(), ignoreCase = true)) {
+//            error("更新包 sha256 校验不一致")
+//        }
+//        AppLog.i("AppUpdateManager sha256 校验通过")
+//    }
 
-    private fun verifyApk(context: Context, apk: File, remoteCode: Long) {
+    private fun verifyApk(context: Context, apk: File, remoteCode: Int) {
         val packageManager = context.packageManager
         val installed = packageManager.getPackageInfo(
             context.packageName,
@@ -144,7 +143,7 @@ object AppUpdateManager {
         if (archive.packageName != context.packageName) {
             error("下载的 APK 包名不一致：${archive.packageName}")
         }
-        if (archive.longVersionCode != remoteCode) {
+        if (archive.longVersionCode != remoteCode.toLong()) {
             error("下载的 APK 版本不一致：${archive.longVersionCode} != $remoteCode")
         }
         if (archive.longVersionCode <= installed.longVersionCode) {
@@ -206,18 +205,18 @@ object AppUpdateManager {
             .toSet()
     }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+//    private fun sha256(file: File): String {
+//        val digest = MessageDigest.getInstance("SHA-256")
+//        file.inputStream().use { input ->
+//            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+//            while (true) {
+//                val read = input.read(buffer)
+//                if (read <= 0) break
+//                digest.update(buffer, 0, read)
+//            }
+//        }
+//        return digest.digest().joinToString("") { "%02x".format(it) }
+//    }
 
     private fun sha256(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

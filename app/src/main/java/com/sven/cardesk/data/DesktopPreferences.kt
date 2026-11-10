@@ -198,10 +198,10 @@ class DesktopPreferences(context: Context) {
         }
 
     /** 用户点击“稍后更新”时忽略的版本号；服务端发布更高版本后会再次提示。 */
-    var ignoredUpdateVersion: Long
-        get() = preferences.getLong(KEY_IGNORED_UPDATE_VERSION, 0L)
+    var ignoredUpdateVersion: Int
+        get() = preferences.getInt(KEY_IGNORED_UPDATE_VERSION, 0)
         set(value) {
-            preferences.edit().putLong(KEY_IGNORED_UPDATE_VERSION, value).apply()
+            preferences.edit().putInt(KEY_IGNORED_UPDATE_VERSION, value).apply()
         }
 
     var orderAssistantEnabled: Boolean

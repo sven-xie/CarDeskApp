@@ -17,21 +17,21 @@ object TrafficLightRepository {
 
     private const val LEGACY_CONFIG_KEY = "car_common_config"
 
-    suspend fun loadConfig(): MemberConfig? {
-        val config = MemberRepository.loadConfig()
-        if (!config?.trafficLight.isNullOrBlank()) {
-            return config
-        }
-        val legacyKey = runCatching {
-            MemberRepository.loadConfigByKey(LEGACY_CONFIG_KEY)?.trafficLight
-        }.getOrNull()?.trim().orEmpty()
-        if (legacyKey.isEmpty()) {
-            return config
-        }
-        AppLog.i("TrafficLightRepository 使用 car_common_config 中的红绿灯 key")
-        return config?.copy(trafficLight = legacyKey)
-            ?: MemberConfig(trafficLight = legacyKey)
-    }
+//    suspend fun loadConfig(): MemberConfig? {
+//        val config = MemberRepository.loadConfig()
+//        if (!config?.trafficLight.isNullOrBlank()) {
+//            return config
+//        }
+//        val legacyKey = runCatching {
+//            MemberRepository.loadConfigByKey(LEGACY_CONFIG_KEY)?.trafficLight
+//        }.getOrNull()?.trim().orEmpty()
+//        if (legacyKey.isEmpty()) {
+//            return config
+//        }
+//        AppLog.i("TrafficLightRepository 使用 car_common_config 中的红绿灯 key")
+//        return config?.copy(trafficLight = legacyKey)
+//            ?: MemberConfig(trafficLight = legacyKey)
+//    }
 
     suspend fun activate(deviceUUID: String): TrafficActiveData? {
         if (deviceUUID.isBlank()) return null
