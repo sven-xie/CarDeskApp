@@ -34,8 +34,10 @@ import kotlin.math.roundToInt
  */
 class AppearanceSettingsHelper(
     activity: SettingsActivity,
-    private val binding: SettingsSectionAppearanceBinding
+    bindingProvider: () -> SettingsSectionAppearanceBinding
 ) : SettingsSectionHelper(activity) {
+
+    private val binding: SettingsSectionAppearanceBinding by lazy(bindingProvider)
 
     private val pickImage =
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

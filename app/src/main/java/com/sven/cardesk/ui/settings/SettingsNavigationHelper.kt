@@ -15,14 +15,17 @@ import kotlin.math.abs
  * 负责：导航点击定位到对应分组、内容滚动时同步高亮、
  * 以及导航项超出侧栏可视区域时自动滚动到可见位置。
  *
- * 部分内容分组可以没有独立导航项（例如“快捷启动”跟随“底部操作栏”），
- * 通过 [bind] 的 `navSectionIndexes` 指定每个导航项对应的内容分组下标。
+ * 部分内容分组可以没有独立导航项（例如快捷启动并入底部操作栏），
+ * 通过 `navSectionIndexes` 指定每个导航项对应的内容分组下标。
+ * 内容分组可能尚未装配完成，因此通过 [sectionsProvider] 实时获取当前视图。
  */
 class SettingsNavigationHelper(
     activity: SettingsActivity,
     private val sidebar: SettingsSidebarBinding,
     private val scrollView: ScrollView,
-    private val content: View
+    private val content: View,
+    private val sectionsProvider: () -> List<View?>,
+    private val ensureAllSections: () -> Unit
 ) : SettingsSectionHelper(activity) {
 
     private val navs = listOf(
@@ -35,23 +38,15 @@ class SettingsNavigationHelper(
         sidebar.navAbout
     )
 
-    private var sections: List<View> = emptyList()
     private var navSectionIndexes: List<Int> = emptyList()
     private var pendingNavIndex: Int? = null
     private var pendingScrollY = -1
 
-    /**
-     * [sections] 为内容区全部分组，顺序即滚动顺序；
-     * [navSectionIndexes] 与 [navs] 一一对应，指向每个导航项要定位的分组下标。
-     */
-    fun bind(sections: List<View>, navSectionIndexes: List<Int>) {
+    /** [navSectionIndexes] 与 [navs] 一一对应，指向内容分组下标。 */
+    fun bind(navSectionIndexes: List<Int>) {
         require(navSectionIndexes.size == navs.size) {
             "导航项数量与定位下标数量不一致"
         }
-        require(navSectionIndexes.all { it in sections.indices }) {
-            "导航定位下标超出内容分组范围"
-        }
-        this.sections = sections
         this.navSectionIndexes = navSectionIndexes
         navs.forEachIndexed { index, nav ->
             nav.setOnClickListener { onNavClick(index, nav) }
@@ -61,14 +56,18 @@ class SettingsNavigationHelper(
     }
 
     private fun onNavClick(index: Int, nav: TextView) {
+        // 被点击的分组可能还没装配，先补齐全部内容再定位。
+        ensureAllSections()
+        val sections = sectionsProvider()
         val sectionIndex = navSectionIndexes[index]
+        val targetView = sections.getOrNull(sectionIndex) ?: return
         select(index)
         ensureNavVisible(nav)
         val maxScroll = maxScroll()
         val target = if (sectionIndex == sections.lastIndex) {
             maxScroll
         } else {
-            sections[sectionIndex].top.coerceAtMost(maxScroll)
+            targetView.top.coerceAtMost(maxScroll)
         }
         pendingNavIndex = index
         pendingScrollY = target
@@ -83,6 +82,11 @@ class SettingsNavigationHelper(
     }
 
     private fun onScroll(scrollY: Int) {
+        val sections = sectionsProvider()
+        val lastInflated = sections.indexOfFirst { it == null }
+            .let { if (it < 0) sections.lastIndex else it - 1 }
+        if (lastInflated < 0) return
+
         val maxScroll = maxScroll()
         val pending = pendingNavIndex
         if (pending != null) {
@@ -95,11 +99,13 @@ class SettingsNavigationHelper(
             }
             return
         }
+
         val sectionIndex = if (scrollY >= maxScroll - dp(2)) {
-            sections.lastIndex
+            lastInflated
         } else {
             var index = 0
-            sections.forEachIndexed { currentIndex, section ->
+            for (currentIndex in 0..lastInflated) {
+                val section = sections[currentIndex] ?: continue
                 if (scrollY + dp(90) >= section.top) index = currentIndex
             }
             index

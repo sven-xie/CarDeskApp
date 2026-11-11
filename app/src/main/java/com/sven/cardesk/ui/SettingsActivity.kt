@@ -1,6 +1,8 @@
 package com.sven.cardesk.ui
 
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -10,6 +12,12 @@ import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.LoginStateChangedEvent
 import com.sven.cardesk.databinding.ActivitySettingsBinding
+import com.sven.cardesk.databinding.SettingsSectionAboutBinding
+import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
+import com.sven.cardesk.databinding.SettingsSectionDockBinding
+import com.sven.cardesk.databinding.SettingsSectionOrderAssistantBinding
+import com.sven.cardesk.databinding.SettingsSectionTopBarBinding
+import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.ui.settings.AboutSettingsHelper
 import com.sven.cardesk.ui.settings.AccountSettingsHelper
@@ -31,6 +39,9 @@ import org.greenrobot.eventbus.ThreadMode
  * 只负责隐私校验、窗口配置、各设置分组 Helper 的装配与生命周期转发。
  * 具体设置项逻辑见 `ui.settings` 包下的各个 Helper，
  * 每个分组的布局也拆分为独立的 `settings_section_*.xml`。
+ *
+ * 首帧只装配账号分组，其余分组通过 [ViewStub] 在首帧绘制完成后补齐，
+ * 避免一次性 inflate / measure 整页导致设置页打开明显卡顿。
  */
 class SettingsActivity : AppCompatActivity() {
 
@@ -45,12 +56,18 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var navigationHelper: SettingsNavigationHelper
     private lateinit var accountHelper: AccountSettingsHelper
     private lateinit var appearanceHelper: AppearanceSettingsHelper
-    private lateinit var topBarHelper: TopBarSettingsHelper
-    private lateinit var shortcutHelper: ShortcutAppsSettingsHelper
     private lateinit var voiceAssistantHelper: VoiceAssistantSettingsHelper
     private lateinit var orderAssistantHelper: OrderAssistantSettingsHelper
-    private lateinit var dockHelper: DockSettingsHelper
-    private lateinit var aboutHelper: AboutSettingsHelper
+
+    private lateinit var appearanceSectionBinding: SettingsSectionAppearanceBinding
+    private lateinit var voiceSectionBinding: SettingsSectionVoiceAssistantBinding
+    private lateinit var orderSectionBinding: SettingsSectionOrderAssistantBinding
+    private lateinit var topBarSectionBinding: SettingsSectionTopBarBinding
+    private lateinit var dockSectionBinding: SettingsSectionDockBinding
+    private lateinit var aboutSectionBinding: SettingsSectionAboutBinding
+
+    private var allSectionsInflated = false
+    private var accountReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,42 +95,142 @@ class SettingsActivity : AppCompatActivity() {
             this,
             binding.settingsSidebar,
             binding.settingsScroll,
-            binding.settingsContent
+            binding.settingsContent,
+            sectionsProvider = { sectionViews() },
+            ensureAllSections = { ensureAllSections() }
         )
+        navigationHelper.bind(listOf(0, 1, 2, 3, 4, 5, 6))
         accountHelper = AccountSettingsHelper(this, binding.sectionAccount)
-        appearanceHelper = AppearanceSettingsHelper(this, binding.sectionAppearance)
-        topBarHelper = TopBarSettingsHelper(this, binding.sectionTopBar)
-        shortcutHelper = ShortcutAppsSettingsHelper(this, binding.sectionShortcut, appListHelper)
-        voiceAssistantHelper =
-            VoiceAssistantSettingsHelper(this, binding.sectionVoiceAssistant)
-        orderAssistantHelper =
-            OrderAssistantSettingsHelper(this, binding.sectionOrderAssistant, appListHelper)
-        dockHelper = DockSettingsHelper(this, binding.sectionDock)
-        aboutHelper = AboutSettingsHelper(this, binding.sectionAbout)
 
-        accountHelper.setup()
-        appearanceHelper.setup()
-        topBarHelper.setup()
-        shortcutHelper.setup()
-        voiceAssistantHelper.setup()
-        orderAssistantHelper.setup()
-        dockHelper.setup()
-        aboutHelper.setup()
-        navigationHelper.bind(
-            listOf(
-                binding.sectionAccount.root,
-                binding.sectionOrderAssistant.root,
-                binding.sectionVoiceAssistant.root,
-                binding.sectionAppearance.root,
-                binding.sectionTopBar.root,
-                binding.sectionDock.root,
-                binding.sectionShortcut.root,
-                binding.sectionAbout.root
-            ),
-            // “快捷启动”不再作为独立导航项，跟随“底部操作栏”一起展示与高亮。
-            listOf(0, 1, 2, 3, 4, 5, 7)
-        )
+        // 外观 / 语音 / 接单助手需要在 onStart 之前注册 ActivityResult，
+        // 因此先构造 Helper，布局绑定等到 ViewStub 装配完成后再取。
+        appearanceHelper = AppearanceSettingsHelper(this) { appearanceSectionBinding }
+        voiceAssistantHelper = VoiceAssistantSettingsHelper(this) { voiceSectionBinding }
+        orderAssistantHelper =
+            OrderAssistantSettingsHelper(this, { orderSectionBinding }, appListHelper)
+
         appListHelper.load()
+        scheduleDeferredSectionInflation()
+    }
+
+    /**
+     * 等首帧绘制完成后再装配剩余分组：用户先看到设置页出现，
+     * 其余分组在打开动画期间分帧补齐，避免拖慢启动首帧或长时间阻塞主线程。
+     */
+    private fun scheduleDeferredSectionInflation() {
+        val root = binding.root
+        root.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val observer = root.viewTreeObserver
+                    if (observer.isAlive) {
+                        observer.removeOnPreDrawListener(this)
+                    }
+                    root.post { runDeferredInflation(0) }
+                    return true
+                }
+            }
+        )
+    }
+
+    private fun runDeferredInflation(step: Int) {
+        if (allSectionsInflated || isFinishing || isDestroyed) return
+        when (step) {
+            0 -> {
+                // 账号区首帧先用 XML 默认态展示，避免 Glide / 会员信息初始化拖慢首帧。
+                accountHelper.setup()
+                accountReady = true
+                accountHelper.onResume()
+            }
+
+            1 -> inflateOrderSection()
+            2 -> inflateVoiceSection()
+            3 -> inflateAppearanceSection()
+            4 -> inflateTopBarSection()
+            5 -> inflateDockSection()
+            6 -> {
+                inflateAboutSection()
+                allSectionsInflated = true
+                return
+            }
+        }
+        binding.settingsContent.post { runDeferredInflation(step + 1) }
+    }
+
+    private fun inflateOrderSection() {
+        if (::orderSectionBinding.isInitialized) return
+        orderSectionBinding = SettingsSectionOrderAssistantBinding.bind(
+            binding.stubSectionOrderAssistant.inflate()
+        )
+        orderAssistantHelper.setup()
+    }
+
+    private fun inflateVoiceSection() {
+        if (::voiceSectionBinding.isInitialized) return
+        voiceSectionBinding = SettingsSectionVoiceAssistantBinding.bind(
+            binding.stubSectionVoiceAssistant.inflate()
+        )
+        voiceAssistantHelper.setup()
+    }
+
+    private fun inflateAppearanceSection() {
+        if (::appearanceSectionBinding.isInitialized) return
+        appearanceSectionBinding = SettingsSectionAppearanceBinding.bind(
+            binding.stubSectionAppearance.inflate()
+        )
+        appearanceHelper.setup()
+    }
+
+    private fun inflateTopBarSection() {
+        if (::topBarSectionBinding.isInitialized) return
+        topBarSectionBinding = SettingsSectionTopBarBinding.bind(
+            binding.stubSectionTopBar.inflate()
+        )
+        TopBarSettingsHelper(this, topBarSectionBinding).setup()
+    }
+
+    private fun inflateDockSection() {
+        if (::dockSectionBinding.isInitialized) return
+        dockSectionBinding = SettingsSectionDockBinding.bind(
+            binding.stubSectionDock.inflate()
+        )
+        DockSettingsHelper(this, dockSectionBinding).setup()
+        ShortcutAppsSettingsHelper(this, dockSectionBinding, appListHelper).setup()
+    }
+
+    private fun inflateAboutSection() {
+        if (::aboutSectionBinding.isInitialized) return
+        aboutSectionBinding = SettingsSectionAboutBinding.bind(
+            binding.stubSectionAbout.inflate()
+        )
+        AboutSettingsHelper(this, aboutSectionBinding).setup()
+    }
+
+    private fun sectionViews(): List<View?> = listOf(
+        binding.sectionAccount.root,
+        if (::orderSectionBinding.isInitialized) orderSectionBinding.root else null,
+        if (::voiceSectionBinding.isInitialized) voiceSectionBinding.root else null,
+        if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null,
+        if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null,
+        if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null,
+        if (::aboutSectionBinding.isInitialized) aboutSectionBinding.root else null
+    )
+
+    /** 导航点击时立即补齐所有分组，保证滚动定位准确。 */
+    private fun ensureAllSections() {
+        if (allSectionsInflated || isFinishing || isDestroyed) return
+        if (!accountReady) {
+            accountHelper.setup()
+            accountReady = true
+            accountHelper.onResume()
+        }
+        inflateOrderSection()
+        inflateVoiceSection()
+        inflateAppearanceSection()
+        inflateTopBarSection()
+        inflateDockSection()
+        inflateAboutSection()
+        allSectionsInflated = true
     }
 
     override fun onStart() {
@@ -129,10 +246,10 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!privacyReady) return
-        appearanceHelper.onResume()
-        accountHelper.onResume()
-        voiceAssistantHelper.onResume()
-        orderAssistantHelper.onResume()
+        if (::appearanceSectionBinding.isInitialized) appearanceHelper.onResume()
+        if (accountReady) accountHelper.onResume()
+        if (::voiceSectionBinding.isInitialized) voiceAssistantHelper.onResume()
+        if (::orderSectionBinding.isInitialized) orderAssistantHelper.onResume()
         AppUpdatePrompt.onActivityResumed(this)
     }
 
@@ -145,13 +262,13 @@ class SettingsActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (!privacyReady) return
-        appearanceHelper.onPause()
+        if (::appearanceSectionBinding.isInitialized) appearanceHelper.onPause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         AppUpdatePrompt.onActivityDestroyed(this)
         if (!privacyReady) return
-        appearanceHelper.onPause()
+        if (::appearanceSectionBinding.isInitialized) appearanceHelper.onPause()
     }
 }

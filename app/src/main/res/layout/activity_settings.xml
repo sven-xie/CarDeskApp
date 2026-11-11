@@ -43,33 +43,51 @@
                     android:id="@+id/sectionAccount"
                     layout="@layout/settings_section_account" />
 
-                <include
-                    android:id="@+id/sectionOrderAssistant"
-                    layout="@layout/settings_section_order_assistant" />
+                <!--
+                    其余分组使用 ViewStub 延迟装配：首帧只测量 / 绘制账号卡片，
+                    打开动画期间再把剩余分组补齐，避免设置页启动时阻塞主线程。
+                -->
+                <ViewStub
+                    android:id="@+id/stubSectionOrderAssistant"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_order_assistant" />
 
-                <include
-                    android:id="@+id/sectionVoiceAssistant"
-                    layout="@layout/settings_section_voice_assistant" />
+                <ViewStub
+                    android:id="@+id/stubSectionVoiceAssistant"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_voice_assistant" />
 
-                <include
-                    android:id="@+id/sectionAppearance"
-                    layout="@layout/settings_section_appearance" />
+                <ViewStub
+                    android:id="@+id/stubSectionAppearance"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_appearance" />
 
-                <include
-                    android:id="@+id/sectionTopBar"
-                    layout="@layout/settings_section_top_bar" />
+                <ViewStub
+                    android:id="@+id/stubSectionTopBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_top_bar" />
 
-                <include
-                    android:id="@+id/sectionDock"
-                    layout="@layout/settings_section_dock" />
+                <ViewStub
+                    android:id="@+id/stubSectionDock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_dock" />
 
-                <include
-                    android:id="@+id/sectionShortcut"
-                    layout="@layout/settings_section_shortcut" />
-
-                <include
-                    android:id="@+id/sectionAbout"
-                    layout="@layout/settings_section_about" />
+                <ViewStub
+                    android:id="@+id/stubSectionAbout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout="@layout/settings_section_about" />
             </LinearLayout>
         </ScrollView>
     </LinearLayout>

@@ -28,9 +28,11 @@ import kotlinx.coroutines.launch
  */
 class OrderAssistantSettingsHelper(
     activity: SettingsActivity,
-    private val binding: SettingsSectionOrderAssistantBinding,
+    bindingProvider: () -> SettingsSectionOrderAssistantBinding,
     private val appList: SettingsAppListHelper
 ) : SettingsSectionHelper(activity) {
+
+    private val binding: SettingsSectionOrderAssistantBinding by lazy(bindingProvider)
 
     private val requestMicrophone =
         activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

@@ -8,7 +8,7 @@ import com.sven.cardesk.R
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
-import com.sven.cardesk.databinding.SettingsSectionShortcutBinding
+import com.sven.cardesk.databinding.SettingsSectionDockBinding
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
@@ -16,11 +16,12 @@ import kotlinx.coroutines.launch
 /**
  * 快捷应用（公共应用）设置分组。
  *
- * 负责宫格展示、拖拽排序、应用选择器以及持久化。
+ * 作为“底部操作栏”设置的子项展示，负责宫格展示、拖拽排序、
+ * 应用选择器以及持久化。
  */
 class ShortcutAppsSettingsHelper(
     activity: SettingsActivity,
-    private val binding: SettingsSectionShortcutBinding,
+    private val binding: SettingsSectionDockBinding,
     private val appList: SettingsAppListHelper
 ) : SettingsSectionHelper(activity) {
 

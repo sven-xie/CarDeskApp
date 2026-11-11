@@ -22,8 +22,10 @@ import com.sven.cardesk.voice.VoiceAssistantService
  */
 class VoiceAssistantSettingsHelper(
     activity: SettingsActivity,
-    private val binding: SettingsSectionVoiceAssistantBinding
+    bindingProvider: () -> SettingsSectionVoiceAssistantBinding
 ) : SettingsSectionHelper(activity) {
+
+    private val binding: SettingsSectionVoiceAssistantBinding by lazy(bindingProvider)
 
     private val requestMicrophone = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission()
