@@ -1,13 +1,11 @@
 package com.k2fsa.sherpa.kws
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.k2fsa.sherpa.audio.VoiceMicSession
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -37,14 +35,15 @@ object SherpaKwsEngine {
     private val stateLock = Object()
 
     private var appContext: Context? = null
-    private var spotter: KeywordSpotter? = null
-    private var spotterThreshold = Float.NaN
+    private val spotters = mutableMapOf<Float, KeywordSpotter>()
     private var stream: OnlineStream? = null
     private var worker: Thread? = null
     private var listener: Listener? = null
 
+    private val micLock = Any()
+
     @Volatile
-    private var audioRecord: AudioRecord? = null
+    private var micSession: VoiceMicSession? = null
 
     @Volatile
     private var running = false
@@ -87,12 +86,12 @@ object SherpaKwsEngine {
 
     fun stop() {
         synchronized(stateLock) {
-            if (!running && audioRecord == null) return
+            if (!running && micSession == null) return
             running = false
             sessionId++
             stateLock.notifyAll()
         }
-        releaseAudioRecord(audioRecord)
+        releaseMicSession()
         Log.i(TAG, "停止 KWS 唤醒监听")
     }
 
@@ -113,16 +112,18 @@ object SherpaKwsEngine {
                     }
                     id = sessionId
                 }
+                var restart = false
                 try {
-                    runSession(id)
+                    restart = runSession(id)
                 } catch (t: Throwable) {
                     Log.e(TAG, "运行异常", t)
                     notifyError(id, "本地唤醒引擎异常：${t.message ?: t.javaClass.simpleName}")
                 } finally {
                     releaseStream()
-                    releaseAudioRecord(audioRecord)
+                    releaseMicSession()
                     synchronized(stateLock) {
-                        if (id == sessionId) running = false
+                        // 媒体播放状态变化时保留 running，直接重建采集会话。
+                        if (id == sessionId && !restart) running = false
                     }
                 }
             }
@@ -131,23 +132,35 @@ object SherpaKwsEngine {
         }
     }
 
-    private fun runSession(id: Int) {
-        val context = appContext ?: return
-        val threshold = thresholdFor(sensitivity)
+    /**
+     * @return true 表示媒体播放状态发生变化，需要在保留 running 的情况下重建采集会话。
+     */
+    private fun runSession(id: Int): Boolean {
+        val context = appContext ?: return false
+        var mediaActive = VoiceMicSession.isMediaActive(context)
+        val threshold = thresholdFor(sensitivity, mediaActive)
         val engine = ensureSpotter(threshold)
         if (engine == null) {
             notifyError(id, "本地唤醒模型初始化失败")
-            return
+            return false
         }
-        if (!isCurrent(id)) return
+        if (!isCurrent(id)) return false
 
-        val record = createAudioRecord()
-        if (record == null) {
+        val mic = VoiceMicSession.create(
+            context = context,
+            sampleRate = SAMPLE_RATE,
+            bufferSamples = BUFFER_SAMPLES,
+            mediaActive = mediaActive
+        )
+        if (mic == null) {
             notifyError(id, "麦克风初始化失败")
-            return
+            return false
         }
-        audioRecord = record
-        if (!isCurrent(id)) return
+        synchronized(micLock) { micSession = mic }
+        if (!isCurrent(id)) {
+            releaseMicSession()
+            return false
+        }
 
         // 默认唤醒词使用 assets/kws/keywords.txt；
         // 自定义唤醒词在运行时生成拼音 keyword 字符串。
@@ -165,16 +178,21 @@ object SherpaKwsEngine {
             .getOrNull()
         if (keywordStream == null) {
             notifyError(id, "唤醒识别流初始化失败")
-            return
+            return false
         }
         stream = keywordStream
-        record.startRecording()
-        Log.i(TAG, "麦克风已开始录音 wakeWord=$sessionWakeWord threshold=$threshold")
+        mic.start()
+        Log.i(
+            TAG,
+            "麦克风已开始录音 wakeWord=$sessionWakeWord threshold=$threshold " +
+                    "mediaActive=$mediaActive"
+        )
 
         val buffer = ShortArray(BUFFER_SAMPLES)
         var lastResetAt = System.currentTimeMillis()
+        var lastMediaCheckAt = System.currentTimeMillis()
         while (isCurrent(id)) {
-            val read = record.read(buffer, 0, buffer.size)
+            val read = mic.record.read(buffer, 0, buffer.size)
             if (read <= 0) {
                 if (read == AudioRecord.ERROR_DEAD_OBJECT ||
                     read == AudioRecord.ERROR_INVALID_OPERATION ||
@@ -192,17 +210,28 @@ object SherpaKwsEngine {
             }
             val result = engine.getResult(keywordStream)
             if (result != null && result.keyword.isNotBlank()) {
-                Log.i(TAG, "命中唤醒词 keyword=${result.keyword}")
+                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} mediaActive=$mediaActive")
                 notifyWake(id)
                 break
             }
-            // 长时间无命中时重置解码状态，避免流状态无限增长。
             val now = System.currentTimeMillis()
+            // 视频 / 音乐开始或停止后切换录音音源与唤醒阈值：
+            // 播放时走 AEC 通道并降低阈值，停止后恢复常规远场灵敏度。
+            if (now - lastMediaCheckAt >= MEDIA_CHECK_INTERVAL_MS) {
+                lastMediaCheckAt = now
+                val active = VoiceMicSession.isMediaActive(context)
+                if (active != mediaActive) {
+                    Log.i(TAG, "媒体播放状态变化 mediaActive=$mediaActive->$active，重启唤醒采集")
+                    return true
+                }
+            }
+            // 长时间无命中时重置解码状态，避免流状态无限增长。
             if (now - lastResetAt > STREAM_RESET_INTERVAL_MS) {
                 engine.reset(keywordStream)
                 lastResetAt = now
             }
         }
+        return false
     }
 
     private fun isCurrent(id: Int): Boolean = running && id == sessionId
@@ -229,19 +258,21 @@ object SherpaKwsEngine {
 
     private fun ensureSpotter(threshold: Float): KeywordSpotter? {
         val context = appContext ?: return null
-        spotter?.let {
-            if (spotterThreshold == threshold) return it
+        spotters[threshold]?.let { return it }
+        // 常规音源与媒体音源各自保留一个 spotter，媒体开始 / 停止播放时
+        // 直接切换，避免每次都重新加载 ONNX 模型造成数秒唤醒空窗。
+        if (spotters.size >= MAX_CACHED_SPOTTERS) {
+            val stale = spotters.entries.toList()
+            spotters.clear()
+            stale.forEach { (_, spotter) ->
+                runCatching { spotter.release() }
+            }
         }
-        // 灵敏度变化时重建 spotter；ONNX Runtime 支持安全重建。
-        runCatching { spotter?.release() }
-        spotter = null
-        spotterThreshold = Float.NaN
         val created = runCatching { createSpotter(context, threshold) }
             .onFailure { Log.e(TAG, "模型创建失败", it) }
             .getOrNull()
         if (created != null) {
-            spotter = created
-            spotterThreshold = threshold
+            spotters[threshold] = created
             Log.i(TAG, "本地 KWS 模型加载完成 threshold=$threshold")
         }
         return created
@@ -280,52 +311,11 @@ object SherpaKwsEngine {
 
     // ---------------------------------------------------------------- 麦克风
 
-    @SuppressLint("MissingPermission")
-    private fun createAudioRecord(): AudioRecord? {
-        val minBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuffer <= 0) {
-            Log.w(TAG, "无效的最小缓冲区大小：$minBuffer")
-            return null
+    private fun releaseMicSession() {
+        val old = synchronized(micLock) {
+            micSession.also { micSession = null }
         }
-        val bufferBytes = maxOf(minBuffer * 2, BUFFER_SAMPLES * 2 * 2)
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
-        )
-        for (source in sources) {
-            val record = runCatching {
-                AudioRecord(
-                    source,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufferBytes
-                )
-            }.onFailure {
-                Log.w(TAG, "创建 AudioRecord 失败 source=$source：${it.message}")
-            }.getOrNull()
-            if (record == null) continue
-            if (record.state == AudioRecord.STATE_INITIALIZED) {
-                return record
-            }
-            runCatching { record.release() }
-        }
-        return null
-    }
-
-    private fun releaseAudioRecord(record: AudioRecord?) {
-        if (record == null) return
-        synchronized(this) {
-            if (audioRecord === record) {
-                audioRecord = null
-            }
-        }
-        runCatching { record.stop() }
-        runCatching { record.release() }
+        old?.release()
     }
 
     private fun releaseStream() {
@@ -336,15 +326,30 @@ object SherpaKwsEngine {
 
     /**
      * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
+     *
+     * 视频 / 音乐播放时背景声会掩蔽唤醒词，这里额外下调一档；
+     * AEC 已把扬声器回声消掉，下调阈值主要用于补偿媒体声对麦克风的压制。
      */
-    private fun thresholdFor(level: Int): Float =
-        when (level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)) {
-            1 -> 0.40f
-            2 -> 0.32f
-            3 -> 0.25f
-            4 -> 0.18f
-            else -> 0.12f
+    private fun thresholdFor(level: Int, mediaActive: Boolean): Float {
+        val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+        return if (!mediaActive) {
+            when (safeLevel) {
+                1 -> 0.40f
+                2 -> 0.32f
+                3 -> 0.25f
+                4 -> 0.18f
+                else -> 0.12f
+            }
+        } else {
+            when (safeLevel) {
+                1 -> 0.32f
+                2 -> 0.25f
+                3 -> 0.18f
+                4 -> 0.12f
+                else -> 0.10f
+            }
         }
+    }
 
     fun isWakeWordSupported(context: Context, wakeWord: String): Boolean =
         KwsKeywordBuilder.isSupported(context, wakeWord)
@@ -359,6 +364,8 @@ object SherpaKwsEngine {
     private const val FEATURE_DIM = 80
     private const val BUFFER_SAMPLES = 1_600
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
+    private const val MEDIA_CHECK_INTERVAL_MS = 1_500L
+    private const val MAX_CACHED_SPOTTERS = 2
 
     private const val MODEL_DIR = "kws"
     private const val ENCODER_ASSET =

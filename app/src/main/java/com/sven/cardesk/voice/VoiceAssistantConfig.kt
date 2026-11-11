@@ -26,6 +26,12 @@ object VoiceAssistantConfig {
     /** 指令识别的兜底超时，避免 SDK 不回调时一直占用麦克风。 */
     const val COMMAND_WATCHDOG_MS = 25_000L
 
+    /** 请求独占音频焦点后，等待视频 / 音乐播放器真正暂停的时间。 */
+    const val AUDIO_FOCUS_SETTLE_MS = 350L
+
+    /** TTS 播报结束后等待扬声器余音衰减，再启动 ASR，避免“我在”被识别。 */
+    const val TTS_ECHO_TAIL_MS = 300L
+
     /** 识别结果在悬浮窗停留时长。 */
     const val RESULT_HOLD_MS = 5_000L
 

@@ -1,12 +1,11 @@
 package com.k2fsa.sherpa.asr
 
 import android.content.Context
-import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.k2fsa.sherpa.audio.VoiceMicSession
 import com.k2fsa.sherpa.ncnn.RecognizerConfig
 import com.k2fsa.sherpa.ncnn.SherpaNcnn
 import com.k2fsa.sherpa.ncnn.getDecoderConfig
@@ -41,8 +40,10 @@ object SherpaAsrEngine : VoiceAsrEngine {
     private var listener: VoiceAsrListener? = null
     private var config: VoiceAsrConfig? = null
 
+    private val micLock = Any()
+
     @Volatile
-    private var audioRecord: AudioRecord? = null
+    private var micSession: VoiceMicSession? = null
 
     @Volatile
     private var running = false
@@ -80,12 +81,12 @@ object SherpaAsrEngine : VoiceAsrEngine {
 
     override fun stop() {
         synchronized(stateLock) {
-            if (!running && audioRecord == null) return
+            if (!running && micSession == null) return
             running = false
             sessionId++
             stateLock.notifyAll()
         }
-        releaseAudioRecord(audioRecord)
+        releaseMicSession()
         Log.i(TAG, "停止本地 ASR")
     }
 
@@ -115,7 +116,7 @@ object SherpaAsrEngine : VoiceAsrEngine {
                     Log.e(TAG, "运行异常", t)
                     notifyError(id, "本地语音识别异常：${t.message ?: t.javaClass.simpleName}")
                 } finally {
-                    releaseAudioRecord(audioRecord)
+                    releaseMicSession()
                     synchronized(stateLock) {
                         if (id == sessionId) running = false
                     }
@@ -137,16 +138,19 @@ object SherpaAsrEngine : VoiceAsrEngine {
         if (!isCurrent(id)) return
         engine.reset(true)
 
-        val record = createAudioRecord()
-        if (record == null) {
+        val mic = VoiceMicSession.create(context, SAMPLE_RATE, BUFFER_SAMPLES)
+        if (mic == null) {
             notifyError(id, "麦克风初始化失败")
             return
         }
-        audioRecord = record
-        if (!isCurrent(id)) return
-        record.startRecording()
+        synchronized(micLock) { micSession = mic }
+        if (!isCurrent(id)) {
+            releaseMicSession()
+            return
+        }
+        mic.start()
         postToMain { listener?.onListening() }
-        Log.i(TAG, "麦克风已开始录音")
+        Log.i(TAG, "麦克风已开始录音 mediaActive=${mic.mediaActive}")
 
         val buffer = ShortArray(BUFFER_SAMPLES)
         val startedAt = System.currentTimeMillis()
@@ -155,7 +159,7 @@ object SherpaAsrEngine : VoiceAsrEngine {
         var finished = false
 
         while (isCurrent(id) && !finished) {
-            val read = record.read(buffer, 0, buffer.size)
+            val read = mic.record.read(buffer, 0, buffer.size)
             if (read <= 0) {
                 if (read == AudioRecord.ERROR_DEAD_OBJECT ||
                     read == AudioRecord.ERROR_INVALID_OPERATION ||
@@ -273,47 +277,10 @@ object SherpaAsrEngine : VoiceAsrEngine {
 
     // ---------------------------------------------------------------- 麦克风
 
-    private fun createAudioRecord(): AudioRecord? {
-        val minBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuffer <= 0) return null
-        val bufferBytes = maxOf(minBuffer * 2, BUFFER_SAMPLES * 2 * 2)
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
-        )
-        for (source in sources) {
-            val record = runCatching {
-                AudioRecord(
-                    source,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufferBytes
-                )
-            }.onFailure {
-                Log.w(TAG, "创建 AudioRecord 失败 source=$source：${it.message}")
-            }.getOrNull()
-            if (record == null) continue
-            if (record.state == AudioRecord.STATE_INITIALIZED) {
-                return record
-            }
-            runCatching { record.release() }
+    private fun releaseMicSession() {
+        val old = synchronized(micLock) {
+            micSession.also { micSession = null }
         }
-        return null
-    }
-
-    private fun releaseAudioRecord(record: AudioRecord?) {
-        if (record == null) return
-        synchronized(this) {
-            if (audioRecord === record) {
-                audioRecord = null
-            }
-        }
-        runCatching { record.stop() }
-        runCatching { record.release() }
+        old?.release()
     }
 }
