@@ -387,6 +387,7 @@
     <string name="common_dialog_title">提示</string>
     <string name="common_dialog_confirm_text">确认</string>
     <string name="common_dialog_cancel_text">取消</string>
+    <string name="setting_about_quit_content">是否退出车小伴？</string>
 
     <string name="settings_nav_order_assistant">接单助手</string>
     <string name="order_assistant_name">接单助手</string>

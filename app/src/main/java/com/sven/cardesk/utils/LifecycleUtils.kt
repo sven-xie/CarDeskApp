@@ -106,5 +106,11 @@ object LifecycleUtils : Application.ActivityLifecycleCallbacks {
         activities.add(activity)
     }
 
+    fun finishAll() {
+        for (activity in activities) {
+            activity.finish();
+        }
+    }
+
     private fun Activity.isUsable(): Boolean = !isFinishing && !isDestroyed
 }

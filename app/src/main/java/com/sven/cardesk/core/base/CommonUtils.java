@@ -4,6 +4,7 @@ import android.graphics.drawable.Drawable;
 
 import androidx.core.content.ContextCompat;
 
+import com.sven.cardesk.utils.LifecycleUtils;
 import com.sven.cardesk.utils.Utils;
 
 public class CommonUtils {
@@ -22,5 +23,10 @@ public class CommonUtils {
 
     public static int getDimen(int dimen) {
         return Utils.getContext().getResources().getDimensionPixelSize(dimen);
+    }
+
+
+    public static void exitApp() {
+        LifecycleUtils.INSTANCE.finishAll();
     }
 }

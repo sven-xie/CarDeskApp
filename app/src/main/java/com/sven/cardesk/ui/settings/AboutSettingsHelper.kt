@@ -4,18 +4,23 @@ import android.content.Intent
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
+import com.sven.cardesk.core.base.CommonUtils
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.SettingsSectionAboutBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.member.QrCodeGenerator
 import com.sven.cardesk.ui.FeedbackActivity
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.ui.WebViewActivity
 import com.sven.cardesk.update.AppUpdatePrompt
+import com.sven.cardesk.utils.DisplayUtils
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +82,9 @@ class AboutSettingsHelper(
                 R.string.settings_agreement_member_url,
                 "member"
             )
+        }
+        binding.btnQuitApp.setOnClickListener {
+            exitApp()
         }
         AnalyticsTracker.track("about_show")
     }
@@ -191,5 +199,21 @@ class AboutSettingsHelper(
     private fun openAgreement(titleRes: Int, urlRes: Int, type: String) {
         AnalyticsTracker.track("about_agreement_click", mapOf("type" to type))
         WebViewActivity.start(activity, activity.getString(titleRes), activity.getString(urlRes))
+    }
+
+
+    private fun exitApp() {
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.common_dialog_title),
+                message = activity.getString(R.string.setting_about_quit_content),
+                confirmText = activity.getString(R.string.common_dialog_confirm_text),
+                cancelText = activity.getString(R.string.common_dialog_cancel_text),
+            ),
+            onConfirm = {
+                CommonUtils.exitApp()
+            }
+        )
     }
 }
