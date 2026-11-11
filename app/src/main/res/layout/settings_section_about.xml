@@ -12,13 +12,17 @@
 
     <com.sven.cardesk.widget.CommonButtonImageView
         android:id="@+id/btnQuitApp"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:layout_gravity="end"
-        android:layout_marginTop="20dp"
-        android:layout_marginEnd="20dp"
-        android:padding="5dp"
-        android:src="@drawable/ic_quit_app" />
+        android:layout_marginTop="18dp"
+        android:layout_marginEnd="18dp"
+        android:background="@drawable/bg_about_exit_button"
+        android:contentDescription="@string/settings_quit_app"
+        android:foreground="?attr/selectableItemBackgroundBorderless"
+        android:padding="11dp"
+        android:src="@drawable/ic_quit_app"
+        app:tint="@color/accent_red" />
 
     <LinearLayout
         android:layout_width="match_parent"

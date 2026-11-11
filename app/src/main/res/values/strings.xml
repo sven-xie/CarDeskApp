@@ -318,6 +318,7 @@
     <string name="about_website_value">www.imycar.cn</string>
     <string name="about_website_url">https://www.imycar.cn</string>
     <string name="about_agreements">协议与政策</string>
+    <string name="settings_quit_app">退出车小伴</string>
     <string name="about_help_title">怎么用</string>
     <string name="about_ok">知道了</string>
     <string name="about_help_message">1. 桌面窗口横向排列，可拖动窗口顶部三点手柄交换位置，拖动窗口间分隔条调整宽度。\n\n2. 点击窗口顶部三点可全屏、关闭或查看应用信息。\n\n3. 点击底部操作栏可打开应用、设置、音乐和车辆快捷控制。\n\n4. 设置页可更换背景、快捷启动应用，并查看协议和反馈问题。</string>
