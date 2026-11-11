@@ -7,7 +7,8 @@
 #   2. 进程退出后自动重新拉起（开机后固定一直运行）。
 #
 # 业务 APP 不需要 ADB，也不需要 app_process 的启动参数：
-# 服务端会通过 ContentProvider 周期性把 Binder 回传给 APP。
+# 服务端通过 ContentProvider 把 Binder 回传给 APP，并监听 APP 进程生命周期，
+# 在 APP 进程创建 / 回到前台时重新发送，不做周期性轮询。
 #
 # 配置由 APP 写入 /data/adb/mycardesk/config.sh；模块单独安装时也可手写。
 

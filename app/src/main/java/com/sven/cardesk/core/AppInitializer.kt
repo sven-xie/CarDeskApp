@@ -10,6 +10,7 @@ import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.superserver.MySuperServerClient
+import com.sven.cardesk.userservice.UserServiceClient
 import com.tencent.bugly.crashreport.CrashReport
 import com.umeng.analytics.MobclickAgent
 import com.umeng.commonsdk.UMConfigure
@@ -34,6 +35,8 @@ object AppInitializer {
         HiddenApiAccess.allow()
         // 启动常驻特权服务进程，供 ShizukuBinderWrapper / UserService 使用。
         MySuperServerClient.startAsync(appContext)
+        // 后台预热 UserService，避免首次打开副屏窗口时等待冷启动并触发超时。
+        UserServiceClient.prewarm(appContext)
         AnalyticsTracker.init(appContext)
         // 在后台预热已安装应用缓存，使下次启动时快捷启动栏可以直接从磁盘渲染。
         AppRepository.get(appContext).warmUp()

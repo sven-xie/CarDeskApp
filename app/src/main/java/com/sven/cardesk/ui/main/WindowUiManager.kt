@@ -14,6 +14,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
@@ -45,6 +46,21 @@ class WindowUiManager(
     private var restoreGeneration = 0
     private var pendingRestoreStep: Runnable? = null
 
+    private var binderConnected = false
+    private var binderRestartPending = false
+    private var pendingInitialRestore = false
+    private var pendingLaunch: Pair<Int, AppInfo>? = null
+
+    private val binderListener = object : MySuperServerClient.ConnectionListener {
+        override fun onConnected() {
+            restoreHandler.post { onBinderConnected() }
+        }
+
+        override fun onDisconnected() {
+            restoreHandler.post { onBinderDisconnected() }
+        }
+    }
+
     fun setup() {
         board.onAllAppsClick = { index -> onRequestAllApps?.invoke(index) }
         board.onQuickLaunchApp = { index, app -> launchAppToWindow(index, app) }
@@ -72,6 +88,7 @@ class WindowUiManager(
             if (!restoringWindows) persistState()
         }
 
+        binderConnected = MySuperServerClient.isConnected()
         restoringWindows = true
         board.configure(
             preferences.windowCount,
@@ -79,24 +96,73 @@ class WindowUiManager(
             storedWindowPackages(),
             preferences.windowRatiosCustomized
         )
-        restoreWindowApps()
+        if (binderConnected) {
+            restoreWindowApps()
+        } else {
+            // 先不打开窗口：等 MySuperServer Binder 到达后再恢复，
+            // 避免首次启动时窗口创建和 UserService 初始化互相抢跑。
+            pendingInitialRestore = true
+            AppLog.i("WindowUiManager 等待 MySuperServer Binder 后再恢复窗口")
+        }
         board.normalizeEmptyWindows()
         restoringWindows = false
         persistState()
         registerOrderAssistantWindows()
+
+        MySuperServerClient.addConnectionListener(binderListener)
+        MySuperServerClient.startAsync(activity)
     }
 
     fun onResume() {
         applyConfiguration()
         registerOrderAssistantWindows()
         board.post {
-            windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
+            if (MySuperServerClient.isConnected()) {
+                windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
+            }
         }
     }
 
     fun release() {
         cancelRestoreSequence()
+        MySuperServerClient.removeConnectionListener(binderListener)
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
+    }
+
+    private fun onBinderConnected() {
+        val wasConnected = binderConnected
+        binderConnected = true
+        if (!wasConnected) {
+            AppLog.i("WindowUiManager MySuperServer Binder 已就绪，开始窗口流程")
+        }
+        val hadRestart = binderRestartPending
+        binderRestartPending = false
+        if (pendingInitialRestore) {
+            pendingInitialRestore = false
+            restoreWindowApps()
+        }
+        if (hadRestart) {
+            // Binder 重启后旧的 VirtualDisplay 已经随 UserService 进程销毁，
+            // 让每个窗口重新走一遍创建虚拟屏 + 启动应用流程。
+            windowBindings.forEach { it.appWindowHost.onSuperServerConnected() }
+        }
+        pendingLaunch?.let { (index, app) ->
+            pendingLaunch = null
+            launchAppToWindow(index, app)
+        }
+    }
+
+    private fun onBinderDisconnected() {
+        if (!binderConnected) return
+        binderConnected = false
+        binderRestartPending = true
+        AppLog.w("WindowUiManager MySuperServer Binder 断开，暂停窗口并等待重启")
+        val restoreWasRunning = pendingRestoreStep != null
+        cancelRestoreSequence()
+        if (restoreWasRunning) {
+            pendingInitialRestore = true
+        }
+        windowBindings.forEach { it.appWindowHost.onSuperServerDisconnected() }
     }
 
     fun applyConfiguration() {
@@ -109,7 +175,11 @@ class WindowUiManager(
                 storedWindowPackages(),
                 preferences.windowRatiosCustomized
             )
-            restoreWindowApps()
+            if (MySuperServerClient.isConnected()) {
+                restoreWindowApps()
+            } else {
+                pendingInitialRestore = true
+            }
             board.normalizeEmptyWindows()
             restoringWindows = false
             persistState()
@@ -145,6 +215,15 @@ class WindowUiManager(
         // 用户手动选择应用时停止自动恢复，避免后台继续串行拉起旧窗口。
         cancelRestoreSequence()
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
+        if (!MySuperServerClient.isConnected()) {
+            pendingLaunch = windowIndex to app
+            AppLog.i(
+                "WindowUiManager MySuperServer Binder 未就绪，暂缓启动 ${app.packageName} " +
+                        "到窗口 ${windowIndex + 1}"
+            )
+            toast(activity.getString(R.string.window_waiting_server))
+            return true
+        }
         val existingWindow = windowBindings.indexOfFirst {
             it.appWindowHost.currentPackageName == app.packageName
         }
@@ -427,6 +506,8 @@ class WindowUiManager(
          * 单个窗口恢复等待上限；正常情况下由 onLaunchSettled 提前触发。
          * 该兜底时间大于启动 watchdog 的 12 秒，保证严格串行、不会重叠启动。
          */
-        const val RESTORE_STEP_TIMEOUT_MS = 13_000L
+        // 单窗口失败时会自动执行一次“关闭再打开”恢复（约 20s），
+        // 串行恢复必须等到恢复结束，避免多个虚拟屏同时创建互相加剧失败。
+        const val RESTORE_STEP_TIMEOUT_MS = 24_000L
     }
 }

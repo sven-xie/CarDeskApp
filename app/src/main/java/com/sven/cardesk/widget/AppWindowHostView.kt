@@ -120,9 +120,12 @@ class AppWindowHostView @JvmOverloads constructor(
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var appLaunchFailed = false
     private var launchInProgress = false
+    private var launchRecoveryAttempts = 0
+    private var launchRecoveryPending = false
     private var quickLaunchEnabled = true
     private var windowLandscape = false
     private var pendingWindowRestore: String? = null
+    private var pendingServerRestart = false
     private val quickLaunchAdapter = QuickLaunchAdapter { app ->
         onQuickLaunchApp?.invoke(app)
     }
@@ -152,6 +155,7 @@ class AppWindowHostView @JvmOverloads constructor(
     private var pendingLaunchWatchdog: Runnable? = null
     private var launchLoadingStartedAt = 0L
     private var displayCreateRetryCount = 0
+    private var displayCreateRetryPending = false
     private var launchWatchdogStage = 0
     // 用户触摸与接单助手的自动点击共用同一个单线程队列：
     // 两路注入如果并发执行，InputDispatcher 会收到交错的手势流（DOWN 还没 UP
@@ -199,13 +203,44 @@ class AppWindowHostView @JvmOverloads constructor(
             ) {
                 hostWidth = width
                 hostHeight = height
+                val newSurface = Surface(surfaceTexture)
+                val activeDisplayId = virtualDisplayDisplayId
+                if (activeDisplayId > 0) {
+                    // TextureView 的 Surface 被系统重建时，旧 VirtualDisplay
+                    // 仍指向已经释放的 Surface，会表现为黑屏 / 启动校验失败。
+                    // 这里优先把新 Surface 重新绑定到现有虚拟屏，避免必须
+                    // 关闭窗口再重新打开才能恢复。
+                    val display = displayManager.getDisplay(activeDisplayId)
+                    if (display == null || !display.isValid) {
+                        AppLog.w(
+                            "AppWindowHostView 虚拟屏已失效 displayId=$activeDisplayId，重建"
+                        )
+                        val oldSurface = outputSurface
+                        outputSurface = newSurface
+                        if (oldSurface !== newSurface) oldSurface?.release()
+                        updateSurfaceBufferSize()
+                        releaseVirtualDisplay()
+                        if (requestedPackage != null &&
+                            !resizeDeferred &&
+                            !pendingServerRestart
+                        ) {
+                            createVirtualDisplay()
+                        }
+                        return
+                    }
+                    rebindOutputSurface(newSurface, activeDisplayId)
+                    return
+                }
                 updateSurfaceBufferSize()
                 glRenderer?.stop()
                 glRenderer = null
                 virtualDisplaySurface = null
                 outputSurface?.release()
-                outputSurface = Surface(surfaceTexture)
-                if (requestedPackage != null && !resizeDeferred) {
+                outputSurface = newSurface
+                if (requestedPackage != null &&
+                    !resizeDeferred &&
+                    !pendingServerRestart
+                ) {
                     createVirtualDisplay()
                     launchRequestedApp()
                 }
@@ -237,8 +272,20 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     fun launchApp(packageName: String, label: String? = null) {
+        startLaunch(packageName, label, isRecovery = false)
+    }
+
+    private fun startLaunch(packageName: String, label: String?, isRecovery: Boolean) {
+        if (!isRecovery || requestedPackage != packageName) {
+            launchRecoveryAttempts = 0
+            launchRecoveryPending = false
+        }
+        if (!isRecovery) {
+            pendingServerRestart = false
+        }
         cancelLaunchVerification()
         displayCreateRetryCount = 0
+        displayCreateRetryPending = false
         launchWatchdogStage = 0
         launchSettled = false
         requestedPackage = packageName
@@ -266,6 +313,10 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun clearApp() {
         cancelLaunchVerification()
+        launchRecoveryAttempts = 0
+        launchRecoveryPending = false
+        pendingServerRestart = false
+        displayCreateRetryPending = false
         AppLog.i("AppWindowHostView 解绑应用 ${currentPackageName}")
         hideLaunchLoading()
         stopCurrentApp()
@@ -303,6 +354,67 @@ class AppWindowHostView @JvmOverloads constructor(
         launchApp(packageName)
     }
 
+    /**
+     * MySuperServer Binder 断开：旧的 VirtualDisplay 已经随 UserService 进程
+     * 销毁，这里只做本地状态复位并显示“系统服务重启中”，不能再用旧 binder。
+     */
+    fun onSuperServerDisconnected() {
+        if (requestedPackage == null) {
+            pendingServerRestart = false
+            return
+        }
+        pendingServerRestart = true
+        AppLog.w(
+            "AppWindowHostView MySuperServer 断开，暂停窗口 " +
+                    "${requestedLabel ?: requestedPackage}"
+        )
+        cancelLaunchVerification()
+        pendingLaunchWatchdog?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLaunchWatchdog = null
+        pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLoadingHide = null
+        launchRecoveryPending = false
+        launchRecoveryAttempts = 0
+        displayCreateRetryPending = false
+        displayCreateGeneration++
+        creatingVirtualDisplay = false
+        virtualDisplayDisplayId = -1
+        stopTaskPinning()
+        glRenderer?.stop()
+        glRenderer = null
+        virtualDisplaySurface = null
+        displayWidth = 0
+        displayHeight = 0
+        virtualDisplayDensity = 0
+        currentPackage = null
+        appLaunchFailed = false
+        stopCurrentApp()
+        showWaitingForServer()
+    }
+
+    /** MySuperServer Binder 恢复：重新走创建虚拟屏 + 启动应用流程。 */
+    fun onSuperServerConnected() {
+        if (!pendingServerRestart) return
+        pendingServerRestart = false
+        if (pendingWindowRestore != null) {
+            restoreInWindowIfNeeded()
+            return
+        }
+        val packageName = requestedPackage ?: return
+        AppLog.i("AppWindowHostView MySuperServer 恢复，重新打开 $packageName")
+        startLaunch(packageName, requestedLabel, isRecovery = false)
+    }
+
+    private fun showWaitingForServer() {
+        content.appTexture.visibility = View.VISIBLE
+        content.appPlaceholder.visibility = View.GONE
+        content.placeholderStatus.visibility = View.GONE
+        content.placeholderAppIcon.visibility = View.GONE
+        content.launchLoadingText.text = context.getString(R.string.window_waiting_server)
+        content.launchLoading.visibility = View.VISIBLE
+        launchInProgress = true
+    }
+
     fun setResizeDeferred(deferred: Boolean) {
         resizeDeferred = deferred
         if (deferred) {
@@ -316,6 +428,7 @@ class AppWindowHostView @JvmOverloads constructor(
             if (virtualDisplayDisplayId <= 0 &&
                 outputSurface != null &&
                 requestedPackage != null &&
+                !pendingServerRestart &&
                 width > 0 &&
                 height > 0
             ) {
@@ -345,6 +458,7 @@ class AppWindowHostView @JvmOverloads constructor(
             if (virtualDisplayDisplayId <= 0 &&
                 outputSurface != null &&
                 requestedPackage != null &&
+                !pendingServerRestart &&
                 width > 0 &&
                 height > 0
             ) {
@@ -368,7 +482,7 @@ class AppWindowHostView @JvmOverloads constructor(
             glRenderer = null
             virtualDisplaySurface = null
             outputSurface = Surface(surfaceTexture)
-            if (requestedPackage != null && !resizeDeferred) {
+            if (requestedPackage != null && !resizeDeferred && !pendingServerRestart) {
                 createVirtualDisplay()
             }
         }
@@ -461,6 +575,11 @@ class AppWindowHostView @JvmOverloads constructor(
         creatingVirtualDisplay = true
         val generation = ++displayCreateGeneration
         displayCreateExecutor.execute {
+            // 排队期间窗口可能已经关闭 / 重建，旧任务直接放弃，
+            // 避免浪费一次最长 8 秒的 Binder 等待并阻塞新任务。
+            if (generation != displayCreateGeneration) {
+                return@execute
+            }
             // 唯一创建入口：superServer 进程中的 UserService。
             var createdDisplayId = -1
             val displayId = runCatching {
@@ -487,13 +606,16 @@ class AppWindowHostView @JvmOverloads constructor(
             }
 
             launchTaskHandler.post {
-                creatingVirtualDisplay = false
+                // 必须先判断 generation：旧任务的回调不能把新任务刚设置的
+                // creatingVirtualDisplay 清成 false，否则看门狗会误判为“没有
+                // 在创建”并提前报错，用户只能关闭窗口再重新打开。
                 if (generation != displayCreateGeneration) {
                     if (createdDisplayId > 0) {
                         UserServiceClient.releaseVirtualDisplay(createdDisplayId)
                     }
                     return@post
                 }
+                creatingVirtualDisplay = false
                 if (createdDisplayId <= 0) {
                     glRenderer?.stop()
                     glRenderer = null
@@ -509,10 +631,13 @@ class AppWindowHostView @JvmOverloads constructor(
                         requestedPackage != null
                     ) {
                         displayCreateRetryCount++
+                        displayCreateRetryPending = true
                         AppLog.w("AppWindowHostView 第 $displayCreateRetryCount 次重试创建虚拟屏")
                         launchTaskHandler.postDelayed({
+                            displayCreateRetryPending = false
                             if (launchInProgress &&
                                 requestedPackage != null &&
+                                !pendingServerRestart &&
                                 virtualDisplayDisplayId <= 0 &&
                                 outputSurface != null
                             ) {
@@ -521,7 +646,10 @@ class AppWindowHostView @JvmOverloads constructor(
                         }, DISPLAY_CREATE_RETRY_DELAY_MS)
                         return@post
                     }
-                    showLaunchError(requestedPackage, R.string.window_display_failed)
+                    recoverLaunch(
+                        reason = "create virtual display failed",
+                        titleRes = R.string.window_display_failed
+                    )
                     return@post
                 }
 
@@ -554,6 +682,57 @@ class AppWindowHostView @JvmOverloads constructor(
                 launchRequestedApp()
             }
         }
+    }
+
+    /**
+     * TextureView Surface 被系统重建，但虚拟屏仍然有效时：
+     * 重启 GL 渲染器并把新的输入 Surface 重新挂到虚拟屏上。
+     *
+     * 不能只释放旧 Surface 而不更新 VirtualDisplay，否则虚拟屏会继续向
+     * 已销毁的 Surface 合成，窗口表现为黑屏，最后被启动校验误判为失败。
+     */
+    private fun rebindOutputSurface(newSurface: Surface, displayId: Int) {
+        val width = if (displayWidth > 0) displayWidth else hostWidth
+        val height = if (displayHeight > 0) displayHeight else hostHeight
+        val oldSurface = outputSurface
+        glRenderer?.stop()
+        glRenderer = null
+        virtualDisplaySurface = null
+        outputSurface = newSurface
+        updateSurfaceBufferSize()
+        if (oldSurface !== newSurface) oldSurface?.release()
+
+        if (width <= 0 || height <= 0) {
+            UserServiceClient.setVirtualDisplaySurface(displayId, newSurface)
+            return
+        }
+
+        val listener = orderHashListener?.let { callback ->
+            WindowGlRenderer.Listener { hash, left, right, center, isBlack ->
+                callback(OrderOcrHelper.RoiHashResult(hash, left, right, center, isBlack))
+            }
+        }
+        val renderer = createRenderer()
+        renderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
+        val glInputSurface = runCatching {
+            renderer.start(newSurface, width, height, listener)
+        }.onFailure {
+            Log.w(TAG, "Unable to restart GL renderer for new surface", it)
+        }.getOrNull()
+        if (glInputSurface != null) {
+            glRenderer = renderer
+            virtualDisplaySurface = glInputSurface
+            UserServiceClient.setVirtualDisplaySurface(displayId, glInputSurface)
+        } else {
+            runCatching { renderer.stop() }
+            glRenderer = null
+            virtualDisplaySurface = null
+            UserServiceClient.setVirtualDisplaySurface(displayId, newSurface)
+        }
+        AppLog.i(
+            "AppWindowHostView 已重新绑定 TextureView Surface displayId=$displayId " +
+                    "${width}x$height gl=${glInputSurface != null}"
+        )
     }
 
     private fun displayDensityDpi(widthPx: Int, heightPx: Int): Int {
@@ -723,6 +902,8 @@ class AppWindowHostView @JvmOverloads constructor(
 
     private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
         currentPackage = packageName
+        launchRecoveryAttempts = 0
+        launchRecoveryPending = false
         startTaskPinning(packageName, displayId)
         appLaunchFailed = false
         content.appTexture.visibility = VISIBLE
@@ -778,8 +959,9 @@ class AppWindowHostView @JvmOverloads constructor(
                         markLaunchSuccess(packageName, label, displayId)
                     } else {
                         stopTaskPinning()
-                        showLaunchError(packageName, R.string.window_start_failed)
-                        onAppChanged?.invoke(null)
+                        recoverLaunch(
+                            reason = "launch verification failed: ${outcome.message}"
+                        )
                     }
                 }
             }
@@ -806,8 +988,9 @@ class AppWindowHostView @JvmOverloads constructor(
                 } else {
                     Log.w(TAG, "Compatibility launch failed for $packageName: ${outcome.message}")
                     stopTaskPinning()
-                    showLaunchError(packageName, R.string.window_start_failed)
-                    onAppChanged?.invoke(null)
+                    recoverLaunch(
+                        reason = "compatibility launch failed: ${outcome.message}"
+                    )
                 }
             }
         }
@@ -902,6 +1085,7 @@ class AppWindowHostView @JvmOverloads constructor(
         displayCreateGeneration++
         virtualDisplayDisplayId = -1
         creatingVirtualDisplay = false
+        displayCreateRetryPending = false
         glRenderer?.stop()
         glRenderer = null
         virtualDisplaySurface = null
@@ -1164,8 +1348,13 @@ class AppWindowHostView @JvmOverloads constructor(
                         if (currentPackage == null) {
                             launchRequestedApp()
                         }
-                    } else if (!creatingVirtualDisplay && outputSurface != null) {
+                    } else if (!creatingVirtualDisplay &&
+                        !displayCreateRetryPending &&
+                        !pendingServerRestart &&
+                        outputSurface != null
+                    ) {
                         displayCreateRetryCount = 0
+                        displayCreateRetryPending = false
                         createVirtualDisplay()
                     }
                     launchTaskHandler.postDelayed(this, LAUNCH_WATCHDOG_SECOND_MS)
@@ -1173,16 +1362,19 @@ class AppWindowHostView @JvmOverloads constructor(
                 }
 
                 val elapsed = SystemClock.elapsedRealtime() - launchLoadingStartedAt
-                if (creatingVirtualDisplay && elapsed < LAUNCH_HARD_TIMEOUT_MS) {
+                // 虚拟屏首次创建 / 自动重试仍在进行时不要提前恢复，
+                // 否则会和新任务并发，反而把一次瞬时慢启动变成真正失败。
+                if ((creatingVirtualDisplay || displayCreateRetryPending) &&
+                    elapsed < LAUNCH_HARD_TIMEOUT_MS
+                ) {
                     launchTaskHandler.postDelayed(this, LAUNCH_WATCHDOG_POLL_MS)
                     return
                 }
                 AppLog.w(
-                    "AppWindowHostView 启动超时，显示失败提示 " +
+                    "AppWindowHostView 启动超时，尝试自动恢复 " +
                             "package=$packageName elapsed=${elapsed}ms"
                 )
-                showLaunchError(packageName, R.string.window_start_failed)
-                onAppChanged?.invoke(null)
+                recoverLaunch("launch timeout elapsed=${elapsed}ms")
             }
         }
         pendingLaunchWatchdog = runnable
@@ -1257,6 +1449,47 @@ class AppWindowHostView @JvmOverloads constructor(
         content.allAppsRow.visibility = View.GONE
         content.appPlaceholder.isClickable = true
         content.appPlaceholder.setOnClickListener { onAllAppsClick?.invoke() }
+    }
+
+    /**
+     * 自动执行一次用户“关闭窗口再重新打开”的恢复流程。
+     *
+     * 虚拟屏创建 / 兼容启动偶尔会受 MySuperServer 重建、UserService 初始化、
+     * 任务迁移等瞬时状态影响。直接报错会让用户以为应用无法打开，实际上释放
+     * 虚拟屏、force-stop 目标应用后重新走一遍启动流程通常就能成功。
+     */
+    private fun recoverLaunch(reason: String, titleRes: Int = R.string.window_start_failed) {
+        val packageName = requestedPackage ?: return
+        if (launchRecoveryPending) return
+        if (launchRecoveryAttempts >= MAX_LAUNCH_RECOVERY_ATTEMPTS) {
+            AppLog.w(
+                "AppWindowHostView 自动恢复失败，显示错误 package=$packageName reason=$reason"
+            )
+            showLaunchError(packageName, titleRes)
+            onAppChanged?.invoke(null)
+            return
+        }
+        launchRecoveryAttempts++
+        launchRecoveryPending = true
+        AppLog.w(
+            "AppWindowHostView 第 $launchRecoveryAttempts 次自动恢复 " +
+                    "package=$packageName reason=$reason"
+        )
+        cancelLaunchVerification()
+        pendingLaunchWatchdog?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLaunchWatchdog = null
+        pendingLoadingHide?.let { launchTaskHandler.removeCallbacks(it) }
+        pendingLoadingHide = null
+        hideLaunchLoading()
+        // 模拟用户关闭窗口：先停掉目标应用，再释放虚拟屏，最后延迟重开。
+        stopCurrentApp()
+        releaseVirtualDisplay()
+        launchTaskHandler.postDelayed({
+            launchRecoveryPending = false
+            if (requestedPackage != packageName) return@postDelayed
+            AppLog.i("AppWindowHostView 自动恢复重新打开 $packageName")
+            startLaunch(packageName, requestedLabel, isRecovery = true)
+        }, LAUNCH_RECOVERY_DELAY_MS)
     }
 
     private fun showLaunchError(packageName: String?, titleRes: Int) {
@@ -1569,9 +1802,11 @@ class AppWindowHostView @JvmOverloads constructor(
         const val LAUNCH_WATCHDOG_FIRST_MS = 5_000L
         const val LAUNCH_WATCHDOG_SECOND_MS = 5_000L
         const val LAUNCH_WATCHDOG_POLL_MS = 2_000L
-        const val LAUNCH_HARD_TIMEOUT_MS = 12_000L
+        const val LAUNCH_HARD_TIMEOUT_MS = 20_000L
         const val MAX_DISPLAY_CREATE_RETRIES = 2
         const val DISPLAY_CREATE_RETRY_DELAY_MS = 1_200L
+        const val LAUNCH_RECOVERY_DELAY_MS = 600L
+        const val MAX_LAUNCH_RECOVERY_ATTEMPTS = 1
         const val BLANK_CHECK_SAMPLE = 20
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
         const val TARGET_WINDOW_WIDTH_DP = 360f

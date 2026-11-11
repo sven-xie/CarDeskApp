@@ -23,9 +23,10 @@ import java.lang.reflect.Method;
  *     com.sven.cardesk &lt;token&gt; &lt;userId&gt;
  * </pre>
  *
- * <p>启动后会创建 {@link MySuperServerService}，并周期性通过应用导出的
- * ContentProvider 把 Binder 交给 APP。周期性注册的目的：APP 进程重启后，
- * 已存在的服务进程无需重启也能重新把 Binder 交给新的 APP 进程。</p>
+ * <p>启动后会创建 {@link MySuperServerService}，并通过应用导出的
+ * ContentProvider 把 Binder 交给 APP。Binder 发送由
+ * {@link RemoteBinderSender} 监听 APP 进程生命周期触发：APP 进程创建 /
+ * 回到前台时发送一次，不再周期性轮询；APP 进程重启后也能重新收到 Binder。</p>
  */
 public final class MySuperServer {
 

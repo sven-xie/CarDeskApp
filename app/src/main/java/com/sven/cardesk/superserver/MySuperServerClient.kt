@@ -9,6 +9,7 @@ import android.os.SystemClock
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -18,14 +19,20 @@ import java.util.concurrent.TimeUnit
  * <p>root 常驻模式（主路径）：</p>
  * 1. [RootSuperServerManager] 通过固定内容的 root 命令部署 Jar / 看护脚本 /
  *    开机 service.d，并启动 root 看护循环；
- * 2. 服务端以 uid=0 常驻，通过 ContentProvider 周期性把 `IMySuperServer`
- *    Binder 回传给 APP；
+ * 2. 服务端以 uid=0 常驻，监听 APP 进程生命周期，在进程创建 / 回到前台时
+ *    通过 ContentProvider 把 `IMySuperServer` Binder 回传给 APP；
  * 3. APP 只等待 Binder 注册，不依赖 ADB，也不需要每次重新拼 `app_process` 参数；
  * 4. APP 使用 [ShizukuBinderWrapper] 以 root 身份代理系统服务调用。
  *
  * <p>非 root 调试设备保留旧 ADB 启动路径作为降级，不用于量产。</p>
  */
 object MySuperServerClient {
+
+    /** APP 侧监听 MySuperServer Binder 的连接 / 断开事件。 */
+    interface ConnectionListener {
+        fun onConnected() {}
+        fun onDisconnected() {}
+    }
 
     private const val TAG = "MySuperServerClient"
     private const val SERVER_START_TIMEOUT_MS = 8_000L
@@ -64,12 +71,15 @@ object MySuperServerClient {
 
     private var restartAttempts = 0
 
+    private val connectionListeners = CopyOnWriteArrayList<ConnectionListener>()
+
     private val deathRecipient = IBinder.DeathRecipient {
         AppLog.w("$TAG MySuperServer Binder 已断开")
         synchronized(startLock) {
             remoteBinder = null
             remoteService = null
         }
+        notifyDisconnected()
         if (autoRestart) {
             scheduleRestart()
         }
@@ -80,6 +90,43 @@ object MySuperServerClient {
         remoteService ?: return false
         val binder = remoteBinder ?: return false
         return binder.isBinderAlive
+    }
+
+    /**
+     * 注册 Binder 生命周期监听。
+     *
+     * <p>如果当前已经连接，会立即回调一次 [ConnectionListener.onConnected]，
+     * 方便窗口恢复流程在“先启动、后连接”和“先连接、后启动”两种时序下都能开始。</p>
+     */
+    fun addConnectionListener(listener: ConnectionListener) {
+        if (!connectionListeners.contains(listener)) {
+            connectionListeners.add(listener)
+        }
+        if (isConnected()) {
+            mainHandler.post { runCatching { listener.onConnected() } }
+        }
+    }
+
+    fun removeConnectionListener(listener: ConnectionListener) {
+        connectionListeners.remove(listener)
+    }
+
+    private fun notifyConnected() {
+        mainHandler.post {
+            connectionListeners.toList().forEach { listener ->
+                runCatching { listener.onConnected() }
+                    .onFailure { AppLog.w("$TAG onConnected 回调异常：${it.message}") }
+            }
+        }
+    }
+
+    private fun notifyDisconnected() {
+        mainHandler.post {
+            connectionListeners.toList().forEach { listener ->
+                runCatching { listener.onDisconnected() }
+                    .onFailure { AppLog.w("$TAG onDisconnected 回调异常：${it.message}") }
+            }
+        }
     }
 
     /** 返回经代理使用的服务端 Binder；未连接时返回 null。 */
@@ -247,7 +294,7 @@ object MySuperServerClient {
 
     /**
      * 确保已经连接到 MySuperServer。供业务层在首次使用系统服务代理前调用。
-     * 已存在服务进程时只等待周期性 Binder 注册，不会重复启动。
+     * 已存在服务进程时只等待服务端发送 Binder，不会重复启动。
      */
     fun ensureConnected(timeoutMs: Long = 8_000L): Boolean {
         if (isConnected()) {
@@ -262,8 +309,13 @@ object MySuperServerClient {
         val applicationContext = context.applicationContext
         appContext = applicationContext
         Thread({
-            runCatching { ensureStarted(applicationContext) }
+            val connected = runCatching { ensureStarted(applicationContext) }
                 .onFailure { AppLog.w("$TAG 启动 MySuperServer 失败：${it.message}") }
+                .getOrDefault(false)
+            if (!connected && autoRestart) {
+                AppLog.w("$TAG MySuperServer 首次启动未连接，安排重试")
+                scheduleRestart()
+            }
         }, "MySuperServerStart").apply {
             isDaemon = true
             start()
@@ -364,6 +416,7 @@ object MySuperServerClient {
             binderLatch.countDown()
         }
         AppLog.i("$TAG 已连接 MySuperServer Binder")
+        notifyConnected()
         runCatching { remoteService?.keepAlive(1) }
         if (BuildConfig.DEBUG) {
             Thread({

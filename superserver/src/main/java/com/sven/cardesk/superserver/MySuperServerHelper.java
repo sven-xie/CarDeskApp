@@ -4,7 +4,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
-import android.os.SystemClock;
+
 import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import java.lang.reflect.Field;
@@ -12,8 +12,6 @@ import java.lang.reflect.Method;
 
 public class MySuperServerHelper {
     private static final String TAG = SuperServerConstants.PROCESS_NAME;
-    private static final long REGISTER_INTERVAL_MS = 5_000L;
-    private static volatile MySuperServerService sService;
 
     public static void init(String[] args) {
         String packageName = args.length > 0 ? args[0] : "com.sven.cardesk";
@@ -22,13 +20,11 @@ public class MySuperServerHelper {
         int appUid = args.length > 3 ? parseInt(args[3], -1) : -1;
 
         MySuperServerService service = new MySuperServerService(appUid, packageName);
-        sService = service;
 
-        Thread registerThread = new Thread(
-                () -> registerBinderForever(service, packageName, token, userId),
-                "MySuperServerRegister");
-        registerThread.setDaemon(true);
-        registerThread.start();
+        tryRegisterBinder(service, packageName, token, userId);
+        // 参考 CarPhoneExtention adbServer：注册进程监听，APP 进程创建 /
+        // 回到前台时再发送 Binder，不再周期性轮询。
+        RemoteBinderSender.register(service, packageName, token, userId, appUid);
     }
 
 
@@ -41,27 +37,12 @@ public class MySuperServerHelper {
     }
 
     /**
-     * 周期性把 Binder 注册到 APP。注册成功后也继续周期注册，
-     * 这样 APP 进程被杀掉重建后，新的 APP 进程能重新拿到同一个 Binder。
+     * 向 APP 导出的 ContentProvider 发送一次 Binder。
+     *
+     * <p>由 {@link RemoteBinderSender} 在 APP 进程创建 / 回到前台时调用；
+     * 这里不再做无限周期轮询。</p>
      */
-    private static void registerBinderForever(
-            MySuperServerService service,
-            String packageName,
-            String token,
-            int userId
-    ) {
-        boolean registered = false;
-        while (true) {
-            boolean success = tryRegisterBinder(service, packageName, token, userId);
-            if (success != registered || !success) {
-                MyLogUtils.logI("register binder to app success=" + success);
-                registered = success;
-            }
-            SystemClock.sleep(REGISTER_INTERVAL_MS);
-        }
-    }
-
-    private static boolean tryRegisterBinder(
+    static boolean tryRegisterBinder(
             MySuperServerService service,
             String packageName,
             String token,

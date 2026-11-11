@@ -42,6 +42,24 @@ object UserServiceClient {
         }
     }
 
+    /**
+     * 后台预热 UserService。
+     *
+     * 首次打开窗口时如果 MySuperServer / UserService 仍在冷启动，
+     * createVirtualDisplay 会等待更久，容易触发启动超时。APP 启动后在
+     * 后台提前完成绑定，窗口打开时直接复用缓存 Binder。
+     */
+    fun prewarm(context: Context) {
+        val appContext = context.applicationContext
+        Thread({
+            runCatching { bind(appContext) }
+                .onFailure { AppLog.w("$TAG prewarm failed: ${it.message}") }
+        }, "UserServicePrewarm").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     /** 创建或复用 UserService。 */
     fun bind(
         context: Context,
