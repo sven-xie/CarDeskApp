@@ -162,19 +162,24 @@ object SherpaKwsEngine {
             return false
         }
 
-        // 默认唤醒词使用 assets/kws/keywords.txt；
-        // 自定义唤醒词在运行时生成拼音 keyword 字符串。
+        // 只把当前唤醒词传给 createStream()。
+        // 注意：sherpa-onnx 的 createStream(keywords) 会把自定义关键词
+        // 追加到 keywordsFile 里的预置关键词之后，因此 spotter 使用
+        // keywords_internal.txt 的 <unk> 占位词，否则旧的默认唤醒词会一直生效。
         val sessionWakeWord = wakeWord
-        val keywordStream = runCatching {
-            if (sessionWakeWord == KwsKeywordBuilder.DEFAULT_WAKE_WORD) {
-                engine.createStream()
-            } else {
-                engine.createStream(
-                    KwsKeywordBuilder.build(context, sessionWakeWord)
-                        ?: KwsKeywordBuilder.DEFAULT_KEYWORDS
-                )
-            }
-        }.onFailure { Log.e(TAG, "创建识别流失败", it) }
+        val sessionKeywords = if (sessionWakeWord == KwsKeywordBuilder.DEFAULT_WAKE_WORD) {
+            KwsKeywordBuilder.DEFAULT_KEYWORDS
+        } else {
+            KwsKeywordBuilder.build(context, sessionWakeWord)
+        }
+        if (sessionKeywords == null) {
+            Log.w(TAG, "唤醒词无法生成关键词：$sessionWakeWord")
+            notifyError(id, "当前唤醒词不受支持")
+            return false
+        }
+        Log.i(TAG, "当前唤醒关键词=${sessionKeywords.trim()}")
+        val keywordStream = runCatching { engine.createStream(sessionKeywords) }
+            .onFailure { Log.e(TAG, "创建识别流失败", it) }
             .getOrNull()
         if (keywordStream == null) {
             notifyError(id, "唤醒识别流初始化失败")
@@ -301,7 +306,10 @@ object SherpaKwsEngine {
             featConfig = featConfig,
             modelConfig = modelConfig,
             maxActivePaths = 4,
-            keywordsFile = KEYWORDS_ASSET,
+            // 当前唤醒词统一通过 createStream(keywords) 传入。
+            // 预置文件只放一个不可发音的 <unk> 占位词，避免默认唤醒词和自定义
+            // 唤醒词同时生效；不能用 0 字节文件，sherpa-onnx 读取空资产会崩溃。
+            keywordsFile = INTERNAL_KEYWORDS_ASSET,
             keywordsScore = 1.0f,
             keywordsThreshold = threshold,
             numTrailingBlanks = 1
@@ -375,5 +383,5 @@ object SherpaKwsEngine {
     private const val JOINER_ASSET =
         "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
     private const val TOKENS_ASSET = "$MODEL_DIR/tokens.txt"
-    private const val KEYWORDS_ASSET = "$MODEL_DIR/keywords.txt"
+    private const val INTERNAL_KEYWORDS_ASSET = "$MODEL_DIR/keywords_internal.txt"
 }
