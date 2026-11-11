@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,7 +95,13 @@ class VoiceAssistantSettingsHelper(
                 val view = inflater.inflate(R.layout.dialog_settings_input, parent, false)
                 val input = view.findViewById<EditText>(R.id.settingsInputEdit)
                 input.setText(preferences.voiceAssistantWakeWord)
-                input.setSelection(input.text.length)
+                // 默认全选原唤醒词，用户直接输入即可替换，避免在旧词后面追加导致校验失败。
+                input.selectAll()
+                input.requestFocus()
+                input.postDelayed({
+                    activity.getSystemService(InputMethodManager::class.java)
+                        ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                }, WAKE_WORD_KEYBOARD_DELAY_MS)
                 input.hint = activity.getString(R.string.settings_voice_assistant_wake_word_input_hint)
                 input.setSingleLine()
                 inputView = input
@@ -203,5 +210,6 @@ class VoiceAssistantSettingsHelper(
     private companion object {
         const val MIN_WAKE_WORD_LENGTH = 2
         const val MAX_WAKE_WORD_LENGTH = 12
+        const val WAKE_WORD_KEYBOARD_DELAY_MS = 250L
     }
 }

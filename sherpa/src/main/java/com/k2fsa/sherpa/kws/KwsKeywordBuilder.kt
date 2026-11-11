@@ -50,7 +50,7 @@ object KwsKeywordBuilder {
         for (ch in word) {
             val pinyin = runCatching {
                 PinyinHelper.toHanyuPinyinStringArray(ch, pinyinFormat)?.firstOrNull()
-            }.getOrNull()?.lowercase() ?: return null
+            }.getOrNull()?.lowercase()?.let(::normalizeToneMark) ?: return null
             if (pinyin.isBlank()) return null
 
             val initial = INITIALS.firstOrNull { pinyin.startsWith(it) }
@@ -65,6 +65,26 @@ object KwsKeywordBuilder {
         }
         if (tokens.isEmpty()) return null
         return tokens.joinToString(" ") + " @$word\n"
+    }
+
+    /**
+     * pinyin4j 的三声使用 breve（ă / ĕ / ĭ / ŏ / ŭ），
+     * 而 KWS 模型的 tokens.txt 使用 caron（ǎ / ě / ǐ / ǒ / ǔ）。
+     * 不转换会导致所有包含三声的自定义唤醒词都被判定为不支持。
+     */
+    private fun normalizeToneMark(pinyin: String): String = buildString(pinyin.length) {
+        pinyin.forEach { ch ->
+            append(
+                when (ch) {
+                    '\u0103' -> '\u01CE' // ă -> ǎ
+                    '\u0115' -> '\u011B' // ĕ -> ě
+                    '\u012D' -> '\u01D0' // ĭ -> ǐ
+                    '\u014F' -> '\u01D2' // ŏ -> ǒ
+                    '\u016D' -> '\u01D4' // ŭ -> ǔ
+                    else -> ch
+                }
+            )
+        }
     }
 
     fun isSupported(context: Context, wakeWord: String): Boolean =
