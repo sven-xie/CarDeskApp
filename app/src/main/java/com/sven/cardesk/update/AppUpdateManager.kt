@@ -247,16 +247,16 @@ object AppUpdateManager {
         }
     }
 
-    private fun verifySha256(apk: File, expected: String?) {
-        if (expected.isNullOrBlank()) {
-            error("更新清单缺少 sha256 校验值")
-        }
-        val actual = sha256(apk)
-        if (!actual.equals(expected.trim(), ignoreCase = true)) {
-            error("更新包 sha256 校验不一致")
-        }
-        AppLog.i("AppUpdateManager sha256 校验通过")
-    }
+//    private fun verifySha256(apk: File, expected: String?) {
+//        if (expected.isNullOrBlank()) {
+//            error("更新清单缺少 sha256 校验值")
+//        }
+//        val actual = sha256(apk)
+//        if (!actual.equals(expected.trim(), ignoreCase = true)) {
+//            error("更新包 sha256 校验不一致")
+//        }
+//        AppLog.i("AppUpdateManager sha256 校验通过")
+//    }
 
     private fun verifyApk(context: Context, apk: File, remoteCode: Long) {
         val packageManager = context.packageManager
@@ -269,24 +269,24 @@ object AppUpdateManager {
             PackageManager.GET_SIGNING_CERTIFICATES
         ) ?: error("下载的文件不是有效的 APK")
 
-//        if (archive.packageName != context.packageName) {
-//            error("下载的 APK 包名不一致：${archive.packageName}")
-//        }
-//        if (archive.longVersionCode != remoteCode) {
-//            error("下载的 APK 版本不一致：${archive.longVersionCode} != $remoteCode")
-//        }
-//        if (archive.longVersionCode <= installed.longVersionCode) {
-//            error("下载的 APK 版本不高于已安装版本")
-//        }
+        if (archive.packageName != context.packageName) {
+            error("下载的 APK 包名不一致：${archive.packageName}")
+        }
+        if (archive.longVersionCode != remoteCode) {
+            error("下载的 APK 版本不一致：${archive.longVersionCode} != $remoteCode")
+        }
+        if (archive.longVersionCode <= installed.longVersionCode) {
+            error("下载的 APK 版本不高于已安装版本")
+        }
 
-//        val installedSigners = signerDigests(installed)
-//        val archiveSigners = signerDigests(archive)
-//        if (installedSigners.isEmpty() || archiveSigners.isEmpty()) {
-//            error("无法读取 APK 签名证书")
-//        }
-//        if (!installedSigners.containsAll(archiveSigners)) {
-//            error("下载的 APK 签名与已安装应用不一致")
-//        }
+        val installedSigners = signerDigests(installed)
+        val archiveSigners = signerDigests(archive)
+        if (installedSigners.isEmpty() || archiveSigners.isEmpty()) {
+            error("无法读取 APK 签名证书")
+        }
+        if (!installedSigners.containsAll(archiveSigners)) {
+            error("下载的 APK 签名与已安装应用不一致")
+        }
         AppLog.i("AppUpdateManager APK 包名、版本与签名校验通过")
     }
 
@@ -334,18 +334,18 @@ object AppUpdateManager {
             .toSet()
     }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+//    private fun sha256(file: File): String {
+//        val digest = MessageDigest.getInstance("SHA-256")
+//        file.inputStream().use { input ->
+//            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+//            while (true) {
+//                val read = input.read(buffer)
+//                if (read <= 0) break
+//                digest.update(buffer, 0, read)
+//            }
+//        }
+//        return digest.digest().joinToString("") { "%02x".format(it) }
+//    }
 
     private fun sha256(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

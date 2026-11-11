@@ -9,10 +9,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         AppLog.i("BootReceiver 收到开机广播，尝试启动桌面")
-        val launchIntent = Intent(context, StartActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(launchIntent) }
-            .onSuccess { AppLog.i("BootReceiver 开机自启已触发") }
-            .onFailure { AppLog.e("BootReceiver 开机自启失败", it) }
+//        val launchIntent = Intent(context, StartActivity::class.java)
+//            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+//        runCatching { context.startActivity(launchIntent) }
+//            .onSuccess { AppLog.i("BootReceiver 开机自启已触发") }
+//            .onFailure { AppLog.e("BootReceiver 开机自启失败", it) }
     }
 }
