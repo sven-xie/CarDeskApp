@@ -161,8 +161,6 @@
     <string name="settings_nav_account">账号</string>
     <string name="settings_nav_appearance">外观</string>
     <string name="settings_nav_top_bar">标题栏</string>
-    <string name="settings_nav_shortcut">快捷启动</string>
-    <string name="settings_nav_desktop">桌面与副屏</string>
     <string name="settings_nav_dock">底部操作栏</string>
     <string name="settings_nav_about">关于</string>
     <string name="settings_account">账号</string>
@@ -271,13 +269,6 @@
     <string name="shortcut_confirm">确定</string>
     <string name="shortcut_cancel">取消</string>
     <string name="shortcut_drag_hint">长按拖动排序</string>
-    <string name="settings_secondary">副屏窗口</string>
-    <string name="settings_virtual_windows">桌面副屏窗口：%1$d 个</string>
-    <string name="settings_secondary_status">物理副屏：%1$s</string>
-    <string name="settings_secondary_connected">已连接</string>
-    <string name="settings_secondary_disconnected">未连接</string>
-    <string name="settings_secondary_connected_size">已连接 · %1$d×%2$d</string>
-    <string name="settings_window_layout_hint">窗口始终横向并列，数量不设上限；超出屏幕后可使用左右翻页按钮按页查看被遮挡的窗口。</string>
     <string name="settings_bottom_bar">底部操作栏</string>
     <string name="settings_bottom_bar_height">操作栏高度</string>
     <string name="settings_bottom_bar_height_value">%1$d dp</string>

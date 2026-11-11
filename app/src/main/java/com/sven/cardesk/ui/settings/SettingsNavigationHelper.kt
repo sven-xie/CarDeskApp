@@ -14,6 +14,9 @@ import kotlin.math.abs
  *
  * 负责：导航点击定位到对应分组、内容滚动时同步高亮、
  * 以及导航项超出侧栏可视区域时自动滚动到可见位置。
+ *
+ * 部分内容分组可以没有独立导航项（例如“快捷启动”跟随“底部操作栏”），
+ * 通过 [bind] 的 `navSectionIndexes` 指定每个导航项对应的内容分组下标。
  */
 class SettingsNavigationHelper(
     activity: SettingsActivity,
@@ -25,8 +28,6 @@ class SettingsNavigationHelper(
     private val navs = listOf(
         sidebar.navAccount,
         sidebar.navOrderAssistant,
-        sidebar.navShortcut,
-        sidebar.navDesktop,
         sidebar.navVoiceAssistant,
         sidebar.navAppearance,
         sidebar.navTopBar,
@@ -35,12 +36,23 @@ class SettingsNavigationHelper(
     )
 
     private var sections: List<View> = emptyList()
+    private var navSectionIndexes: List<Int> = emptyList()
     private var pendingNavIndex: Int? = null
     private var pendingScrollY = -1
 
-    /** [sections] 顺序必须与 [navs] 保持一致。 */
-    fun bind(sections: List<View>) {
+    /**
+     * [sections] 为内容区全部分组，顺序即滚动顺序；
+     * [navSectionIndexes] 与 [navs] 一一对应，指向每个导航项要定位的分组下标。
+     */
+    fun bind(sections: List<View>, navSectionIndexes: List<Int>) {
+        require(navSectionIndexes.size == navs.size) {
+            "导航项数量与定位下标数量不一致"
+        }
+        require(navSectionIndexes.all { it in sections.indices }) {
+            "导航定位下标超出内容分组范围"
+        }
         this.sections = sections
+        this.navSectionIndexes = navSectionIndexes
         navs.forEachIndexed { index, nav ->
             nav.setOnClickListener { onNavClick(index, nav) }
         }
@@ -49,13 +61,14 @@ class SettingsNavigationHelper(
     }
 
     private fun onNavClick(index: Int, nav: TextView) {
+        val sectionIndex = navSectionIndexes[index]
         select(index)
         ensureNavVisible(nav)
         val maxScroll = maxScroll()
-        val target = if (index == sections.lastIndex) {
+        val target = if (sectionIndex == sections.lastIndex) {
             maxScroll
         } else {
-            sections[index].top.coerceAtMost(maxScroll)
+            sections[sectionIndex].top.coerceAtMost(maxScroll)
         }
         pendingNavIndex = index
         pendingScrollY = target
@@ -82,17 +95,19 @@ class SettingsNavigationHelper(
             }
             return
         }
-        val selected = if (scrollY >= maxScroll - dp(2)) {
+        val sectionIndex = if (scrollY >= maxScroll - dp(2)) {
             sections.lastIndex
         } else {
             var index = 0
-            sections.forEachIndexed { sectionIndex, section ->
-                if (scrollY + dp(90) >= section.top) index = sectionIndex
+            sections.forEachIndexed { currentIndex, section ->
+                if (scrollY + dp(90) >= section.top) index = currentIndex
             }
             index
         }
-        select(selected)
-        ensureNavVisible(navs[selected])
+        // 没有独立导航项的分组（如快捷启动）归属到它前面最近的导航项。
+        val navIndex = navSectionIndexes.indexOfLast { it <= sectionIndex }.coerceAtLeast(0)
+        select(navIndex)
+        ensureNavVisible(navs[navIndex])
     }
 
     private fun maxScroll(): Int = (content.height - scrollView.height).coerceAtLeast(0)

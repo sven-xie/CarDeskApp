@@ -14,7 +14,6 @@ import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.ui.settings.AboutSettingsHelper
 import com.sven.cardesk.ui.settings.AccountSettingsHelper
 import com.sven.cardesk.ui.settings.AppearanceSettingsHelper
-import com.sven.cardesk.ui.settings.DesktopSettingsHelper
 import com.sven.cardesk.ui.settings.DockSettingsHelper
 import com.sven.cardesk.ui.settings.OrderAssistantSettingsHelper
 import com.sven.cardesk.ui.settings.SettingsAppListHelper
@@ -48,7 +47,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var appearanceHelper: AppearanceSettingsHelper
     private lateinit var topBarHelper: TopBarSettingsHelper
     private lateinit var shortcutHelper: ShortcutAppsSettingsHelper
-    private lateinit var desktopHelper: DesktopSettingsHelper
     private lateinit var voiceAssistantHelper: VoiceAssistantSettingsHelper
     private lateinit var orderAssistantHelper: OrderAssistantSettingsHelper
     private lateinit var dockHelper: DockSettingsHelper
@@ -86,7 +84,6 @@ class SettingsActivity : AppCompatActivity() {
         appearanceHelper = AppearanceSettingsHelper(this, binding.sectionAppearance)
         topBarHelper = TopBarSettingsHelper(this, binding.sectionTopBar)
         shortcutHelper = ShortcutAppsSettingsHelper(this, binding.sectionShortcut, appListHelper)
-        desktopHelper = DesktopSettingsHelper(this, binding.sectionDesktop)
         voiceAssistantHelper =
             VoiceAssistantSettingsHelper(this, binding.sectionVoiceAssistant)
         orderAssistantHelper =
@@ -98,7 +95,6 @@ class SettingsActivity : AppCompatActivity() {
         appearanceHelper.setup()
         topBarHelper.setup()
         shortcutHelper.setup()
-        desktopHelper.refresh()
         voiceAssistantHelper.setup()
         orderAssistantHelper.setup()
         dockHelper.setup()
@@ -107,14 +103,15 @@ class SettingsActivity : AppCompatActivity() {
             listOf(
                 binding.sectionAccount.root,
                 binding.sectionOrderAssistant.root,
-                binding.sectionShortcut.root,
-                binding.sectionDesktop.root,
                 binding.sectionVoiceAssistant.root,
                 binding.sectionAppearance.root,
                 binding.sectionTopBar.root,
                 binding.sectionDock.root,
+                binding.sectionShortcut.root,
                 binding.sectionAbout.root
-            )
+            ),
+            // “快捷启动”不再作为独立导航项，跟随“底部操作栏”一起展示与高亮。
+            listOf(0, 1, 2, 3, 4, 5, 7)
         )
         appListHelper.load()
     }
@@ -134,7 +131,6 @@ class SettingsActivity : AppCompatActivity() {
         if (!privacyReady) return
         appearanceHelper.onResume()
         accountHelper.onResume()
-        desktopHelper.refresh()
         voiceAssistantHelper.onResume()
         orderAssistantHelper.onResume()
         AppUpdatePrompt.onActivityResumed(this)

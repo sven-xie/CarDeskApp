@@ -19,6 +19,10 @@ class DesktopBackgroundController(
     private val scrim: View
 ) {
 
+    /** 缓存已解码的图片背景，返回桌面时直接复用，避免重复解码大图导致卡顿。 */
+    private var imageUriKey: String? = null
+    private var imageDrawable: Drawable? = null
+
     fun apply(preferences: DesktopPreferences) {
         val uri = preferences.backgroundUri?.toUriOrNull()
         when {
@@ -42,6 +46,8 @@ class DesktopBackgroundController(
         AppLog.i("DesktopBackgroundController 恢复默认背景")
         stopVideo()
         stopAnimatedImage()
+        imageUriKey = null
+        imageDrawable = null
         imageView.setImageResource(R.drawable.main_default_bg_1)
         imageView.visibility = View.VISIBLE
         videoView.visibility = View.GONE
@@ -55,9 +61,18 @@ class DesktopBackgroundController(
 
     private fun showImage(uri: Uri) {
         stopVideo()
-        stopAnimatedImage()
         imageView.visibility = View.VISIBLE
         videoView.visibility = View.GONE
+        val key = uri.toString()
+        val cached = imageDrawable
+        if (cached != null && imageUriKey == key && imageView.drawable === cached) {
+            // 从设置页 / 后台返回时直接复用上次解码结果，只恢复动图播放。
+            if (cached is AnimatedImageDrawable && !cached.isRunning) {
+                imageView.post { if (imageUriKey == key) cached.start() }
+            }
+            return
+        }
+        stopAnimatedImage()
         try {
             val drawable: Drawable = ImageDecoder.decodeDrawable(
                 ImageDecoder.createSource(context.contentResolver, uri)
@@ -66,6 +81,8 @@ class DesktopBackgroundController(
                 // 硬件 Bitmap 无法绘制到该 Canvas 上。
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
+            imageUriKey = key
+            imageDrawable = drawable
             imageView.setImageDrawable(drawable)
             if (drawable is AnimatedImageDrawable) {
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
@@ -74,12 +91,16 @@ class DesktopBackgroundController(
             AppLog.i("DesktopBackgroundController 图片背景加载成功")
         } catch (error: Exception) {
             AppLog.w("DesktopBackgroundController 图片背景解码失败：${error.message}")
+            imageUriKey = null
+            imageDrawable = null
             showDefault()
         }
     }
 
     private fun showVideo(uri: Uri) {
         stopAnimatedImage()
+        imageUriKey = null
+        imageDrawable = null
         imageView.setImageDrawable(null)
         imageView.visibility = View.GONE
         videoView.visibility = View.VISIBLE

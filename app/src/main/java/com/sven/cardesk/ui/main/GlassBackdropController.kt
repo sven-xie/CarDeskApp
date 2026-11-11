@@ -26,6 +26,9 @@ class GlassBackdropController(
     private var windowGlasses: List<GlassView> = emptyList()
     private var dockGlass: GlassView? = null
     private var backdrop: Bitmap? = null
+    private var refreshScheduled = false
+
+    private val refreshRunnable = Runnable { performRefresh() }
 
     fun setWindowGlasses(glasses: List<GlassView>) {
         windowGlasses = glasses
@@ -35,7 +38,17 @@ class GlassBackdropController(
         dockGlass = glass
     }
 
+    /**
+     * 合并同一帧内的多次刷新请求，避免返回首页时重复创建全屏 Bitmap 阻塞主线程。
+     */
     fun refresh() {
+        if (refreshScheduled) return
+        refreshScheduled = true
+        handler.post(refreshRunnable)
+    }
+
+    private fun performRefresh() {
+        refreshScheduled = false
         val glasses = buildList {
             addAll(windowGlasses)
             dockGlass?.let { add(it) }
@@ -77,6 +90,7 @@ class GlassBackdropController(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        refreshScheduled = false
         backdrop?.recycle()
         backdrop = null
         windowGlasses = emptyList()

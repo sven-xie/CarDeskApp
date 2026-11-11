@@ -4,13 +4,16 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Size
 import android.view.View
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.theme.ThemeController
@@ -18,7 +21,13 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.utils.DisplayUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 外观设置分组：深浅色主题与桌面背景（图片 / 视频）。
@@ -37,6 +46,13 @@ class AppearanceSettingsHelper(
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { applyBackground(it) }
         }
+
+    /** 背景预览缓存：避免每次 setup / onResume 都重新解码大图。 */
+    private var previewUriKey: String? = null
+    private var previewDrawable: Drawable? = null
+    private var previewName: String? = null
+    private var previewRequestKey: String? = null
+    private var previewJob: Job? = null
 
     fun setup() {
         setupTheme()
@@ -128,63 +144,152 @@ class AppearanceSettingsHelper(
         val uri = preferences.backgroundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val type = preferences.backgroundType
         when {
-            uri == null || type == null -> {
-                binding.backgroundSummary.text =
-                    activity.getString(R.string.settings_background_default)
-                (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
-                binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
-                ImageViewCompat.setImageTintList(binding.backgroundPreviewImage, null)
-                binding.backgroundPreviewImage.setImageResource(R.drawable.main_default_bg_1)
-                binding.backgroundPreviewImage.visibility = View.VISIBLE
-                binding.backgroundPreviewLabel.visibility = View.GONE
-            }
+            uri == null || type == null -> showDefaultPreview()
+            type == DesktopPreferences.BackgroundType.VIDEO -> showVideoPreview(uri)
+            else -> showImagePreview(uri)
+        }
+    }
 
-            type == DesktopPreferences.BackgroundType.VIDEO -> {
-                binding.backgroundSummary.text = activity.getString(
-                    R.string.settings_background_selected,
-                    displayName(uri) ?: activity.getString(R.string.settings_background_type_video)
-                )
-                binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER
-                ImageViewCompat.setImageTintList(
-                    binding.backgroundPreviewImage,
-                    ColorStateList.valueOf(
-                        ContextCompat.getColor(activity, R.color.text_secondary)
-                    )
-                )
-                binding.backgroundPreviewImage.setImageResource(R.drawable.ic_video)
-                binding.backgroundPreviewImage.visibility = View.VISIBLE
+    private fun showDefaultPreview() {
+        cancelPreviewJob()
+        previewUriKey = null
+        previewDrawable = null
+        previewName = null
+        binding.backgroundSummary.text =
+            activity.getString(R.string.settings_background_default)
+        stopPreviewAnimation()
+        binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+        ImageViewCompat.setImageTintList(binding.backgroundPreviewImage, null)
+        binding.backgroundPreviewImage.setImageResource(R.drawable.main_default_bg_1)
+        binding.backgroundPreviewImage.visibility = View.VISIBLE
+        binding.backgroundPreviewLabel.visibility = View.GONE
+    }
+
+    private fun showVideoPreview(uri: Uri) {
+        cancelPreviewJob()
+        previewUriKey = null
+        previewDrawable = null
+        previewName = null
+        val name = displayName(uri) ?: activity.getString(R.string.settings_background_type_video)
+        binding.backgroundSummary.text =
+            activity.getString(R.string.settings_background_selected, name)
+        stopPreviewAnimation()
+        binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER
+        ImageViewCompat.setImageTintList(
+            binding.backgroundPreviewImage,
+            ColorStateList.valueOf(
+                ContextCompat.getColor(activity, R.color.text_secondary)
+            )
+        )
+        binding.backgroundPreviewImage.setImageResource(R.drawable.ic_video)
+        binding.backgroundPreviewImage.visibility = View.VISIBLE
+        binding.backgroundPreviewLabel.visibility = View.VISIBLE
+        binding.backgroundPreviewLabel.text = name
+    }
+
+    private fun showImagePreview(uri: Uri) {
+        val key = uri.toString()
+        val name = previewName?.takeIf { previewUriKey == key }
+            ?: displayName(uri)
+            ?: activity.getString(R.string.settings_background_type_image)
+        previewName = name
+        binding.backgroundSummary.text =
+            activity.getString(R.string.settings_background_selected, name)
+        binding.backgroundPreviewLabel.visibility = View.GONE
+        binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+
+        val cached = previewDrawable
+        if (previewUriKey == key && cached != null) {
+            applyPreviewDrawable(cached, key)
+            return
+        }
+        if (previewRequestKey == key) return
+
+        cancelPreviewJob()
+        previewRequestKey = key
+        val previewParams = binding.backgroundPreviewContainer.layoutParams
+        val maxWidth = binding.backgroundPreviewContainer.width
+            .takeIf { it > 0 }
+            ?: previewParams?.width?.takeIf { it > 0 }
+            ?: activity.resources.displayMetrics.widthPixels
+        val maxHeight = binding.backgroundPreviewContainer.height
+            .takeIf { it > 0 }
+            ?: previewParams?.height?.takeIf { it > 0 }
+            ?: DisplayUtils.dip2px(activity, PREVIEW_HEIGHT_DP.toFloat())
+        previewJob = activity.lifecycleScope.launch {
+            // 大图 / GIF 解码放到 IO 线程，避免打开设置页时阻塞主线程。
+            val drawable = withContext(Dispatchers.IO) {
+                runCatching {
+                    ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(activity.contentResolver, uri)
+                    ) { decoder, info, _ ->
+                        val target = previewTargetSize(info.size, maxWidth, maxHeight)
+                        decoder.setTargetSize(target.width, target.height)
+                    }
+                }.onFailure {
+                    AppLog.w("SettingsActivity 背景预览解码失败：${it.message}")
+                }.getOrNull()
+            }
+            if (previewRequestKey != key) return@launch
+            previewRequestKey = null
+            if (drawable == null) {
+                previewUriKey = null
+                previewDrawable = null
+                stopPreviewAnimation()
+                binding.backgroundPreviewImage.visibility = View.GONE
                 binding.backgroundPreviewLabel.visibility = View.VISIBLE
                 binding.backgroundPreviewLabel.text =
-                    displayName(uri) ?: activity.getString(R.string.settings_background_type_video)
+                    activity.getString(R.string.settings_background_unavailable)
+                return@launch
             }
+            previewUriKey = key
+            previewDrawable = drawable
+            applyPreviewDrawable(drawable, key)
+        }
+    }
 
-            else -> {
-                binding.backgroundSummary.text = activity.getString(
-                    R.string.settings_background_selected,
-                    displayName(uri) ?: activity.getString(R.string.settings_background_type_image)
-                )
-                binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
-                ImageViewCompat.setImageTintList(binding.backgroundPreviewImage, null)
-                binding.backgroundPreviewLabel.visibility = View.GONE
-                try {
-                    val drawable = ImageDecoder.decodeDrawable(
-                        ImageDecoder.createSource(activity.contentResolver, uri)
-                    )
-                    binding.backgroundPreviewImage.setImageDrawable(drawable)
-                    binding.backgroundPreviewImage.visibility = View.VISIBLE
-                    if (drawable is AnimatedImageDrawable) {
-                        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        binding.backgroundPreviewImage.post { drawable.start() }
-                    }
-                } catch (error: Exception) {
-                    AppLog.w("SettingsActivity 背景预览解码失败：${error.message}")
-                    binding.backgroundPreviewImage.visibility = View.GONE
-                    binding.backgroundPreviewLabel.visibility = View.VISIBLE
-                    binding.backgroundPreviewLabel.text =
-                        activity.getString(R.string.settings_background_unavailable)
+    private fun applyPreviewDrawable(drawable: Drawable, key: String) {
+        val previous = binding.backgroundPreviewImage.drawable
+        if (previous is AnimatedImageDrawable && previous !== drawable) {
+            previous.stop()
+        }
+        ImageViewCompat.setImageTintList(binding.backgroundPreviewImage, null)
+        binding.backgroundPreviewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+        if (binding.backgroundPreviewImage.drawable !== drawable) {
+            binding.backgroundPreviewImage.setImageDrawable(drawable)
+        }
+        binding.backgroundPreviewImage.visibility = View.VISIBLE
+        if (drawable is AnimatedImageDrawable) {
+            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+            if (!drawable.isRunning) {
+                binding.backgroundPreviewImage.post {
+                    if (previewUriKey == key) drawable.start()
                 }
             }
         }
+    }
+
+    /** 按预览区域尺寸解码，避免整张原图进入内存。 */
+    private fun previewTargetSize(source: Size, maxWidth: Int, maxHeight: Int): Size {
+        if (source.width <= maxWidth && source.height <= maxHeight) return source
+        val scale = min(
+            maxWidth.toFloat() / source.width,
+            maxHeight.toFloat() / source.height
+        )
+        return Size(
+            (source.width * scale).roundToInt().coerceAtLeast(1),
+            (source.height * scale).roundToInt().coerceAtLeast(1)
+        )
+    }
+
+    private fun cancelPreviewJob() {
+        previewJob?.cancel()
+        previewJob = null
+        previewRequestKey = null
+    }
+
+    private fun stopPreviewAnimation() {
+        (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
     }
 
     private fun displayName(uri: Uri): String? {
@@ -203,5 +308,9 @@ class AppearanceSettingsHelper(
                 }
             }
         }.getOrNull()
+    }
+
+    private companion object {
+        const val PREVIEW_HEIGHT_DP = 170
     }
 }

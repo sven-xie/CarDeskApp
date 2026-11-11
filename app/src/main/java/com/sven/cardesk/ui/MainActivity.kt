@@ -130,7 +130,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         AppLog.i("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
         topBarUi.applyConfig()
-        glassController.refresh()
+        // 背景复用缓存后布局已就绪，等下一帧统一刷新一次磨砂底图即可，
+        // 避免返回首页时重复创建全屏 Bitmap。
         binding.mainRoot.post { glassController.refresh() }
         binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
 

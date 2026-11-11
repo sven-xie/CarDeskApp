@@ -48,14 +48,6 @@
                     layout="@layout/settings_section_order_assistant" />
 
                 <include
-                    android:id="@+id/sectionShortcut"
-                    layout="@layout/settings_section_shortcut" />
-
-                <include
-                    android:id="@+id/sectionDesktop"
-                    layout="@layout/settings_section_desktop" />
-
-                <include
                     android:id="@+id/sectionVoiceAssistant"
                     layout="@layout/settings_section_voice_assistant" />
 
@@ -70,6 +62,10 @@
                 <include
                     android:id="@+id/sectionDock"
                     layout="@layout/settings_section_dock" />
+
+                <include
+                    android:id="@+id/sectionShortcut"
+                    layout="@layout/settings_section_shortcut" />
 
                 <include
                     android:id="@+id/sectionAbout"
