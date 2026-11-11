@@ -153,7 +153,10 @@ class AppWindowHostView @JvmOverloads constructor(
     private var launchLoadingStartedAt = 0L
     private var displayCreateRetryCount = 0
     private var launchWatchdogStage = 0
-    private val orderGestureExecutor = Executors.newSingleThreadExecutor()
+    // 用户触摸与接单助手的自动点击共用同一个单线程队列：
+    // 两路注入如果并发执行，InputDispatcher 会收到交错的手势流（DOWN 还没 UP
+    // 又来了 DOWN），表现就是“日志注入成功但点击没反应”。
+    private val orderGestureExecutor = inputSendExecutor
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private var displayListenerRegistered = false
@@ -374,6 +377,7 @@ class AppWindowHostView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         unregisterDisplayListener()
+        // releaseVirtualDisplay() 内部会先补发 CANCEL，清掉残留的按下状态。
         releaseVirtualDisplay()
         outputSurface?.release()
         outputSurface = null
@@ -886,6 +890,9 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         val releaseDisplayId = virtualDisplayDisplayId
         if (releaseDisplayId > 0) {
+            // 手势进行到一半时窗口被切换 / 移除：目标应用会一直停留在“按下”
+            // 状态，后续第一次点击会被忽略，这里主动补一个 CANCEL。
+            ShizukuApiHelper.cancelTouch(releaseDisplayId)
             SecondaryDisplayManager.finishTasksOnDisplay(releaseDisplayId)
             // 唯一销毁入口：superServer 进程中的 UserService。
             UserServiceClient.releaseVirtualDisplay(releaseDisplayId)
@@ -1527,6 +1534,16 @@ class AppWindowHostView @JvmOverloads constructor(
         // 统一通过 ShizukuApiHelper.touch 注入：ShizukuBinderWrapper 把
         // IInputManager.injectInputEvent 转发到 MySuperServer 的 shell 进程执行。
         val copy = transformToDisplay(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            // 记录“手指在宿主 View 上的坐标”和“换算后注入到虚拟屏的坐标”，
+            // 用于确认窗口 / 虚拟屏尺寸不一致时坐标是否仍然正确。
+            AppLog.i(
+                "forwardTouch displayId=$displayId view=${width}x$height " +
+                        "display=${displayWidth}x$displayHeight " +
+                        "viewPoint=(${event.x},${event.y}) " +
+                        "injectPoint=(${copy.x},${copy.y})"
+            )
+        }
         inputSendExecutor.execute {
             ShizukuApiHelper.touch(copy, displayId)
         }

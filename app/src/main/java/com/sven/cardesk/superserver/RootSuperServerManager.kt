@@ -87,8 +87,14 @@ internal object RootSuperServerManager {
         val jarHash = cachedJarHash ?: sha256(jar).also { cachedJarHash = it }
         val script = readRunScript(context)
         val scriptHash = script?.let { sha256(it.toByteArray(Charsets.UTF_8)) } ?: "unknown"
+        // APP 每次覆盖安装都会更新 lastUpdateTime。把它写进版本号，
+        // 保证重装后服务端一定重新部署 / 重启，避免常驻进程继续使用
+        // 旧 APK 加载出来的 UserService ClassLoader。
+        val apkStamp = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
         val userId = Process.myUid() / 100000
-        return "${BuildConfig.VERSION_CODE}-$jarHash-$scriptHash-" +
+        return "${BuildConfig.VERSION_CODE}-$apkStamp-$jarHash-$scriptHash-" +
                 "${LOG_DIR.hashCode()}-u$userId-a${Process.myUid()}"
     }
 

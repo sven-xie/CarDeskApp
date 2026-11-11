@@ -40,40 +40,49 @@ public final class UserService {
         MyLogUtils.logI("UserService.create package=" + packageName
                 + " class=" + className + " uid=" + uid);
 
-        Context packageContext = null;
+        Context shellContext = null;
+        Context systemContext = null;
+        UserHandle userHandle = UserHandle.getUserHandleForUid(uid);
         try {
             Object activityThread = getActivityThread();
-            Context systemContext = getSystemContext(activityThread);
-            UserHandle userHandle = UserHandle.getUserHandleForUid(uid);
-            packageContext = createPackageContextAsUser(systemContext, packageName, userHandle);
-
-            // 用 APP 的 classloader 加载 UserService，但把 shell 包上下文传给构造函数。
+            systemContext = getSystemContext(activityThread);
             // DisplayManager 等系统服务会校验 packageName 是否属于调用 uid；
             // UserService 进程是 shell(2000)，因此必须使用 com.android.shell 包上下文。
-            Context serviceContext = packageContext;
             try {
-                serviceContext = createPackageContextAsUser(
+                shellContext = createPackageContextAsUser(
                         systemContext, SHELL_PACKAGE, userHandle);
             } catch (Throwable throwable) {
                 MyLogUtils.logW("create shell package context failed", throwable);
             }
-
-            Class<?> serviceClass = Class.forName(
-                    className, true, packageContext.getClassLoader());
-            IBinder binder = instantiate(serviceClass, serviceContext);
-            MyLogUtils.logI("UserService.create success via package context: " + binder);
-            return binder;
         } catch (Throwable throwable) {
-            MyLogUtils.logW("UserService.create package context path failed", throwable);
+            MyLogUtils.logW("UserService.create system context failed", throwable);
         }
 
-        // 兜底：直接用 APP APK 构造 PathClassLoader。
+        // 1) 优先用 APP 当前 APK 路径新建 PathClassLoader。
+        //    MySuperServer 是常驻进程：APP 升级后，包上下文里可能仍缓存着
+        //    旧 APK 的 ClassLoader，继续 Class.forName 会加载旧版 UserService
+        //    （例如旧 AIDL 返回 void、旧注入逻辑），表现为 APP 侧调用结果异常。
+        //    每次 create 新建 ClassLoader 可以保证拿到当前 APK 里的实现。
         try {
             ClassLoader parent = UserService.class.getClassLoader();
             PathClassLoader classLoader = new PathClassLoader(apkPath, parent);
             Class<?> serviceClass = Class.forName(className, true, classLoader);
-            IBinder binder = instantiate(serviceClass, packageContext);
-            MyLogUtils.logI("UserService.create success via PathClassLoader: " + binder);
+            IBinder binder = instantiate(serviceClass, shellContext);
+            MyLogUtils.logI("UserService.create success via fresh PathClassLoader: " + binder);
+            return binder;
+        } catch (Throwable throwable) {
+            MyLogUtils.logW("UserService.create via fresh PathClassLoader failed", throwable);
+        }
+
+        // 2) 兜底：使用 APP 包上下文的 ClassLoader。
+        Context packageContext = null;
+        try {
+            packageContext = createPackageContextAsUser(systemContext, packageName, userHandle);
+            Class<?> serviceClass = Class.forName(
+                    className, true, packageContext.getClassLoader());
+            Context serviceContext = shellContext != null ? shellContext : packageContext;
+            IBinder binder = instantiate(serviceClass, serviceContext);
+            MyLogUtils.logI("UserService.create success via package context: " + binder);
             return binder;
         } catch (Throwable throwable) {
             MyLogUtils.logE("UserService.create failed: " + className, throwable);

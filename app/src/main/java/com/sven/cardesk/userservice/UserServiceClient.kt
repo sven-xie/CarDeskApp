@@ -18,7 +18,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 4
+    private const val USER_SERVICE_VERSION = 5
 
     private val lock = Any()
 
@@ -27,6 +27,9 @@ object UserServiceClient {
 
     @Volatile
     private var service: IMyUserService? = null
+
+    @Volatile
+    private var cachedServiceVersion = 0
 
     /** 传给 UserService，用于 APP 进程死亡时自动释放 virtual display。 */
     private val appBinder = Binder()
@@ -58,13 +61,13 @@ object UserServiceClient {
             val newBinder = MySuperServerClient.createUserService(
                 context,
                 className,
-                USER_SERVICE_VERSION
+                serviceVersion(context)
             ) ?: return null
             runCatching { newBinder.linkToDeath(deathRecipient, 0) }
             binder = newBinder
             service = IMyUserService.Stub.asInterface(newBinder)
             runCatching { service?.attachAppBinder(appBinder) }
-            AppLog.i("$TAG UserService 已创建：$className")
+            AppLog.i("$TAG UserService 已创建：$className key=${serviceVersion(context)}")
             return service
         }
     }
@@ -72,6 +75,28 @@ object UserServiceClient {
     fun get(): IMyUserService? {
         val current = service ?: return null
         return current.takeIf { binder?.isBinderAlive == true }
+    }
+
+    /**
+     * UserService 的缓存版本号。
+     *
+     * <p>MySuperServer 是常驻进程，只按 `包名:类名:版本号` 缓存 UserService。
+     * 如果版本号只在代码里写死一个常量，APP 覆盖安装后服务端会继续复用旧
+     * ClassLoader 创建出来的旧实例（旧 AIDL 返回 void、旧注入逻辑），
+     * APP 侧看到的就是“调用返回 false / 触控不生效”。这里把 APK 的
+     * lastUpdateTime 与路径一起混入版本号，保证每次重装都会强制重建。</p>
+     */
+    private fun serviceVersion(context: Context): Int {
+        val cached = cachedServiceVersion
+        if (cached != 0) return cached
+        val version = runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val stamp = info.lastUpdateTime
+            val stampHash = (stamp xor (stamp ushr 32)).toInt()
+            USER_SERVICE_VERSION xor stampHash xor context.packageCodePath.hashCode()
+        }.getOrDefault(USER_SERVICE_VERSION)
+        cachedServiceVersion = version
+        return version
     }
 
     fun getUid(): Int = get()?.uid ?: -1
@@ -134,7 +159,6 @@ object UserServiceClient {
         val userService = get() ?: return false
         return runCatching {
             userService.injectTouch(event, displayId)
-            true
         }.onFailure {
             AppLog.w("$TAG injectTouch error: ${it.message}")
         }.getOrDefault(false)
@@ -145,7 +169,6 @@ object UserServiceClient {
         val userService = get() ?: return false
         return runCatching {
             userService.injectKey(event, displayId)
-            true
         }.onFailure {
             AppLog.w("$TAG injectKey error: ${it.message}")
         }.getOrDefault(false)

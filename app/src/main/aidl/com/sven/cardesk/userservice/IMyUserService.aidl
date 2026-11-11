@@ -54,9 +54,17 @@ interface IMyUserService {
     /** APP 进程 Binder，用于 APP 异常退出时自动释放其创建的所有 VirtualDisplay。 */
     void attachAppBinder(in IBinder appBinder) = 8;
 
-    /** 在 superServer shell 进程中设置 displayId 并注入触摸事件。 */
-    void injectTouch(in MotionEvent event, in int displayId) = 9;
+    /**
+     * 在 superServer shell 进程中设置 displayId 并注入触摸事件。
+     *
+     * @return 系统 InputDispatcher 的真实注入结果；false 表示事件被丢弃。
+     */
+    boolean injectTouch(in MotionEvent event, in int displayId) = 9;
 
-    /** 在 superServer shell 进程中设置 displayId 并注入按键事件。 */
-    void injectKey(in KeyEvent event, in int displayId) = 10;
+    /**
+     * 在 superServer shell 进程中设置 displayId 并注入按键事件。
+     *
+     * @return 系统 InputDispatcher 的真实注入结果；false 表示事件被丢弃。
+     */
+    boolean injectKey(in KeyEvent event, in int displayId) = 10;
 }
