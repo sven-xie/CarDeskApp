@@ -53,7 +53,7 @@ class AppRepository private constructor(context: Context) {
      */
     fun warmUp() {
         if (warmUpJob?.isActive == true) return
-        AppLog.i("AppRepository 开始后台预热应用缓存")
+        AppLog.logI("AppRepository 开始后台预热应用缓存")
         warmUpJob = scope.launch { refreshIfStale() }
     }
 
@@ -62,9 +62,9 @@ class AppRepository private constructor(context: Context) {
             if (loaded.isNotEmpty()) memoryCache = loaded
         }
         if (cached.isEmpty()) {
-            AppLog.w("AppRepository 缓存为空，等待重新扫描")
+            AppLog.logW("AppRepository 缓存为空，等待重新扫描")
         } else {
-            AppLog.i("AppRepository 缓存加载完成：${cached.size} 个应用")
+            AppLog.logI("AppRepository 缓存加载完成：${cached.size} 个应用")
         }
         cached
     }
@@ -75,7 +75,7 @@ class AppRepository private constructor(context: Context) {
             if (cached.isNotEmpty() &&
                 SystemClock.elapsedRealtime() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS
             ) {
-                AppLog.i("AppRepository 命中缓存，跳过重新扫描：${cached.size} 个应用")
+                AppLog.logI("AppRepository 命中缓存，跳过重新扫描：${cached.size} 个应用")
                 memoryCache = cached
                 return@withLock cached
             }
@@ -88,7 +88,7 @@ class AppRepository private constructor(context: Context) {
     }
 
     private fun scanAndPersist(): List<AppInfo> {
-        AppLog.i("AppRepository 开始扫描已安装应用")
+        AppLog.logI("AppRepository 开始扫描已安装应用")
         cacheDir.mkdirs()
         iconDir.mkdirs()
         val previous = readCacheEntries().associateBy { it.packageName }
@@ -211,7 +211,7 @@ class AppRepository private constructor(context: Context) {
         cleanupIcons(sorted.map { it.packageName }.toSet())
         memoryCache = sorted
         lastRefreshAt = SystemClock.elapsedRealtime()
-        AppLog.i("AppRepository 应用扫描完成：${sorted.size} 个应用")
+        AppLog.logI("AppRepository 应用扫描完成：${sorted.size} 个应用")
         return sorted
     }
 
@@ -247,7 +247,7 @@ class AppRepository private constructor(context: Context) {
         }
         if (apps.isEmpty() || apps.size != entries.size) {
             // 图标缓存缺失时不值得信任，交由一次重新扫描重建。
-            AppLog.w("AppRepository 图标缓存不完整，回退到重新扫描")
+            AppLog.logW("AppRepository 图标缓存不完整，回退到重新扫描")
             return emptyList()
         }
         val collator = Collator.getInstance(Locale.CHINA)

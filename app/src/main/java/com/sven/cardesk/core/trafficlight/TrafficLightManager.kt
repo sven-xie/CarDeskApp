@@ -102,7 +102,7 @@ object TrafficLightManager {
         stop()
         if (initialized) {
             runCatching { LightHandler.getInstance().nativeDestroy() }
-                .onFailure { AppLog.w("TrafficLightManager 释放 native 失败：${it.message}") }
+                .onFailure { AppLog.logW("TrafficLightManager 释放 native 失败：${it.message}") }
             initialized = false
         }
         distanceCalculator.reset()
@@ -131,7 +131,7 @@ object TrafficLightManager {
         }
 
         if (trafficLightKey.isBlank() || deviceId <= 0L) {
-            AppLog.w(
+            AppLog.logW(
                 "TrafficLightManager 红绿灯服务不可用：" +
                         "keyEmpty=${trafficLightKey.isBlank()} deviceId=$deviceId"
             )
@@ -147,16 +147,16 @@ object TrafficLightManager {
     private fun initializeNative(trafficLightKey: String, deviceId: Long) {
         if (initialized) return
         val result = runCatching {
-            AppLog.i(
+            AppLog.logI(
                 "TrafficLightManager native 版本：" +
                         LightHandler.getInstance().nativeGetVersion()
             )
             LightHandler.getInstance().nativeInit(trafficLightKey, deviceId, 1, 2000, "")
         }.onFailure {
-            AppLog.e("TrafficLightManager nativeInit 异常", it)
+            AppLog.logE("TrafficLightManager nativeInit 异常", it)
         }.getOrDefault(false)
 
-        AppLog.i("TrafficLightManager nativeInit 结果：$result")
+        AppLog.logI("TrafficLightManager nativeInit 结果：$result")
         if (!result) {
             resetToUnavailable()
             return
@@ -257,7 +257,7 @@ object TrafficLightManager {
                 location.altitude.toInt()
             )
         }.onFailure {
-            AppLog.w("TrafficLightManager 更新定位失败：${it.message}")
+            AppLog.logW("TrafficLightManager 更新定位失败：${it.message}")
         }
         distanceCalculator.update(location)
     }
@@ -277,14 +277,14 @@ object TrafficLightManager {
             }
             pollRunnable = runnable
             handler.post(runnable)
-            AppLog.w("TrafficLightManager startPolling on handler")
+            AppLog.logW("TrafficLightManager startPolling on handler")
             return
         }
         if (pollThread != null) return
         val thread = Thread({ pollLoop() }, "TrafficLightPoller")
         pollThread = thread
         thread.start()
-        AppLog.w("TrafficLightManager startPolling start")
+        AppLog.logW("TrafficLightManager startPolling start")
     }
 
     @Synchronized
@@ -312,7 +312,7 @@ object TrafficLightManager {
     private fun pollOnce() {
         val state = if (locationUpdateCount >= MIN_LOCATION_UPDATE_COUNT) {
             runCatching { readLightState() }
-                .onFailure { AppLog.w("TrafficLightManager 读取灯态失败：${it.message}") }
+                .onFailure { AppLog.logW("TrafficLightManager 读取灯态失败：${it.message}") }
                 .getOrNull()
         } else {
             null

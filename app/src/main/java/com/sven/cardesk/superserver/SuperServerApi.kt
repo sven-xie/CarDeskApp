@@ -28,7 +28,7 @@ object SuperServerApi {
      */
     fun getSystemService(name: String): IBinder? {
         if (!MySuperServerClient.isConnected() && !MySuperServerClient.ensureConnected()) {
-            AppLog.w("SuperServerApi 未连接，无法获取系统服务 $name")
+            AppLog.logW("SuperServerApi 未连接，无法获取系统服务 $name")
             return null
         }
         val binder = SystemServiceHelper.getSystemService(name) ?: return null
@@ -48,7 +48,7 @@ object SuperServerApi {
         return runCatching {
             SystemServiceHelper.getSystemServiceInterface(serviceName, stubClass)
         }.onFailure {
-            AppLog.w("SuperServerApi 获取 $serviceName 失败：${it.message}")
+            AppLog.logW("SuperServerApi 获取 $serviceName 失败：${it.message}")
         }.getOrNull()
     }
 

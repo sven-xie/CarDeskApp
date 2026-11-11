@@ -50,7 +50,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                     MLApplication.getInstance().apiKey = BuildConfig.HUAWEI_ASR_API_KEY
                     MLAsrRecognizer.createAsrRecognizer(appContext)
                 }.onFailure {
-                    AppLog.w("HuaweiAsrEngine 初始化失败：${it.message}")
+                    AppLog.logW("HuaweiAsrEngine 初始化失败：${it.message}")
                 }.getOrNull()
                 if (newRecognizer == null) {
                     active = false
@@ -131,7 +131,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
             }
             val started = runCatching { created.startRecognizing(intent) }
                 .onFailure {
-                    AppLog.w("HuaweiAsrEngine 启动识别失败：${it.message}")
+                    AppLog.logW("HuaweiAsrEngine 启动识别失败：${it.message}")
                 }
                 .isSuccess
             if (!started) {
@@ -139,7 +139,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                 listener.onError(VoiceAsrErrors.ERROR_START, "语音识别启动失败")
                 stopInternal()
             } else {
-                AppLog.i(
+                AppLog.logI(
                     "HuaweiAsrEngine 开始识别 session=$id " +
                             "startMute=${config.startMuteMs} endMute=${config.endMuteMs}"
                 )
@@ -186,7 +186,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
         recognizer = null
         if (old != null) {
             runCatching { old.destroy() }
-                .onFailure { AppLog.w("HuaweiAsrEngine 释放识别器失败：${it.message}") }
+                .onFailure { AppLog.logW("HuaweiAsrEngine 释放识别器失败：${it.message}") }
         }
     }
 }

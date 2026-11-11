@@ -48,7 +48,7 @@ object AuthExpiredHandler {
         MemberStore.clear(context)
         // 通知设置页等界面立即刷新为未登录状态。
         EventBus.getDefault().post(LoginStateChangedEvent(false))
-        AppLog.w("AuthExpiredHandler 登录已失效，已清理本地登录态：$msg")
+        AppLog.logW("AuthExpiredHandler 登录已失效，已清理本地登录态：$msg")
 
         if (wasLoggedIn) {
             showReloginDialog()
@@ -67,7 +67,7 @@ object AuthExpiredHandler {
         val activity = LifecycleUtils.getTopFragmentActivity()
         if (activity == null) {
             // 当前没有可承载弹窗的 Activity（例如后台请求），只清理登录态。
-            AppLog.w("AuthExpiredHandler 当前没有前台 Activity，跳过登录失效弹窗")
+            AppLog.logW("AuthExpiredHandler 当前没有前台 Activity，跳过登录失效弹窗")
             handling.set(false)
             return
         }

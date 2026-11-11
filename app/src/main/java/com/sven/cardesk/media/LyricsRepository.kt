@@ -36,18 +36,18 @@ object LyricsRepository {
             val combined = if (artist.isNullOrBlank()) safeTitle else "$safeTitle ${artist.trim()}"
             searchSongId(listOf(combined, safeTitle))
         }.onFailure {
-            AppLog.w("LyricsRepository 搜索歌词失败：${it.message}")
+            AppLog.logW("LyricsRepository 搜索歌词失败：${it.message}")
         }.getOrNull()
 
         if (songId == null) {
-            AppLog.w("LyricsRepository 未找到歌曲：$safeTitle")
+            AppLog.logW("LyricsRepository 未找到歌曲：$safeTitle")
             return@withContext emptyList()
         }
 
         runCatching {
             fetchLyricLines(songId)
         }.onFailure {
-            AppLog.w("LyricsRepository 获取歌词失败：${it.message}")
+            AppLog.logW("LyricsRepository 获取歌词失败：${it.message}")
         }.getOrDefault(emptyList())
     }
 

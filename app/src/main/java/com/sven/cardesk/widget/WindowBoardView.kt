@@ -235,7 +235,7 @@ class WindowBoardView @JvmOverloads constructor(
                 override fun onAnimationEnd(animation: Animator) {
                     if (pageSnapAnimator === animation) {
                         pageSnapAnimator = null
-                        AppLog.i("WindowBoardView 翻页吸附完成 offset=$scrollOffset")
+                        AppLog.logI("WindowBoardView 翻页吸附完成 offset=$scrollOffset")
                     }
                 }
             })
@@ -322,7 +322,7 @@ class WindowBoardView @JvmOverloads constructor(
         if (items.size > maxWindows) maxWindows = items.size
         updateQuickLaunchVisibility()
         windowAdapter.notifyItemInserted(items.lastIndex)
-        AppLog.i("WindowBoardView 添加窗口 index=${items.lastIndex} packageName=$packageName 窗口总数=${items.size}")
+        AppLog.logI("WindowBoardView 添加窗口 index=${items.lastIndex} packageName=$packageName 窗口总数=${items.size}")
     }
 
     fun ensureEmptyWindow() {
@@ -426,7 +426,7 @@ class WindowBoardView @JvmOverloads constructor(
         }
         updateQuickLaunchVisibility()
         windowAdapter.notifyItemRemoved(index)
-        AppLog.i("WindowBoardView 移除窗口 index=$index packageName=${item.packageName} 剩余窗口数=${items.size}")
+        AppLog.logI("WindowBoardView 移除窗口 index=$index packageName=${item.packageName} 剩余窗口数=${items.size}")
     }
 
     fun setRatios(values: FloatArray, notify: Boolean = false) {
@@ -455,7 +455,7 @@ class WindowBoardView @JvmOverloads constructor(
         pageSnapAnimator = null
         pageGestureActive = false
         fullscreenIndex = index?.takeIf { it in items.indices }
-        AppLog.i("WindowBoardView 设置全屏窗口 index=$fullscreenIndex")
+        AppLog.logI("WindowBoardView 设置全屏窗口 index=$fullscreenIndex")
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
     }
@@ -524,7 +524,7 @@ class WindowBoardView @JvmOverloads constructor(
         resizeStartRatios = ratios.copyOf()
         items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(true)
         setResizeHighlight(true)
-        AppLog.i("WindowBoardView 窗口尺寸调整开始 index=$index vertical=$orientationVertical")
+        AppLog.logI("WindowBoardView 窗口尺寸调整开始 index=$index vertical=$orientationVertical")
         recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         recycler.invalidateItemDecorations()
     }
@@ -539,7 +539,7 @@ class WindowBoardView @JvmOverloads constructor(
             applyRatios()
             items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
             onRatiosChanged?.invoke(ratios.copyOf(), true)
-            AppLog.i(
+            AppLog.logI(
                 "WindowBoardView 窗口尺寸调整结束 index=$index ratios=${ratios.joinToString()}"
             )
             recycler.invalidateItemDecorations()
@@ -579,7 +579,7 @@ class WindowBoardView @JvmOverloads constructor(
         }
         updateDragHandleVisibility(item)
         binding.windowDragHandle.setOnClickListener {
-            AppLog.i("WindowBoardView 选中窗口 index=${items.indexOf(item)} packageName=${binding.appWindowHost.currentPackageName}")
+            AppLog.logI("WindowBoardView 选中窗口 index=${items.indexOf(item)} packageName=${binding.appWindowHost.currentPackageName}")
             onWindowClick?.invoke(items.indexOf(item), binding)
         }
         binding.windowDragHandle.setOnLongClickListener {
@@ -630,7 +630,7 @@ class WindowBoardView @JvmOverloads constructor(
         item.binding.appWindowHost.setWindowLandscape(target)
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
-        AppLog.i(
+        AppLog.logI(
             "WindowBoardView 应用方向变化 index=$index landscape=$target " +
                     "packageName=${item.packageName}"
         )

@@ -43,12 +43,12 @@ object AppUpdatePrompt {
 
         val info = when (check) {
             UpdateRepository.CheckResult.Failed -> {
-                AppLog.w("AppUpdatePrompt 读取更新配置失败")
+                AppLog.logW("AppUpdatePrompt 读取更新配置失败")
                 return Result.FAILED
             }
 
             UpdateRepository.CheckResult.NotConfigured -> {
-                AppLog.i("AppUpdatePrompt 服务端未配置更新")
+                AppLog.logI("AppUpdatePrompt 服务端未配置更新")
                 return Result.NO_UPDATE
             }
 
@@ -56,15 +56,15 @@ object AppUpdatePrompt {
         }
         val remote = info.versionCode
         if (remote <= current) {
-            AppLog.i("AppUpdatePrompt 当前已是最新版本：$current")
+            AppLog.logI("AppUpdatePrompt 当前已是最新版本：$current")
             return Result.NO_UPDATE
         }
         val force = isForce(info, current)
         if (!force && !manual && preferences.ignoredUpdateVersion == remote) {
-            AppLog.i("AppUpdatePrompt 用户已忽略版本 $remote，本次不再提示")
+            AppLog.logI("AppUpdatePrompt 用户已忽略版本 $remote，本次不再提示")
             return Result.NO_UPDATE
         }
-        AppLog.i(
+        AppLog.logI(
             "AppUpdatePrompt 发现新版本：$current -> $remote, force=$force, manual=$manual"
         )
         showUpdateDialog(activity, preferences, info, force)
@@ -129,7 +129,7 @@ object AppUpdatePrompt {
         updateDialog = dialog
         dialogOwnerRef = WeakReference(activity)
         runCatching { dialog.show() }
-            .onFailure { AppLog.w("AppUpdatePrompt 显示升级弹窗失败：${it.message}") }
+            .onFailure { AppLog.logW("AppUpdatePrompt 显示升级弹窗失败：${it.message}") }
     }
 
     /**
@@ -149,7 +149,7 @@ object AppUpdatePrompt {
             cachedApk.exists() &&
             cachedApk.length() > 0L
         ) {
-            AppLog.i("AppUpdatePrompt 复用已下载的 APK：${info.versionCode}")
+            AppLog.logI("AppUpdatePrompt 复用已下载的 APK：${info.versionCode}")
             updateDialog?.renderInstalling()
             installDownloaded(activity, info, force, cachedApk)
             return
@@ -174,7 +174,7 @@ object AppUpdatePrompt {
 
             when (result) {
                 is AppUpdateManager.DownloadResult.Ready -> {
-                    AppLog.i("AppUpdatePrompt 下载完成，进入安装阶段：${info.versionCode}")
+                    AppLog.logI("AppUpdatePrompt 下载完成，进入安装阶段：${info.versionCode}")
                     AnalyticsTracker.track(
                         "app_update_downloaded",
                         mapOf("version" to info.versionCode)
@@ -184,21 +184,21 @@ object AppUpdatePrompt {
                 }
 
                 AppUpdateManager.DownloadResult.Cancelled -> {
-                    AppLog.i("AppUpdatePrompt 用户取消下载：${info.versionCode}")
+                    AppLog.logI("AppUpdatePrompt 用户取消下载：${info.versionCode}")
                     updateDialog?.renderError(
                         activity.getString(R.string.update_download_cancelled)
                     )
                 }
 
                 is AppUpdateManager.DownloadResult.Failed -> {
-                    AppLog.w("AppUpdatePrompt 下载更新包失败：${info.versionCode}")
+                    AppLog.logW("AppUpdatePrompt 下载更新包失败：${info.versionCode}")
                     updateDialog?.renderError(
                         result.msg
                     )
                 }
 
                 AppUpdateManager.DownloadResult.UpToDate -> {
-                    AppLog.i("AppUpdatePrompt 当前已是最新版本")
+                    AppLog.logI("AppUpdatePrompt 当前已是最新版本")
                     dismissUpdateDialog()
                 }
             }
@@ -217,17 +217,17 @@ object AppUpdatePrompt {
                 AppUpdateManager.InstallResult.SUBMITTED -> {
                     clearPendingInstall()
                     updateDialog?.renderInstalling()
-                    AppLog.i("AppUpdatePrompt 已提交安装：${info.versionCode}")
+                    AppLog.logI("AppUpdatePrompt 已提交安装：${info.versionCode}")
                 }
 
                 AppUpdateManager.InstallResult.NEED_PERMISSION -> {
-                    AppLog.w("AppUpdatePrompt 缺少安装权限，引导用户去设置授权")
+                    AppLog.logW("AppUpdatePrompt 缺少安装权限，引导用户去设置授权")
                     setPendingInstall(activity, info, force, apk)
                     updateDialog?.renderPermissionNeeded()
                 }
 
                 AppUpdateManager.InstallResult.FAILED -> {
-                    AppLog.w("AppUpdatePrompt 安装失败：${info.versionCode}")
+                    AppLog.logW("AppUpdatePrompt 安装失败：${info.versionCode}")
                     runCatching { apk.delete() }
                     clearPendingInstall()
                     updateDialog?.renderError(
@@ -266,7 +266,7 @@ object AppUpdatePrompt {
         pendingInstallVersionCode = 0L
         pendingForce = false
         pendingActivityRef = null
-        AppLog.i("AppUpdatePrompt 安装权限已开启，安装已下载的 APK：${info.versionCode}")
+        AppLog.logI("AppUpdatePrompt 安装权限已开启，安装已下载的 APK：${info.versionCode}")
         updateDialog?.renderInstalling()
         installDownloaded(activity, info, force, apk)
     }

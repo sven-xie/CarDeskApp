@@ -28,7 +28,7 @@ class MySuperServerBinderProvider : ContentProvider() {
 
         val callerUid = Binder.getCallingUid()
         if (!MySuperServerClient.isTrustedUid(callerUid)) {
-            AppLog.w("MySuperServerBinderProvider 拒绝来自 uid=$callerUid 的请求")
+            AppLog.logW("MySuperServerBinderProvider 拒绝来自 uid=$callerUid 的请求")
             return null
         }
 
@@ -44,11 +44,11 @@ class MySuperServerBinderProvider : ContentProvider() {
         val binder = extras?.getBinder(SuperServerConstants.KEY_BINDER) ?: return null
         val token = extras.getString(SuperServerConstants.KEY_TOKEN)
         if (!MySuperServerClient.isTokenValid(token)) {
-            AppLog.w("MySuperServerBinderProvider 启动口令校验失败，uid=$callerUid")
+            AppLog.logW("MySuperServerBinderProvider 启动口令校验失败，uid=$callerUid")
             return null
         }
 
-        AppLog.i("MySuperServerBinderProvider 收到 MySuperServer Binder，uid=$callerUid")
+        AppLog.logI("MySuperServerBinderProvider 收到 MySuperServer Binder，uid=$callerUid")
         MySuperServerClient.onBinderRegistered(binder)
         return Bundle().apply {
             putBoolean(SuperServerConstants.KEY_SUCCESS, true)

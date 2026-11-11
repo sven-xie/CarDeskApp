@@ -62,13 +62,13 @@ class OrderAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             )
             AccessibilityServiceHelper.getInstance().attachUiAutomation(automation)
-        }.onFailure { AppLog.i("OrderAccessibilityService attachUiAutomation failed: $it") }
-        AppLog.i("OrderAccessibilityService connected")
+        }.onFailure { AppLog.logI("OrderAccessibilityService attachUiAutomation failed: $it") }
+        AppLog.logI("OrderAccessibilityService connected")
     }
 
     override fun onDestroy() {
         instance = null
-        AppLog.i("OrderAccessibilityService 服务销毁，解绑 UiAutomation")
+        AppLog.logI("OrderAccessibilityService 服务销毁，解绑 UiAutomation")
         runCatching { AccessibilityServiceHelper.getInstance().detachUiAutomation() }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -139,7 +139,7 @@ class OrderAccessibilityService : AccessibilityService() {
                 }
             }
         } catch (t: Throwable) {
-            AppLog.i("OrderAccessibilityService scan error: $t")
+            AppLog.logI("OrderAccessibilityService scan error: $t")
         }
     }
 

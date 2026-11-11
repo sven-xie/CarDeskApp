@@ -239,7 +239,7 @@ class VoiceAssistantIsland(context: Context) {
     private fun ensureView(): ViewVoiceAssistantIslandBinding? {
         binding?.let { if (attached) return it }
         val manager = windowManager ?: run {
-            AppLog.w("VoiceAssistantIsland 无法获取 WindowManager")
+            AppLog.logW("VoiceAssistantIsland 无法获取 WindowManager")
             return null
         }
         val inflated = ViewVoiceAssistantIslandBinding.inflate(
@@ -263,7 +263,7 @@ class VoiceAssistantIsland(context: Context) {
         val added = runCatching {
             manager.addView(inflated.root, layoutParams)
         }.onFailure {
-            AppLog.w("VoiceAssistantIsland 添加悬浮窗失败：${it.message}")
+            AppLog.logW("VoiceAssistantIsland 添加悬浮窗失败：${it.message}")
         }.isSuccess
         if (!added) return null
         binding = inflated

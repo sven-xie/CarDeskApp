@@ -25,16 +25,16 @@ object WeatherRepository {
     ): WeatherInfo? = runCatching {
         val current = api.getCurrentWeather(latitude, longitude).current
             ?: run {
-                AppLog.w("WeatherRepository 天气接口返回空数据")
+                AppLog.logW("WeatherRepository 天气接口返回空数据")
                 return@runCatching null
             }
         val temperature = current.temperature2m
             ?: run {
-                AppLog.w("WeatherRepository 天气数据缺少温度字段")
+                AppLog.logW("WeatherRepository 天气数据缺少温度字段")
                 return@runCatching null
             }
         val visual = weatherVisual(context, current.weatherCode)
-        AppLog.i("WeatherRepository 天气请求成功：${temperature.roundToInt()}℃ ${visual.first}")
+        AppLog.logI("WeatherRepository 天气请求成功：${temperature.roundToInt()}℃ ${visual.first}")
         WeatherInfo(
             temperatureC = temperature.roundToInt(),
             description = visual.first,
@@ -43,7 +43,7 @@ object WeatherRepository {
             windSpeedKmh = current.windSpeed10m
         )
     }.onFailure {
-        AppLog.w("WeatherRepository 天气请求失败：${it.message}")
+        AppLog.logW("WeatherRepository 天气请求失败：${it.message}")
     }.getOrNull()
 
     private fun weatherVisual(context: Context, code: Int?): Pair<String, Int> {

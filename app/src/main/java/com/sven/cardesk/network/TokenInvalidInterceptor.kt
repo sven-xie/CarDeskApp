@@ -33,7 +33,7 @@ class TokenInvalidInterceptor : Interceptor {
             // peekBody 会缓存响应内容，不会影响 Retrofit 后续读取。
             response.peekBody(MAX_PEEK_BYTES).string()
         }.onFailure {
-            AppLog.w("TokenInvalidInterceptor 读取响应失败：${it.message}")
+            AppLog.logW("TokenInvalidInterceptor 读取响应失败：${it.message}")
         }.getOrNull()
         if (bodyText.isNullOrBlank()) {
             return response

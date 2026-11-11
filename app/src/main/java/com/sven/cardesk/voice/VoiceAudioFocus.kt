@@ -51,7 +51,7 @@ class VoiceAudioFocus(context: Context) {
         val result = runCatching { manager.requestAudioFocus(request) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         held = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        AppLog.i("VoiceAudioFocus 请求音频焦点 result=$result")
+        AppLog.logI("VoiceAudioFocus 请求音频焦点 result=$result")
     }
 
     fun abandon() {
@@ -60,6 +60,6 @@ class VoiceAudioFocus(context: Context) {
         val manager = audioManager ?: return
         val request = focusRequest ?: return
         runCatching { manager.abandonAudioFocusRequest(request) }
-        AppLog.i("VoiceAudioFocus 释放音频焦点")
+        AppLog.logI("VoiceAudioFocus 释放音频焦点")
     }
 }

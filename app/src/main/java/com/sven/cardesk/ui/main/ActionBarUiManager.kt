@@ -308,7 +308,7 @@ class ActionBarUiManager(
     private fun setupListeners() {
         dockBindings.actions.dockLogo.setOnClickListener {
             AnalyticsTracker.track("settings_click")
-            AppLog.i("ActionBarUiManager 点击 Dock Logo 打开设置页")
+            AppLog.logI("ActionBarUiManager 点击 Dock Logo 打开设置页")
             activity.startActivity(
                 android.content.Intent(
                     activity,
@@ -320,24 +320,24 @@ class ActionBarUiManager(
             onRequestAppDrawer?.invoke()
         }
         dockBindings.rightActions.dockHome.setOnClickListener {
-            AppLog.i("ActionBarUiManager 点击小汽车按钮返回平板桌面")
+            AppLog.logI("ActionBarUiManager 点击小汽车按钮返回平板桌面")
             onReturnHome?.invoke()
         }
         dockBindings.media.dockPrevious.setOnClickListener {
-            AppLog.i("ActionBarUiManager 媒体控制：上一首")
+            AppLog.logI("ActionBarUiManager 媒体控制：上一首")
             mediaSessionMonitor.skipToPrevious()
         }
         dockBindings.media.dockNext.setOnClickListener {
-            AppLog.i("ActionBarUiManager 媒体控制：下一首")
+            AppLog.logI("ActionBarUiManager 媒体控制：下一首")
             mediaSessionMonitor.skipToNext()
         }
         dockBindings.media.dockPlayPause.setOnClickListener {
             if (!MediaNotificationAccess.isEnabled(activity)) {
-                AppLog.w("ActionBarUiManager 未开启通知使用权，提示授权后可控制媒体")
+                AppLog.logW("ActionBarUiManager 未开启通知使用权，提示授权后可控制媒体")
                 showMediaAccessDialog()
                 return@setOnClickListener
             }
-            AppLog.i("ActionBarUiManager 媒体控制：播放/暂停")
+            AppLog.logI("ActionBarUiManager 媒体控制：播放/暂停")
             if (mediaState == null) {
                 dispatchMediaPlayKey()
             } else {
@@ -657,7 +657,7 @@ class ActionBarUiManager(
             if (lines.isNotEmpty()) {
                 dockLyrics = lines
                 lyricLineIndex = -1
-                AppLog.i("ActionBarUiManager 歌词加载完成：${lines.size} 行")
+                AppLog.logI("ActionBarUiManager 歌词加载完成：${lines.size} 行")
                 updateLyricLine()
             }
         }

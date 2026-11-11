@@ -12,7 +12,6 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -212,7 +211,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     // 关闭窗口再重新打开才能恢复。
                     val display = displayManager.getDisplay(activeDisplayId)
                     if (display == null || !display.isValid) {
-                        AppLog.w(
+                        AppLog.logW(
                             "AppWindowHostView 虚拟屏已失效 displayId=$activeDisplayId，重建"
                         )
                         val oldSurface = outputSurface
@@ -290,7 +289,7 @@ class AppWindowHostView @JvmOverloads constructor(
         launchSettled = false
         requestedPackage = packageName
         requestedLabel = label ?: resolveLabel(packageName)
-        AppLog.i("AppWindowHostView 绑定应用 $packageName label=$requestedLabel")
+        AppLog.logI("AppWindowHostView 绑定应用 $packageName label=$requestedLabel")
         // 打开过程中不再展示“猜你喜欢 / 全部应用”占位，改为加载动画。
         // TextureView 仍需可见以获得 SurfaceTexture。
         showLaunchLoading()
@@ -317,7 +316,7 @@ class AppWindowHostView @JvmOverloads constructor(
         launchRecoveryPending = false
         pendingServerRestart = false
         displayCreateRetryPending = false
-        AppLog.i("AppWindowHostView 解绑应用 ${currentPackageName}")
+        AppLog.logI("AppWindowHostView 解绑应用 ${currentPackageName}")
         hideLaunchLoading()
         stopCurrentApp()
         requestedPackage = null
@@ -364,7 +363,7 @@ class AppWindowHostView @JvmOverloads constructor(
             return
         }
         pendingServerRestart = true
-        AppLog.w(
+        AppLog.logW(
             "AppWindowHostView MySuperServer 断开，暂停窗口 " +
                     "${requestedLabel ?: requestedPackage}"
         )
@@ -401,7 +400,7 @@ class AppWindowHostView @JvmOverloads constructor(
             return
         }
         val packageName = requestedPackage ?: return
-        AppLog.i("AppWindowHostView MySuperServer 恢复，重新打开 $packageName")
+        AppLog.logI("AppWindowHostView MySuperServer 恢复，重新打开 $packageName")
         startLaunch(packageName, requestedLabel, isRecovery = false)
     }
 
@@ -438,7 +437,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 if (virtualDisplayDisplayId > 0 && currentPackage != null) {
                     content.appTexture.visibility = View.VISIBLE
                 }
-                AppLog.i(
+                AppLog.logI(
                     "AppWindowHostView resize 完成 ${width}x$height 包名=$currentPackage"
                 )
             }
@@ -620,7 +619,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     glRenderer?.stop()
                     glRenderer = null
                     virtualDisplaySurface = null
-                    AppLog.w(
+                    AppLog.logW(
                         "AppWindowHostView 创建虚拟屏失败 name=$name ${width}x$height " +
                                 "retry=$displayCreateRetryCount"
                     )
@@ -632,7 +631,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     ) {
                         displayCreateRetryCount++
                         displayCreateRetryPending = true
-                        AppLog.w("AppWindowHostView 第 $displayCreateRetryCount 次重试创建虚拟屏")
+                        AppLog.logW("AppWindowHostView 第 $displayCreateRetryCount 次重试创建虚拟屏")
                         launchTaskHandler.postDelayed({
                             displayCreateRetryPending = false
                             if (launchInProgress &&
@@ -668,7 +667,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 ) {
                     resizeVirtualDisplay(currentWidth, currentHeight)
                 }
-                AppLog.i(
+                AppLog.logI(
                     "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
                             "displayId=$createdDisplayId"
                 )
@@ -729,7 +728,7 @@ class AppWindowHostView @JvmOverloads constructor(
             virtualDisplaySurface = null
             UserServiceClient.setVirtualDisplaySurface(displayId, newSurface)
         }
-        AppLog.i(
+        AppLog.logI(
             "AppWindowHostView 已重新绑定 TextureView Surface displayId=$displayId " +
                     "${width}x$height gl=${glInputSurface != null}"
         )
@@ -918,7 +917,7 @@ class AppWindowHostView @JvmOverloads constructor(
         } else {
             hideLaunchLoading()
         }
-        AppLog.i("AppWindowHostView 显示应用 $packageName 于虚拟屏 displayId=$displayId")
+        AppLog.logI("AppWindowHostView 显示应用 $packageName 于虚拟屏 displayId=$displayId")
     }
 
     /**
@@ -1068,7 +1067,7 @@ class AppWindowHostView @JvmOverloads constructor(
         stopTaskPinning()
         if (windowLandscape) {
             windowLandscape = false
-            AppLog.i("AppWindowHostView 释放虚拟屏前恢复竖屏")
+            AppLog.logI("AppWindowHostView 释放虚拟屏前恢复竖屏")
             onWindowOrientationChanged?.invoke(false)
         }
         val releaseDisplayId = virtualDisplayDisplayId
@@ -1096,7 +1095,7 @@ class AppWindowHostView @JvmOverloads constructor(
         orientationCheckRunnable = null
         updateSurfaceBufferSize()
         currentPackage = null
-        AppLog.i("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
+        AppLog.logI("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
     }
 
     private fun startTaskPinning(packageName: String, displayId: Int) {
@@ -1176,7 +1175,7 @@ class AppWindowHostView @JvmOverloads constructor(
         if (now - lastOrientationChangeAt < ORIENTATION_CHANGE_COOLDOWN_MS) return
         lastOrientationChangeAt = now
         windowLandscape = landscape
-        AppLog.i(
+        AppLog.logI(
             "AppWindowHostView DisplayManager 方向变化 landscape=$landscape " +
                     "displayId=$displayId size=${metrics.widthPixels}x${metrics.heightPixels}"
         )
@@ -1337,7 +1336,7 @@ class AppWindowHostView @JvmOverloads constructor(
                 if (launchWatchdogStage == 0) {
                     launchWatchdogStage = 1
                     val displayId = virtualDisplayDisplayId
-                    AppLog.w(
+                    AppLog.logW(
                         "AppWindowHostView 启动 5s 仍未显示画面，尝试恢复 " +
                                 "package=$packageName displayId=$displayId " +
                                 "creating=$creatingVirtualDisplay current=$currentPackage"
@@ -1370,7 +1369,7 @@ class AppWindowHostView @JvmOverloads constructor(
                     launchTaskHandler.postDelayed(this, LAUNCH_WATCHDOG_POLL_MS)
                     return
                 }
-                AppLog.w(
+                AppLog.logW(
                     "AppWindowHostView 启动超时，尝试自动恢复 " +
                             "package=$packageName elapsed=${elapsed}ms"
                 )
@@ -1462,7 +1461,7 @@ class AppWindowHostView @JvmOverloads constructor(
         val packageName = requestedPackage ?: return
         if (launchRecoveryPending) return
         if (launchRecoveryAttempts >= MAX_LAUNCH_RECOVERY_ATTEMPTS) {
-            AppLog.w(
+            AppLog.logW(
                 "AppWindowHostView 自动恢复失败，显示错误 package=$packageName reason=$reason"
             )
             showLaunchError(packageName, titleRes)
@@ -1471,7 +1470,7 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         launchRecoveryAttempts++
         launchRecoveryPending = true
-        AppLog.w(
+        AppLog.logW(
             "AppWindowHostView 第 $launchRecoveryAttempts 次自动恢复 " +
                     "package=$packageName reason=$reason"
         )
@@ -1487,7 +1486,7 @@ class AppWindowHostView @JvmOverloads constructor(
         launchTaskHandler.postDelayed({
             launchRecoveryPending = false
             if (requestedPackage != packageName) return@postDelayed
-            AppLog.i("AppWindowHostView 自动恢复重新打开 $packageName")
+            AppLog.logI("AppWindowHostView 自动恢复重新打开 $packageName")
             startLaunch(packageName, requestedLabel, isRecovery = true)
         }, LAUNCH_RECOVERY_DELAY_MS)
     }
@@ -1770,7 +1769,7 @@ class AppWindowHostView @JvmOverloads constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 记录“手指在宿主 View 上的坐标”和“换算后注入到虚拟屏的坐标”，
             // 用于确认窗口 / 虚拟屏尺寸不一致时坐标是否仍然正确。
-            AppLog.i(
+            AppLog.logI(
                 "forwardTouch displayId=$displayId view=${width}x$height " +
                         "display=${displayWidth}x$displayHeight " +
                         "viewPoint=(${event.x},${event.y}) " +

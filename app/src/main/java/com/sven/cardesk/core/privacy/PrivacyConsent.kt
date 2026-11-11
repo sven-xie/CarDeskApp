@@ -24,7 +24,7 @@ object PrivacyConsent {
     fun canInitialize(context: Context, tag: String): Boolean {
         val agreed = isAgreed(context)
         if (!agreed) {
-            AppLog.w("$tag 隐私协议未同意，跳过初始化")
+            AppLog.logW("$tag 隐私协议未同意，跳过初始化")
         }
         return agreed
     }

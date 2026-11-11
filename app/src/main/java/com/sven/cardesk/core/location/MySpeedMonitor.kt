@@ -95,16 +95,16 @@ object MySpeedMonitor : LocationListener {
         appContext = application
         if (locationManager != null) return
         if (!LocationProvider.hasPermission(application)) {
-            AppLog.w("$TAG 缺少定位权限，暂不启动车速检测")
+            AppLog.logW("$TAG 缺少定位权限，暂不启动车速检测")
             return
         }
         val manager = application.getSystemService(LocationManager::class.java)
         if (manager == null) {
-            AppLog.w("$TAG 定位服务不可用")
+            AppLog.logW("$TAG 定位服务不可用")
             return
         }
         if (!manager.allProviders.contains(LocationManager.GPS_PROVIDER)) {
-            AppLog.w("$TAG 设备没有 GPS_PROVIDER，无法检测车速")
+            AppLog.logW("$TAG 设备没有 GPS_PROVIDER，无法检测车速")
             return
         }
         runCatching {
@@ -117,9 +117,9 @@ object MySpeedMonitor : LocationListener {
             )
             locationManager = manager
             activeProvider = LocationManager.GPS_PROVIDER
-            AppLog.i("$TAG 车速检测启动 interval=${UPDATE_INTERVAL_MS}ms")
+            AppLog.logI("$TAG 车速检测启动 interval=${UPDATE_INTERVAL_MS}ms")
         }.onFailure {
-            AppLog.w("$TAG 启动车速检测失败：$it")
+            AppLog.logW("$TAG 启动车速检测失败：$it")
         }
     }
 
@@ -129,7 +129,7 @@ object MySpeedMonitor : LocationListener {
         locationManager = null
         activeProvider = null
         resetParking()
-        AppLog.i("$TAG 车速检测停止")
+        AppLog.logI("$TAG 车速检测停止")
     }
 
     // ---------------------------------------------------------------- LocationListener
@@ -146,11 +146,11 @@ object MySpeedMonitor : LocationListener {
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
     override fun onProviderEnabled(provider: String) {
-        AppLog.i("$TAG provider 可用 provider=$provider")
+        AppLog.logI("$TAG provider 可用 provider=$provider")
     }
 
     override fun onProviderDisabled(provider: String) {
-        AppLog.i("$TAG provider 不可用 provider=$provider")
+        AppLog.logI("$TAG provider 不可用 provider=$provider")
         if (provider == activeProvider) {
             resetParking()
         }
@@ -167,7 +167,7 @@ object MySpeedMonitor : LocationListener {
             if (speedKmh <= PARKED_SPEED_THRESHOLD_KMH) {
                 parkedSince = now
                 parkedNotified = false
-                AppLog.i("$TAG 进入停车状态 speed=${"%.2f".format(speedKmh)}km/h")
+                AppLog.logI("$TAG 进入停车状态 speed=${"%.2f".format(speedKmh)}km/h")
             }
             return
         }
@@ -175,7 +175,7 @@ object MySpeedMonitor : LocationListener {
         // 已进入停车状态时使用更高的行驶阈值，避免 GPS 偶尔抖动导致 5 分钟计时被重置。
         if (speedKmh > MOVING_SPEED_THRESHOLD_KMH) {
             resetParking()
-            AppLog.i("$TAG 车辆开始行驶 speed=${"%.2f".format(speedKmh)}km/h")
+            AppLog.logI("$TAG 车辆开始行驶 speed=${"%.2f".format(speedKmh)}km/h")
             return
         }
 
@@ -186,7 +186,7 @@ object MySpeedMonitor : LocationListener {
         }
         if (!parkedNotified && now - parkedSince >= parkTime) {
             parkedNotified = true
-            AppLog.i("$TAG 停车已满 5 分钟，自动开启来单语音提示")
+            AppLog.logI("$TAG 停车已满 5 分钟，自动开启来单语音提示")
             enableNewOrderTts()
             listeners.forEach { it.onParkedTimeout() }
         }
@@ -196,12 +196,12 @@ object MySpeedMonitor : LocationListener {
         val context = appContext ?: return
         mainHandler.post {
             if (OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) {
-                AppLog.i("$TAG 来单语音提示已开启，无需重复开启")
+                AppLog.logI("$TAG 来单语音提示已开启，无需重复开启")
                 return@post
             }
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = true
             EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
-            AppLog.i("$TAG 已自动打开 orderAssistantNewOrderTts")
+            AppLog.logI("$TAG 已自动打开 orderAssistantNewOrderTts")
         }
     }
 

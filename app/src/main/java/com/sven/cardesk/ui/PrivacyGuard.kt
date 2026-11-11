@@ -18,7 +18,7 @@ object PrivacyGuard {
      */
     fun ensureAgreed(activity: Activity): Boolean {
         if (PrivacyConsent.isAgreed(activity)) return true
-        AppLog.w("${activity.javaClass.simpleName} 隐私协议未同意，跳转隐私确认页")
+        AppLog.logW("${activity.javaClass.simpleName} 隐私协议未同意，跳转隐私确认页")
         activity.startActivity(Intent(activity, StartActivity::class.java))
         activity.finish()
         return false

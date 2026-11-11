@@ -31,7 +31,7 @@ object AppInitializer {
         // 防御性检查：未同意隐私协议时不允许任何插件初始化。
         if (!PrivacyConsent.canInitialize(appContext, "AppInitializer")) return
         if (!initialized.compareAndSet(false, true)) return
-        AppLog.i("AppInitializer 开始初始化")
+        AppLog.logI("AppInitializer 开始初始化")
         HiddenApiAccess.allow()
         // 启动常驻特权服务进程，供 ShizukuBinderWrapper / UserService 使用。
         MySuperServerClient.startAsync(appContext)
@@ -44,20 +44,20 @@ object AppInitializer {
         initUmeng(appContext)
         WeChatAuthManager.init(appContext)
         MySpeedMonitor.start(appContext)
-        AppLog.i("AppInitializer 初始化完成（用户已同意隐私协议）")
+        AppLog.logI("AppInitializer 初始化完成（用户已同意隐私协议）")
     }
 
     private fun initBugly(context: Context) {
         if (BuildConfig.DEBUG) {
-            AppLog.i("AppInitializer 调试包跳过 Bugly 初始化")
+            AppLog.logI("AppInitializer 调试包跳过 Bugly 初始化")
             return
         }
         runCatching {
             CrashReport.initCrashReport(context, "6e2599c461", false)
         }.onSuccess {
-            AppLog.i("AppInitializer Bugly 初始化成功")
+            AppLog.logI("AppInitializer Bugly 初始化成功")
         }.onFailure {
-            AppLog.w("AppInitializer Bugly 初始化失败：${it.message}")
+            AppLog.logW("AppInitializer Bugly 初始化失败：${it.message}")
         }
     }
 
@@ -80,12 +80,12 @@ object AppInitializer {
                         ""
                     )
                 }.onFailure {
-                    AppLog.w("AppInitializer 友盟初始化失败：${it.message}")
+                    AppLog.logW("AppInitializer 友盟初始化失败：${it.message}")
                 }
                 AnalyticsTracker.track("app_start")
             }.start()
         }.onFailure {
-            AppLog.w("AppInitializer 友盟预初始化失败：${it.message}")
+            AppLog.logW("AppInitializer 友盟预初始化失败：${it.message}")
         }
     }
 }

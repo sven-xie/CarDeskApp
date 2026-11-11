@@ -14,7 +14,6 @@ import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppAdapter
 import com.sven.cardesk.data.AppInfo
@@ -33,7 +32,7 @@ class AppPickerDialog(
     private var apps: List<AppInfo> = initialApps
     private val binding = DialogAppPickerBinding.inflate(LayoutInflater.from(context))
     private val adapter = AppAdapter { app ->
-        AppLog.i("AppPickerDialog 用户选择应用 ${app.packageName}")
+        AppLog.logI("AppPickerDialog 用户选择应用 ${app.packageName}")
         if (onSelected(app)) dismiss()
     }
 

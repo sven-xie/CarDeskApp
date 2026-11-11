@@ -70,7 +70,7 @@ class WindowActionPopup(
         binding.windowMenuActions.layoutManager = GridLayoutManager(context, columns)
         binding.windowMenuActions.isNestedScrollingEnabled = false
         binding.windowMenuActions.adapter = WindowActionAdapter(actions) { action ->
-            AppLog.i("WindowActionPopup 触发窗口操作 ${action.label}")
+            AppLog.logI("WindowActionPopup 触发窗口操作 ${action.label}")
             popup.dismiss()
             action.onClick()
         }
@@ -81,7 +81,7 @@ class WindowActionPopup(
             offsetX,
             DisplayUtils.dip2px(6f)
         )
-        AppLog.i("WindowActionPopup 显示窗口操作菜单，应用=$appLabel，操作数=${actions.size}")
+        AppLog.logI("WindowActionPopup 显示窗口操作菜单，应用=$appLabel，操作数=${actions.size}")
     }
 
     private fun bindAppHeader(iconView: ImageView, labelView: android.widget.TextView) {

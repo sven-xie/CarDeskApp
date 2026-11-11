@@ -39,20 +39,20 @@ object ScrcpyAppLauncher {
         inputClient: InputClient? = null
     ): Outcome {
         if (displayId == android.view.Display.DEFAULT_DISPLAY) {
-            AppLog.w("ScrcpyAppLauncher 前置检查失败：displayId 无效（默认屏幕），packageName=$packageName")
+            AppLog.logW("ScrcpyAppLauncher 前置检查失败：displayId 无效（默认屏幕），packageName=$packageName")
             return Outcome(false, false, "invalid display")
         }
 
         // 上一次 startActivity 可能已成功但抛出异常，或应用可能已在默认屏幕上启动。
         // 在创建新实例之前先复用它。
         if (SecondaryDisplayManager.hasTaskOnDisplay(packageName, displayId)) {
-            AppLog.i("ScrcpyAppLauncher $packageName 已存在于 displayId=$displayId，直接复用")
+            AppLog.logI("ScrcpyAppLauncher $packageName 已存在于 displayId=$displayId，直接复用")
             return Outcome(true, false)
         }
         if (SecondaryDisplayManager.pinTasksToDisplay(packageName, displayId) > 0 &&
             waitForTaskOnDisplay(packageName, displayId, 1_200L)
         ) {
-            AppLog.i("ScrcpyAppLauncher 已把 $packageName 的任务迁移到 displayId=$displayId")
+            AppLog.logI("ScrcpyAppLauncher 已把 $packageName 的任务迁移到 displayId=$displayId")
             return Outcome(true, false)
         }
         if (SecondaryDisplayManager.hasTaskForPackage(packageName)) {
@@ -64,7 +64,7 @@ object ScrcpyAppLauncher {
 
         val launchIntent = resolveLaunchIntent(context, packageName)
             ?: run {
-                AppLog.w("ScrcpyAppLauncher 前置检查失败：未找到 $packageName 的启动 Intent")
+                AppLog.logW("ScrcpyAppLauncher 前置检查失败：未找到 $packageName 的启动 Intent")
                 return Outcome(false, false, "no launch intent")
             }
 
@@ -137,7 +137,7 @@ object ScrcpyAppLauncher {
         if (moveExistingTask(packageName, displayId)) {
             return Outcome(true, false)
         }
-        AppLog.w("ScrcpyAppLauncher 启动 $packageName 到 displayId=$displayId 失败：无法放置任务")
+        AppLog.logW("ScrcpyAppLauncher 启动 $packageName 到 displayId=$displayId 失败：无法放置任务")
         return Outcome(false, false, "unable to place task on display $displayId")
     }
 

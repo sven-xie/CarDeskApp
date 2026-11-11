@@ -54,7 +54,7 @@ class AppDrawerController(
     fun open() {
         if (isOpen) return
         AnalyticsTracker.track("app_drawer_open")
-        AppLog.i("AppDrawerController 打开应用抽屉")
+        AppLog.logI("AppDrawerController 打开应用抽屉")
         isOpen = true
         binding.appDrawer.animate().cancel()
         binding.appDrawer.visibility = View.VISIBLE
@@ -83,7 +83,7 @@ class AppDrawerController(
 
     fun showAllAppsPicker(index: Int) {
         val windowIndex = index.coerceIn(0, windowUi.windowBindings.size - 1)
-        AppLog.i("AppDrawerController 打开应用选择器，目标窗口=${windowIndex + 1}")
+        AppLog.logI("AppDrawerController 打开应用选择器，目标窗口=${windowIndex + 1}")
         activity.lifecycleScope.launch {
             var apps = allApps
             if (apps.isEmpty()) {
@@ -102,7 +102,7 @@ class AppDrawerController(
             // 这样桌面运行期间新安装的应用无需重启即可被选中。
             val refreshed = appRepository.refreshApps()
             if (refreshed.isEmpty()) {
-                AppLog.w("AppDrawerController 应用列表刷新结果为空")
+                AppLog.logW("AppDrawerController 应用列表刷新结果为空")
                 if (dialog == null) toast(activity.getString(R.string.apps_empty))
                 return@launch
             }
@@ -123,7 +123,7 @@ class AppDrawerController(
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
             val refreshed = appRepository.refreshIfStale()
-            AppLog.i("AppDrawerController 首屏应用加载完成：缓存 ${cached.size} 个，刷新后 ${refreshed.size} 个")
+            AppLog.logI("AppDrawerController 首屏应用加载完成：缓存 ${cached.size} 个，刷新后 ${refreshed.size} 个")
             applyApps(refreshed)
         }
     }
@@ -138,7 +138,7 @@ class AppDrawerController(
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
             val refreshed = appRepository.refreshApps()
-            AppLog.i("AppDrawerController 应用抽屉刷新完成：${refreshed.size} 个应用")
+            AppLog.logI("AppDrawerController 应用抽屉刷新完成：${refreshed.size} 个应用")
             applyApps(refreshed)
         }
     }

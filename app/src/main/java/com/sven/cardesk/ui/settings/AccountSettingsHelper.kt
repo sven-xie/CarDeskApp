@@ -40,7 +40,7 @@ class AccountSettingsHelper(
     fun setup() {
         updateAccount()
         binding.accountAction.setOnClickListener {
-            AppLog.i("SettingsActivity 跳转登录页")
+            AppLog.logI("SettingsActivity 跳转登录页")
             activity.startActivity(Intent(activity, LoginActivity::class.java))
         }
         binding.accountActionManager.setOnClickListener { showAccountManagement() }
@@ -234,7 +234,7 @@ class AccountSettingsHelper(
                 confirmText = activity.getString(R.string.settings_logout)
             ),
             onConfirm = {
-                AppLog.i("SettingsActivity 用户确认退出登录")
+                AppLog.logI("SettingsActivity 用户确认退出登录")
                 val token = LoginStore.token(activity)
                 val userName = LoginStore.userName(activity)
                 clearLocalAccount()
@@ -257,7 +257,7 @@ class AccountSettingsHelper(
                 confirmText = activity.getString(R.string.settings_account_delete)
             ),
             onConfirm = {
-                AppLog.i("SettingsActivity 用户确认注销账号")
+                AppLog.logI("SettingsActivity 用户确认注销账号")
                 AppDialogManager.dismiss(ACCOUNT_MANAGE_DIALOG_TOKEN)
                 activity.lifecycleScope.launch {
                     val success = MemberRepository.deleteAccount(activity)

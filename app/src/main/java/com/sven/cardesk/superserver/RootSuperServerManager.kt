@@ -63,7 +63,7 @@ internal object RootSuperServerManager {
                 .output
                 .trim()
             if (currentVersion != version) {
-                AppLog.i("$TAG 部署 MySuperServer：$currentVersion -> $version")
+                AppLog.logI("$TAG 部署 MySuperServer：$currentVersion -> $version")
                 if (!deploy(context, jar, version)) {
                     return false
                 }
@@ -79,7 +79,7 @@ internal object RootSuperServerManager {
         }.onSuccess {
             cachedJar = it
         }.onFailure {
-            AppLog.w("$TAG 读取 superserver.jar 失败：${it.message}")
+            AppLog.logW("$TAG 读取 superserver.jar 失败：${it.message}")
         }.getOrNull()
     }
 
@@ -106,7 +106,7 @@ internal object RootSuperServerManager {
         }.onSuccess {
             cachedRunScript = it
         }.onFailure {
-            AppLog.w("$TAG 读取 run_superserver.sh 失败：${it.message}")
+            AppLog.logW("$TAG 读取 run_superserver.sh 失败：${it.message}")
         }.getOrNull()
     }
 
@@ -123,7 +123,7 @@ internal object RootSuperServerManager {
         val runScript = readRunScript(context) ?: return false
 
         if (!stopExistingSupervisor()) {
-            AppLog.w("$TAG 停止旧 MySuperServer 失败，继续尝试覆盖部署")
+            AppLog.logW("$TAG 停止旧 MySuperServer 失败，继续尝试覆盖部署")
         }
         if (!RootShell.writeFile(SERVER_JAR, jar, "644").success) {
             return false
@@ -143,7 +143,7 @@ internal object RootSuperServerManager {
         if (!markVersion.success) {
             return false
         }
-        AppLog.i("$TAG MySuperServer root 部署完成：$version")
+        AppLog.logI("$TAG MySuperServer root 部署完成：$version")
         return true
     }
 
@@ -178,7 +178,7 @@ internal object RootSuperServerManager {
                 ">/dev/null 2>&1 </dev/null &"
         val result = RootShell.exec(command)
         if (!result.success) {
-            AppLog.w("$TAG 启动 root 看护脚本失败：${result.output.trim()}")
+            AppLog.logW("$TAG 启动 root 看护脚本失败：${result.output.trim()}")
         }
         return result.success
     }

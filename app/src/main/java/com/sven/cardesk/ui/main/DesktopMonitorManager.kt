@@ -146,7 +146,7 @@ class DesktopMonitorManager(
         workerHandler.post {
             if (running) return@post
             running = true
-            AppLog.i("DesktopMonitorManager 启动统一定时任务线程")
+            AppLog.logI("DesktopMonitorManager 启动统一定时任务线程")
 
             refreshStatus()
             workerHandler.postDelayed(statusTask, STATUS_REFRESH_MS)
@@ -173,7 +173,7 @@ class DesktopMonitorManager(
         workerHandler.post {
             if (!running) return@post
             running = false
-            AppLog.i("DesktopMonitorManager 停止统一定时任务线程")
+            AppLog.logI("DesktopMonitorManager 停止统一定时任务线程")
             weatherTask?.let { workerHandler.removeCallbacks(it) }
             weatherTask = null
             weatherLoading = false
@@ -372,7 +372,7 @@ class DesktopMonitorManager(
                 manager.registerGnssStatusCallback(callback)
             }
         }.onFailure {
-            AppLog.w("DesktopMonitorManager 注册 GPS 状态监听失败：${it.message}")
+            AppLog.logW("DesktopMonitorManager 注册 GPS 状态监听失败：${it.message}")
         }.isSuccess
         if (!registered) {
             publishGps(GpsStatus())
@@ -428,7 +428,7 @@ class DesktopMonitorManager(
                     scheduleWeather(0L)
                 }
             } else {
-                AppLog.w("DesktopMonitorManager 未能获取当前位置，使用默认位置")
+                AppLog.logW("DesktopMonitorManager 未能获取当前位置，使用默认位置")
             }
         }
     }

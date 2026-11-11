@@ -27,15 +27,15 @@ class DesktopBackgroundController(
         val uri = preferences.backgroundUri?.toUriOrNull()
         when {
             uri == null -> {
-                AppLog.i("DesktopBackgroundController 未设置自定义背景，使用默认背景")
+                AppLog.logI("DesktopBackgroundController 未设置自定义背景，使用默认背景")
                 showDefault()
             }
             preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO -> {
-                AppLog.i("DesktopBackgroundController 切换为视频背景")
+                AppLog.logI("DesktopBackgroundController 切换为视频背景")
                 showVideo(uri)
             }
             else -> {
-                AppLog.i("DesktopBackgroundController 切换为图片背景")
+                AppLog.logI("DesktopBackgroundController 切换为图片背景")
                 showImage(uri)
             }
         }
@@ -43,7 +43,7 @@ class DesktopBackgroundController(
     }
 
     fun showDefault() {
-        AppLog.i("DesktopBackgroundController 恢复默认背景")
+        AppLog.logI("DesktopBackgroundController 恢复默认背景")
         stopVideo()
         stopAnimatedImage()
         imageUriKey = null
@@ -54,7 +54,7 @@ class DesktopBackgroundController(
     }
 
     fun release() {
-        AppLog.i("DesktopBackgroundController 释放背景资源")
+        AppLog.logI("DesktopBackgroundController 释放背景资源")
         stopVideo()
         stopAnimatedImage()
     }
@@ -88,9 +88,9 @@ class DesktopBackgroundController(
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                 imageView.post { drawable.start() }
             }
-            AppLog.i("DesktopBackgroundController 图片背景加载成功")
+            AppLog.logI("DesktopBackgroundController 图片背景加载成功")
         } catch (error: Exception) {
-            AppLog.w("DesktopBackgroundController 图片背景解码失败：${error.message}")
+            AppLog.logW("DesktopBackgroundController 图片背景解码失败：${error.message}")
             imageUriKey = null
             imageDrawable = null
             showDefault()
@@ -106,9 +106,9 @@ class DesktopBackgroundController(
         videoView.visibility = View.VISIBLE
         try {
             videoView.setVideoUri(uri)
-            AppLog.i("DesktopBackgroundController 视频背景加载成功")
+            AppLog.logI("DesktopBackgroundController 视频背景加载成功")
         } catch (error: Exception) {
-            AppLog.w("DesktopBackgroundController 视频背景播放失败：${error.message}")
+            AppLog.logW("DesktopBackgroundController 视频背景播放失败：${error.message}")
             videoView.visibility = View.GONE
         }
     }

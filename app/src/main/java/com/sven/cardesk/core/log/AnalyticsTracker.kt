@@ -29,7 +29,7 @@ object AnalyticsTracker {
                 MobclickAgent.onEventObject(context, event, data)
             }
         }.onFailure {
-            AppLog.w("AnalyticsTracker 友盟事件上报失败：${it.message}")
+            AppLog.logW("AnalyticsTracker 友盟事件上报失败：${it.message}")
         }
     }
 }

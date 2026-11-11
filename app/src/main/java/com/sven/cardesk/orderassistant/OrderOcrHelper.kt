@@ -2,7 +2,6 @@ package com.sven.cardesk.orderassistant
 
 import android.graphics.Bitmap
 import android.graphics.Rect
-import com.google.android.gms.common.internal.service.Common
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -50,7 +49,7 @@ object OrderOcrHelper {
                     latch.countDown()
                 }
                 .addOnFailureListener {
-                    AppLog.w("OrderOcrHelper OCR 识别失败：${it.message}")
+                    AppLog.logW("OrderOcrHelper OCR 识别失败：${it.message}")
                     release.run()
                     latch.countDown()
                 }
@@ -59,11 +58,11 @@ object OrderOcrHelper {
                     latch.countDown()
                 }
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-                AppLog.w("OrderOcrHelper OCR 识别超时 timeoutMs=$timeoutMs")
+                AppLog.logW("OrderOcrHelper OCR 识别超时 timeoutMs=$timeoutMs")
                 return null
             }
         } catch (t: Throwable) {
-            AppLog.e("OrderOcrHelper OCR 识别异常", t)
+            AppLog.logE("OrderOcrHelper OCR 识别异常", t)
             return null
         }
         return result

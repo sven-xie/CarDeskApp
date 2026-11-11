@@ -82,39 +82,39 @@ object AppUpdateManager {
         val currentCode = UpdateRepository.currentVersionCode(appContext)
         val remoteCode = info.versionCode
         if (remoteCode <= currentCode) {
-            AppLog.i("AppUpdateManager 当前已是最新版本：$currentCode")
+            AppLog.logI("AppUpdateManager 当前已是最新版本：$currentCode")
             return@withContext DownloadResult.UpToDate
         }
 
         val downloadUrl = info.downloadUrl?.takeIf { it.isNotBlank() }
             ?: run {
-                AppLog.w("AppUpdateManager 更新信息缺少下载地址")
+                AppLog.logW("AppUpdateManager 更新信息缺少下载地址")
                 return@withContext DownloadResult.Failed("下载更新包失败：更新信息缺少下载地址")
             }
         val resolvedUrl = UpdateRepository.resolveDownloadUrl(downloadUrl)
         if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
-            AppLog.w("AppUpdateManager 拒绝非 HTTPS 的更新地址")
+            AppLog.logW("AppUpdateManager 拒绝非 HTTPS 的更新地址")
             return@withContext DownloadResult.Failed("下载更新包失败：拒绝非 HTTPS 的更新地址")
         }
 
         val apk = File(appContext.cacheDir, UpdateConfig.APK_NAME)
         if (apk.exists()) apk.delete()
-        AppLog.i("AppUpdateManager 开始下载新版本：$currentCode -> $remoteCode")
+        AppLog.logI("AppUpdateManager 开始下载新版本：$currentCode -> $remoteCode")
         try {
             download(resolvedUrl, apk, onProgress, isCancelled)
 //            verifySha256(apk, info.sha256)
             verifyApk(appContext, apk, remoteCode)
-            AppLog.i("AppUpdateManager 更新包下载并校验完成")
+            AppLog.logI("AppUpdateManager 更新包下载并校验完成")
             DownloadResult.Ready(apk)
         } catch (error: DownloadCancelledException) {
-            AppLog.i("AppUpdateManager 用户取消下载")
+            AppLog.logI("AppUpdateManager 用户取消下载")
             apk.delete()
             DownloadResult.Cancelled
         } catch (error: CancellationException) {
             apk.delete()
             throw error
         } catch (error: Exception) {
-            AppLog.e("AppUpdateManager 下载更新包失败：${error.message}", error)
+            AppLog.logE("AppUpdateManager 下载更新包失败：${error.message}", error)
             apk.delete()
             DownloadResult.Failed("下载更新包失败：${error.message}")
         }
@@ -130,25 +130,25 @@ object AppUpdateManager {
     ): InstallResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         if (!canInstall(appContext)) {
-            AppLog.w("AppUpdateManager 缺少安装权限，需要用户先授权安装未知应用")
+            AppLog.logW("AppUpdateManager 缺少安装权限，需要用户先授权安装未知应用")
             return@withContext InstallResult.NEED_PERMISSION
         }
         if (!apk.exists() || apk.length() <= 0L) {
-            AppLog.w("AppUpdateManager 已下载的 APK 不存在：${apk.absolutePath}")
+            AppLog.logW("AppUpdateManager 已下载的 APK 不存在：${apk.absolutePath}")
             return@withContext InstallResult.FAILED
         }
         try {
             verifyApk(appContext, apk, versionCode)
-            AppLog.i("AppUpdateManager 开始安装已下载的 APK：$versionCode")
+            AppLog.logI("AppUpdateManager 开始安装已下载的 APK：$versionCode")
             install(appContext, apk)
-            AppLog.i("AppUpdateManager 更新 $versionCode 已提交安装")
+            AppLog.logI("AppUpdateManager 更新 $versionCode 已提交安装")
             InstallResult.SUBMITTED
         } catch (error: SecurityException) {
             // 未开启“安装未知应用”时部分设备会抛出 SecurityException。
-            AppLog.w("AppUpdateManager 安装被系统拒绝，需要安装权限：${error.message}")
+            AppLog.logW("AppUpdateManager 安装被系统拒绝，需要安装权限：${error.message}")
             InstallResult.NEED_PERMISSION
         } catch (error: Exception) {
-            AppLog.e("AppUpdateManager 安装失败：${error.message}", error)
+            AppLog.logE("AppUpdateManager 安装失败：${error.message}", error)
             InstallResult.FAILED
         }
     }
@@ -177,12 +177,12 @@ object AppUpdateManager {
         }
         val opened = runCatching { context.startActivity(intent) }.isSuccess
         if (!opened) {
-            AppLog.w("AppUpdateManager 无法打开安装未知应用设置页，回退应用详情页")
+            AppLog.logW("AppUpdateManager 无法打开安装未知应用设置页，回退应用详情页")
             val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             runCatching { context.startActivity(fallback) }
-                .onFailure { AppLog.w("AppUpdateManager 打开应用详情页失败：${it.message}") }
+                .onFailure { AppLog.logW("AppUpdateManager 打开应用详情页失败：${it.message}") }
         }
     }
 
@@ -192,7 +192,7 @@ object AppUpdateManager {
         onProgress: (downloaded: Long, total: Long, percent: Int) -> Unit,
         isCancelled: () -> Boolean
     ) {
-        AppLog.i("AppUpdateManager 开始下载更新包")
+        AppLog.logI("AppUpdateManager 开始下载更新包")
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.android.package-archive")
@@ -243,7 +243,7 @@ object AppUpdateManager {
                 throw DownloadCancelledException()
             }
             reportProgress(force = true)
-            AppLog.i("AppUpdateManager 更新包下载完成，共 $downloadedBytes 字节")
+            AppLog.logI("AppUpdateManager 更新包下载完成，共 $downloadedBytes 字节")
         }
     }
 
@@ -287,7 +287,7 @@ object AppUpdateManager {
         if (!installedSigners.containsAll(archiveSigners)) {
             error("下载的 APK 签名与已安装应用不一致")
         }
-        AppLog.i("AppUpdateManager APK 包名、版本与签名校验通过")
+        AppLog.logI("AppUpdateManager APK 包名、版本与签名校验通过")
     }
 
     private fun install(context: Context, apk: File) {
@@ -301,7 +301,7 @@ object AppUpdateManager {
         }
 
         val sessionId = installer.createSession(params)
-        AppLog.i("AppUpdateManager 创建安装会话：$sessionId")
+        AppLog.logI("AppUpdateManager 创建安装会话：$sessionId")
         val session = installer.openSession(sessionId)
         try {
             session.openWrite("base.apk", 0, apk.length()).use { output ->
@@ -317,9 +317,9 @@ object AppUpdateManager {
                 callbackFlags()
             )
             session.commit(callback.intentSender)
-            AppLog.i("AppUpdateManager 已提交安装会话：$sessionId")
+            AppLog.logI("AppUpdateManager 已提交安装会话：$sessionId")
         } catch (error: Exception) {
-            AppLog.e("AppUpdateManager 安装会话失败：${error.message}", error)
+            AppLog.logE("AppUpdateManager 安装会话失败：${error.message}", error)
             runCatching { session.abandon() }
             throw error
         } finally {

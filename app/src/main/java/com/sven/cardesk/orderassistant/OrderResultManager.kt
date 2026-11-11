@@ -93,7 +93,7 @@ internal class OrderResultManager(
      * 仍能按 START / LISTENING 结果继续原有流程（含行程结束恢复其它平台）。
      */
     fun onWindowSizeChanged(window: OrderAssistantWindow, state: OrderWindowState) {
-        AppLog.i(
+        AppLog.logI(
             "OrderResultManager 窗口尺寸变化，重置订单状态 pkg=${window.orderPackageName}"
         )
         synchronized(state) {
@@ -155,7 +155,7 @@ internal class OrderResultManager(
         if (groups.isEmpty()) return
         val packageName = window.orderPackageName ?: return
         val recheckKeepType = synchronized(state) { state.type }
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
@@ -185,7 +185,7 @@ internal class OrderResultManager(
         height: Int
     ) {
         val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
                     "textLength=${result.text.length}"
         )
@@ -212,7 +212,7 @@ internal class OrderResultManager(
             OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return
         // OCR 期间状态可能已经变化，本次结果作废。
         if (synchronized(state) { state.type } != recheckKeepType) return
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant OCR checkAgain pkg=$packageName expect=$expect " +
                     "type=${result.type} textLength=${result.text.length}"
         )
@@ -263,7 +263,7 @@ internal class OrderResultManager(
             )
             return
         }
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant OCR pkg=$packageName " +
                     "hash=${hashResult.hash} type=${result.type} " +
                     "textLength=${result.text.length} from=${result.fromType}"
@@ -307,7 +307,7 @@ internal class OrderResultManager(
         if (text.length <= 5 || text.contains("抢")) return
         if (hashResult.left > 0.2f) return
         if (abs(hashResult.left - hashResult.right) > 0.0001f) return
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant DIDI incoming popup pkg=$packageName " +
                     "left=${hashResult.left} right=${hashResult.right}"
         )
@@ -395,7 +395,7 @@ internal class OrderResultManager(
 
             typeChanged = result.type != previousType
 
-            AppLog.i(
+            AppLog.logI(
                 "OrderAssistant $packageName -> ${result.type} " +
                         "textLength=${result.text.length} rect=${result.rect}"
             )
@@ -480,7 +480,7 @@ internal class OrderResultManager(
         }
 
         if (newOrder) {
-            AppLog.i("OrderAssistantEngine 检测到新订单 pkg=$packageName，暂停其他平台听单")
+            AppLog.logI("OrderAssistantEngine 检测到新订单 pkg=$packageName，暂停其他平台听单")
             window.showOrderAssistantTip("接单助手 · 新订单，已暂停其他平台听单", true)
             playNewOrderTtsIfNeeded(window)
         }
@@ -497,7 +497,7 @@ internal class OrderResultManager(
 
         if (tripEnded) {
             MyMediaTTSHelper.stopNewOrderAlarm()
-            AppLog.i("OrderAssistantEngine 行程结束确认 pkg=$packageName，恢复其他平台听单")
+            AppLog.logI("OrderAssistantEngine 行程结束确认 pkg=$packageName，恢复其他平台听单")
             window.showOrderAssistantTip("接单助手 · 行程结束，恢复其他平台听单", false)
             startOtherListening(packageName)
         }
@@ -537,7 +537,7 @@ internal class OrderResultManager(
         if (type != OrderTypes.TYPE_START_NEW_ORDER &&
             type != OrderTypes.TYPE_ARRIVE_END
         ) {
-            AppLog.w("OrderAssistantEngine 媒体键确认失败，当前状态不可确认 type=$type")
+            AppLog.logW("OrderAssistantEngine 媒体键确认失败，当前状态不可确认 type=$type")
             host.enqueueOcrEvent(window, state, OrderTypes.FROM_WHOLE_PAGE)
             host.assistantContext?.let { ToastUtils.show(it, "订单状态识别中，请稍后重试") }
             return
@@ -625,7 +625,7 @@ internal class OrderResultManager(
             }
         }
         scheduleManageRetries(sourcePackage, OrderTypes.TYPE_LISTENING, stop = true)
-        AppLog.i("OrderAssistant stop other listening count=${others.size}")
+        AppLog.logI("OrderAssistant stop other listening count=${others.size}")
     }
 
     private fun startOtherListening(endedPackage: String) {
@@ -646,7 +646,7 @@ internal class OrderResultManager(
             }
         }
         scheduleManageRetries(endedPackage, OrderTypes.TYPE_NEED_START_LISTEN, stop = false)
-        AppLog.i("OrderAssistant start other listening count=${others.size}")
+        AppLog.logI("OrderAssistant start other listening count=${others.size}")
     }
 
     private fun requestManageExpectation(
@@ -732,7 +732,7 @@ internal class OrderResultManager(
                 MyMediaTTSHelper.TYPE_ONLINE_ERROR
             }
         )
-        AppLog.i("OrderAssistant manage failed expect=$expectType stop=$stop")
+        AppLog.logI("OrderAssistant manage failed expect=$expectType stop=$stop")
     }
 
     private fun clickPoint(
@@ -769,7 +769,7 @@ internal class OrderResultManager(
                             window.orderPackageName == OrderTypes.PACKAGE_WANSHUN_2)
         }
 
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant click pkg=${window.orderPackageName} " +
                     "type=${typeOverride ?: state.type} textLength=${text.length} rect=$targetRect"
         )

@@ -86,10 +86,10 @@ internal class LocalAdbClient(private val context: Context) {
 
                 connection = newConnection
                 serverSocket = socket
-                AppLog.i("$TAG 已连接 ADB $ADB_HOST:$ADB_PORT")
+                AppLog.logI("$TAG 已连接 ADB $ADB_HOST:$ADB_PORT")
                 return true
             } catch (error: Throwable) {
-                AppLog.w(
+                AppLog.logW(
                     "$TAG 连接 ADB $ADB_HOST:$ADB_PORT 失败：" + error.message +
                             "；请确认设备已开启网络 ADB 并授权本应用密钥"
                 )
@@ -105,7 +105,7 @@ internal class LocalAdbClient(private val context: Context) {
     fun isSuperServerRunning(): Boolean {
         val pid = runShell("pidof ${SuperServerConstants.PROCESS_NAME} 2>/dev/null").trim()
         if (pid.isNotEmpty() && pid != "0") {
-            AppLog.i("$TAG MySuperServer 已运行，pid=$pid")
+            AppLog.logI("$TAG MySuperServer 已运行，pid=$pid")
             return true
         }
         val byClass = runShell(
@@ -113,7 +113,7 @@ internal class LocalAdbClient(private val context: Context) {
                     "| grep -v grep | grep -v CLASSPATH | grep -v nohup"
         )
         if (byClass.contains(SuperServerConstants.SERVER_CLASS)) {
-            AppLog.i("$TAG MySuperServer 已运行（class 检测）")
+            AppLog.logI("$TAG MySuperServer 已运行（class 检测）")
             return true
         }
         val ps = runShell(
@@ -121,7 +121,7 @@ internal class LocalAdbClient(private val context: Context) {
         )
         val running = ps.contains(SuperServerConstants.PROCESS_NAME)
         if (running) {
-            AppLog.i("$TAG MySuperServer 已运行（ps 检测）去停止，重启MySuperServer")
+            AppLog.logI("$TAG MySuperServer 已运行（ps 检测）去停止，重启MySuperServer")
         }
         return running
     }
@@ -133,7 +133,7 @@ internal class LocalAdbClient(private val context: Context) {
     fun ensureServerJar(versionCode: Long, inputFactory: () -> InputStream): String? {
         synchronized(lock) {
             val jarBytes = runCatching { inputFactory().use { it.readBytes() } }.getOrElse {
-                AppLog.w("$TAG 读取本地 superserver.jar 失败：${it.message}")
+                AppLog.logW("$TAG 读取本地 superserver.jar 失败：${it.message}")
                 return null
             }
             val hash = jarHash(jarBytes)
@@ -141,11 +141,11 @@ internal class LocalAdbClient(private val context: Context) {
                 SuperServerConstants.REMOTE_JAR_PREFIX + versionCode + "_" + hash + ".jar"
             val exists = runShell("ls $remotePath 2>/dev/null").contains(remotePath)
             if (exists) {
-                AppLog.i("$TAG MySuperServer Jar 已存在：$remotePath")
+                AppLog.logI("$TAG MySuperServer Jar 已存在：$remotePath")
                 return remotePath
             }
 
-            AppLog.i("$TAG 推送 MySuperServer Jar 到 $remotePath")
+            AppLog.logI("$TAG 推送 MySuperServer Jar 到 $remotePath")
             runShell("rm -f ${SuperServerConstants.REMOTE_JAR_PREFIX}*.jar")
             val pushed = runCatching {
                 val conn = connection ?: throw IOException("ADB not connected")
@@ -155,7 +155,7 @@ internal class LocalAdbClient(private val context: Context) {
                 }
                 future.get(PUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             }.onFailure {
-                AppLog.w("$TAG 推送 MySuperServer Jar 失败：${it.message}")
+                AppLog.logW("$TAG 推送 MySuperServer Jar 失败：${it.message}")
             }.getOrDefault(false)
 
             if (!pushed) {
@@ -164,7 +164,7 @@ internal class LocalAdbClient(private val context: Context) {
                 return null
             }
             val verified = runShell("ls $remotePath 2>/dev/null").contains(remotePath)
-            AppLog.i("$TAG Jar 推送完成，verified=$verified，path=$remotePath")
+            AppLog.logI("$TAG Jar 推送完成，verified=$verified，path=$remotePath")
             return if (verified) remotePath else null
         }
     }
@@ -195,7 +195,7 @@ internal class LocalAdbClient(private val context: Context) {
                     "--nice-name=${SuperServerConstants.PROCESS_NAME} " +
                     "${SuperServerConstants.SERVER_CLASS} $packageName $token $userId ${Process.myUid()} " +
                     "</dev/null >/data/local/tmp/my_super_server.log 2>&1 &"
-            AppLog.i("$TAG 启动命令：$command")
+            AppLog.logI("$TAG 启动命令：$command")
             return try {
                 val stream = conn.open("shell:$command")
                 serverShell = stream
@@ -213,13 +213,13 @@ internal class LocalAdbClient(private val context: Context) {
                         Thread.currentThread().interrupt()
                     }
                     if (output.size() > 0) {
-                        AppLog.i("$TAG server shell: ${output.toString("UTF-8")}")
+                        AppLog.logI("$TAG server shell: ${output.toString("UTF-8")}")
                     }
                 }
-                AppLog.i("$TAG 已启动 MySuperServer：$remoteJar")
+                AppLog.logI("$TAG 已启动 MySuperServer：$remoteJar")
                 true
             } catch (error: Throwable) {
-                AppLog.w("$TAG 启动 MySuperServer 失败：${error.message}")
+                AppLog.logW("$TAG 启动 MySuperServer 失败：${error.message}")
                 false
             }
         }
@@ -231,7 +231,7 @@ internal class LocalAdbClient(private val context: Context) {
             val stream = try {
                 conn.open("shell:$command")
             } catch (error: Throwable) {
-                AppLog.w("$TAG open shell 失败：${error.message}")
+                AppLog.logW("$TAG open shell 失败：${error.message}")
                 return ""
             }
 
@@ -251,11 +251,11 @@ internal class LocalAdbClient(private val context: Context) {
             return try {
                 future.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (timeout: TimeoutException) {
-                AppLog.w("$TAG shell 超时：$command")
+                AppLog.logW("$TAG shell 超时：$command")
                 runCatching { stream.close() }
                 ""
             } catch (error: Throwable) {
-                AppLog.w("$TAG shell 失败：${error.message}")
+                AppLog.logW("$TAG shell 失败：${error.message}")
                 runCatching { stream.close() }
                 ""
             } finally {
@@ -292,14 +292,14 @@ internal class LocalAdbClient(private val context: Context) {
                 adbCrypto = it
                 return it
             }.onFailure {
-                AppLog.w("$TAG 读取 ADB 密钥失败，将重新生成：${it.message}")
+                AppLog.logW("$TAG 读取 ADB 密钥失败，将重新生成：${it.message}")
             }
         }
 
         val crypto = AdbCrypto.generateAdbKeyPair(base64)
         crypto.saveAdbKeyPair(privateKey, publicKey)
         adbCrypto = crypto
-        AppLog.i("$TAG 已生成 ADB 密钥：${privateKey.absolutePath}")
+        AppLog.logI("$TAG 已生成 ADB 密钥：${privateKey.absolutePath}")
         return crypto
     }
 }

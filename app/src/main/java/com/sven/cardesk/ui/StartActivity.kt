@@ -40,10 +40,10 @@ class StartActivity : AppCompatActivity() {
         preferences = DesktopPreferences(this)
 
         if (preferences.privacyAgreed) {
-            AppLog.i("StartActivity 已同意隐私协议，直接进入桌面")
+            AppLog.logI("StartActivity 已同意隐私协议，直接进入桌面")
             proceed()
         } else {
-            AppLog.i("StartActivity 首次启动，展示隐私协议弹窗")
+            AppLog.logI("StartActivity 首次启动，展示隐私协议弹窗")
             binding.startRoot.post { showPrivacyDialog() }
         }
     }
@@ -51,7 +51,7 @@ class StartActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        AppLog.i("StartActivity onNewIntent 复用已有入口")
+        AppLog.logI("StartActivity onNewIntent 复用已有入口")
         // 应用已在后台时，从桌面图标再次进入不应重建页面。
         if (preferences.privacyAgreed) {
             proceed()
@@ -71,12 +71,12 @@ class StartActivity : AppCompatActivity() {
                 dismissOnBack = false
             ),
             onCancel = {
-                AppLog.i("StartActivity 用户拒绝隐私协议，退出应用")
+                AppLog.logI("StartActivity 用户拒绝隐私协议，退出应用")
                 finishAffinity()
             },
             onConfirm = {
                 preferences.privacyAgreed = true
-                AppLog.i("StartActivity 用户同意隐私协议")
+                AppLog.logI("StartActivity 用户同意隐私协议")
                 proceed()
             }
         )
@@ -136,7 +136,7 @@ class StartActivity : AppCompatActivity() {
     private fun proceed() {
         if (proceeding) return
         proceeding = true
-        AppLog.i("StartActivity 开始初始化并跳转主页")
+        AppLog.logI("StartActivity 开始初始化并跳转主页")
         AppInitializer.initialize(this)
         // MainActivity 使用 singleTask：已存在时会被复用到前台，不会重建页面。
         startActivity(Intent(this, MainActivity::class.java))

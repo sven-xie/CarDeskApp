@@ -38,7 +38,7 @@ class InputClient(private val context: Context) {
             val port = runCatching {
                 ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
             }.getOrNull() ?: run {
-                AppLog.w("InputClient 启动失败：无法分配本地端口")
+                AppLog.logW("InputClient 启动失败：无法分配本地端口")
                 return false
             }
             val token = UUID.randomUUID().toString()
@@ -50,10 +50,10 @@ class InputClient(private val context: Context) {
                     .redirectErrorStream(true)
                     .start()
             }.getOrNull() ?: run {
-                AppLog.w("InputClient 启动失败：无法通过 su 启动输入服务进程")
+                AppLog.logW("InputClient 启动失败：无法通过 su 启动输入服务进程")
                 return false
             }
-            AppLog.i("InputClient 正在启动输入服务进程，端口=$port")
+            AppLog.logI("InputClient 正在启动输入服务进程，端口=$port")
             process = started
             Thread {
                 runCatching {
@@ -92,7 +92,7 @@ class InputClient(private val context: Context) {
             }
             if (client == null) {
                 Log.w(TAG, "Input server did not start")
-                AppLog.w("InputClient 启动失败：输入服务在 ${SERVER_START_TIMEOUT_MS}ms 内未监听端口 $port")
+                AppLog.logW("InputClient 启动失败：输入服务在 ${SERVER_START_TIMEOUT_MS}ms 内未监听端口 $port")
                 stopLocked()
                 return false
             }
@@ -106,11 +106,11 @@ class InputClient(private val context: Context) {
                 output = stream
                 connected = true
                 Log.d(TAG, "Input server connected on port $port")
-                AppLog.i("InputClient 输入服务连接已建立，端口=$port")
+                AppLog.logI("InputClient 输入服务连接已建立，端口=$port")
                 true
             }.getOrElse {
                 Log.w(TAG, "Unable to handshake with input server", it)
-                AppLog.e("InputClient 输入服务握手失败，端口=$port", it)
+                AppLog.logE("InputClient 输入服务握手失败，端口=$port", it)
                 runCatching { client.close() }
                 stopLocked()
                 false
@@ -249,7 +249,7 @@ class InputClient(private val context: Context) {
         runCatching { process?.destroy() }
         process = null
         if (wasConnected) {
-            AppLog.i("InputClient 输入服务连接已断开")
+            AppLog.logI("InputClient 输入服务连接已断开")
         }
     }
 

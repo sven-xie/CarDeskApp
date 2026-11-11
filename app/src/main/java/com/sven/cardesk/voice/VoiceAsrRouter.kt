@@ -67,7 +67,7 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
 
             override fun onError(code: Int, message: String) {
                 if (engine === huaweiEngine && shouldFallbackToSherpa(code)) {
-                    AppLog.w(
+                    AppLog.logW(
                         "VoiceAsrRouter 华为识别失败 code=$code message=$message，" +
                                 "切换到 sherpa 本地流式识别"
                     )

@@ -97,17 +97,17 @@ class VoiceAssistantService : Service() {
         tts.init()
         startForegroundCompat()
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
-            AppLog.w("VoiceAssistantService 启动条件不满足（未启用或缺少麦克风权限）")
+            AppLog.logW("VoiceAssistantService 启动条件不满足（未启用或缺少麦克风权限）")
             stopSelf()
             return
         }
         if (!canListen()) {
             // 麦克风正被接单助手占用：保持服务存活，等待 VoiceAssistantBus 通知后恢复。
             suspendedByExternalMic = true
-            AppLog.i("VoiceAssistantService 麦克风被占用，等待释放后开始本地唤醒")
+            AppLog.logI("VoiceAssistantService 麦克风被占用，等待释放后开始本地唤醒")
             return
         }
-        AppLog.i("VoiceAssistantService 启动，开始本地唤醒监听")
+        AppLog.logI("VoiceAssistantService 启动，开始本地唤醒监听")
         scheduleWake(START_DELAY_MS)
     }
 
@@ -117,7 +117,7 @@ class VoiceAssistantService : Service() {
             return START_STICKY
         }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
-            AppLog.w("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
+            AppLog.logW("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -134,7 +134,7 @@ class VoiceAssistantService : Service() {
      * 模型是进程级单例，不做重建，避免 ncnn 二次加载崩溃。
      */
     private fun reloadVoiceAssistantConfig() {
-        AppLog.i(
+        AppLog.logI(
             "VoiceAssistantService 重新加载配置 wakeWord=${preferences.voiceAssistantWakeWord} " +
                     "sensitivity=${preferences.voiceAssistantWakeSensitivity}"
         )
@@ -158,7 +158,7 @@ class VoiceAssistantService : Service() {
     }
 
     override fun onDestroy() {
-        AppLog.i("VoiceAssistantService 销毁")
+        AppLog.logI("VoiceAssistantService 销毁")
         VoiceAssistantBus.removeMicBusyListener(micBusyListener)
         mainHandler.removeCallbacksAndMessages(null)
         aiJob?.cancel()
@@ -210,7 +210,7 @@ class VoiceAssistantService : Service() {
     }
 
     private fun handleWakeEngineError(message: String) {
-        AppLog.w("VoiceAssistantService 本地唤醒引擎异常：$message")
+        AppLog.logW("VoiceAssistantService 本地唤醒引擎异常：$message")
         SherpaKwsEngine.stop()
         state = State.IDLE
         startRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -230,7 +230,7 @@ class VoiceAssistantService : Service() {
     private fun triggerWake() {
         if (state != State.WAKE) return
         state = State.WAKING
-        AppLog.i("VoiceAssistantService 唤醒命中")
+        AppLog.logI("VoiceAssistantService 唤醒命中")
         // 先暂停视频 / 音乐，再开始唤醒应答和指令识别，避免扬声器声音被识别。
         audioFocus.request()
         SherpaKwsEngine.stop()
@@ -267,7 +267,7 @@ class VoiceAssistantService : Service() {
         val runnable = Runnable {
             commandWatchdog = null
             if (state != State.COMMAND) return@Runnable
-            AppLog.i("VoiceAssistantService 指令识别超时")
+            AppLog.logI("VoiceAssistantService 指令识别超时")
             commandEngine.stop()
             showCommandOutcome(null)
         }
@@ -297,7 +297,7 @@ class VoiceAssistantService : Service() {
 
         override fun onError(code: Int, message: String) {
             if (state != State.COMMAND) return
-            AppLog.w("VoiceAssistantService 指令识别失败 code=$code message=$message")
+            AppLog.logW("VoiceAssistantService 指令识别失败 code=$code message=$message")
             if (code == VoiceAsrErrors.ERROR_NO_UNDERSTAND) {
                 showCommandOutcome(null)
             } else {
@@ -391,7 +391,7 @@ class VoiceAssistantService : Service() {
             suspendedByExternalMic = true
             when (state) {
                 State.WAKE, State.WAKING, State.COMMAND -> {
-                    AppLog.i("VoiceAssistantService 接单助手占用麦克风，暂停语音助手")
+                    AppLog.logI("VoiceAssistantService 接单助手占用麦克风，暂停语音助手")
                     startRunnable?.let { mainHandler.removeCallbacks(it) }
                     startRunnable = null
                     audioFocus.abandon()
@@ -407,7 +407,7 @@ class VoiceAssistantService : Service() {
         } else {
             if (!suspendedByExternalMic) return
             suspendedByExternalMic = false
-            AppLog.i("VoiceAssistantService 麦克风已释放，恢复本地唤醒")
+            AppLog.logI("VoiceAssistantService 麦克风已释放，恢复本地唤醒")
             if (state == State.IDLE) {
                 scheduleWake(EXTERNAL_MIC_RESUME_DELAY_MS)
             }
@@ -522,7 +522,7 @@ class VoiceAssistantService : Service() {
         /** 在权限和开关允许时启动语音助手服务。 */
         fun start(context: Context) {
             if (!hasMicPermission(context)) {
-                AppLog.w("VoiceAssistantService 缺少麦克风权限，暂不启动")
+                AppLog.logW("VoiceAssistantService 缺少麦克风权限，暂不启动")
                 return
             }
             runCatching {
@@ -531,7 +531,7 @@ class VoiceAssistantService : Service() {
                     Intent(context, VoiceAssistantService::class.java)
                 )
             }.onFailure {
-                AppLog.w("VoiceAssistantService 启动失败：${it.message}")
+                AppLog.logW("VoiceAssistantService 启动失败：${it.message}")
             }
         }
 
@@ -549,7 +549,7 @@ class VoiceAssistantService : Service() {
                     Intent(context, VoiceAssistantService::class.java).setAction(ACTION_RELOAD)
                 )
             }.onFailure {
-                AppLog.w("VoiceAssistantService 重载配置失败：${it.message}")
+                AppLog.logW("VoiceAssistantService 重载配置失败：${it.message}")
             }
         }
 

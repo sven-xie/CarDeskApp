@@ -2,8 +2,6 @@ package com.sven.cardesk.core.trafficlight
 
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.member.MemberApi
-import com.sven.cardesk.member.MemberConfig
-import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.TrafficActiveData
 import com.sven.cardesk.member.TrafficActiveRequest
 
@@ -38,16 +36,16 @@ object TrafficLightRepository {
         val envelope = runCatching {
             MemberApi.create().activeTraffic(TrafficActiveRequest(deviceUUID))
         }.onFailure {
-            AppLog.w("TrafficLightRepository 激活红绿灯服务失败：${it.message}")
+            AppLog.logW("TrafficLightRepository 激活红绿灯服务失败：${it.message}")
         }.getOrNull()
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
-            AppLog.w(
+            AppLog.logW(
                 "TrafficLightRepository 激活红绿灯服务无效：" +
                         "code=${envelope?.code} msg=${envelope?.msg}"
             )
         } else {
-            AppLog.i(
+            AppLog.logI(
                 "TrafficLightRepository 红绿灯服务激活成功：" +
                         "deviceId=${data.deviceId} expireTime=${data.expireTime}"
             )

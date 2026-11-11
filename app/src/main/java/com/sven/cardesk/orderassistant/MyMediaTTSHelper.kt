@@ -90,7 +90,7 @@ object MyMediaTTSHelper {
             appContext = application
             audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             tts = TextToSpeech(application) { status -> onTtsInit(status) }
-            AppLog.i("MyMediaTTSHelper init")
+            AppLog.logI("MyMediaTTSHelper init")
         }
     }
 
@@ -113,11 +113,11 @@ object MyMediaTTSHelper {
         mainHandler.post {
             if (currentType == TYPE_NEW_ORDER && isPlaying) {
                 // 新订单警示循环播放期间，不插入其它语音，避免打断警示。
-                AppLog.i("MyMediaTTSHelper 新订单警示播放中，忽略 type=$type")
+                AppLog.logI("MyMediaTTSHelper 新订单警示播放中，忽略 type=$type")
                 return@post
             }
             if (text.isBlank() && rawResFor(type, text) == 0) {
-                AppLog.i("MyMediaTTSHelper 跳过空语音 type=$type")
+                AppLog.logI("MyMediaTTSHelper 跳过空语音 type=$type")
                 return@post
             }
             queue.addLast(Item(type, text, volume.coerceIn(0f, 1f)))
@@ -132,10 +132,10 @@ object MyMediaTTSHelper {
         mainHandler.post {
             val removed = queue.removeAll { it.type == TYPE_NEW_ORDER }
             if (currentType == TYPE_NEW_ORDER) {
-                AppLog.i("MyMediaTTSHelper 停止新订单警示")
+                AppLog.logI("MyMediaTTSHelper 停止新订单警示")
                 stopPlayback(clearQueue = false)
             } else if (removed) {
-                AppLog.i("MyMediaTTSHelper 移除排队中的新订单警示")
+                AppLog.logI("MyMediaTTSHelper 移除排队中的新订单警示")
             }
         }
     }
@@ -159,7 +159,7 @@ object MyMediaTTSHelper {
             ttsReady = false
             appContext = null
             audioManager = null
-            AppLog.i("MyMediaTTSHelper shutdown")
+            AppLog.logI("MyMediaTTSHelper shutdown")
         }
     }
 
@@ -170,7 +170,7 @@ object MyMediaTTSHelper {
             val engine = tts ?: return@post
             if (status != TextToSpeech.SUCCESS) {
                 ttsReady = false
-                AppLog.w("MyMediaTTSHelper TTS init failed status=$status")
+                AppLog.logW("MyMediaTTSHelper TTS init failed status=$status")
                 return@post
             }
             val languageResult = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
@@ -198,7 +198,7 @@ object MyMediaTTSHelper {
             })
             ttsReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
                     languageResult != TextToSpeech.LANG_NOT_SUPPORTED
-            AppLog.i("MyMediaTTSHelper TTS init success ready=$ttsReady result=$languageResult")
+            AppLog.logI("MyMediaTTSHelper TTS init success ready=$ttsReady result=$languageResult")
         }
     }
 
@@ -220,12 +220,12 @@ object MyMediaTTSHelper {
             return
         }
         if (item.text.isBlank()) {
-            AppLog.w("MyMediaTTSHelper 跳过空文案 type=${item.type}")
+            AppLog.logW("MyMediaTTSHelper 跳过空文案 type=${item.type}")
             finishPlayback()
             return
         }
         if (!ttsReady) {
-            AppLog.w("MyMediaTTSHelper TTS 未就绪，跳过 type=${item.type}")
+            AppLog.logW("MyMediaTTSHelper TTS 未就绪，跳过 type=${item.type}")
             finishPlayback()
             return
         }
@@ -271,7 +271,7 @@ object MyMediaTTSHelper {
                 }
                 engine.synthesizeToFile(item.text, params, file, utteranceId)
             }.onFailure {
-                AppLog.w("MyMediaTTSHelper TTS 合成异常：$it")
+                AppLog.logW("MyMediaTTSHelper TTS 合成异常：$it")
             }.getOrDefault(TextToSpeech.ERROR)
 
             mainHandler.post {
@@ -280,7 +280,7 @@ object MyMediaTTSHelper {
                     return@post
                 }
                 if (result != TextToSpeech.SUCCESS) {
-                    AppLog.w("MyMediaTTSHelper TTS 合成失败 result=$result")
+                    AppLog.logW("MyMediaTTSHelper TTS 合成失败 result=$result")
                     cancelSynthTimeout()
                     clearPendingSynth(deleteFile = true)
                     finishPlayback()
@@ -293,7 +293,7 @@ object MyMediaTTSHelper {
         cancelSynthTimeout()
         val runnable = Runnable {
             if (token != synthToken) return@Runnable
-            AppLog.w("MyMediaTTSHelper TTS 合成超时 type=${item.type}")
+            AppLog.logW("MyMediaTTSHelper TTS 合成超时 type=${item.type}")
             runCatching { engine.stop() }
             clearPendingSynth(deleteFile = true)
             finishPlayback()
@@ -311,7 +311,7 @@ object MyMediaTTSHelper {
         pendingFile = null
         pendingUtteranceId = null
         if (item == null || file == null || !file.exists()) {
-            AppLog.w("MyMediaTTSHelper TTS 输出文件不存在")
+            AppLog.logW("MyMediaTTSHelper TTS 输出文件不存在")
             finishPlayback()
             return
         }
@@ -327,7 +327,7 @@ object MyMediaTTSHelper {
     private fun onSynthError(utteranceId: String?) {
         if (utteranceId != null && utteranceId != pendingUtteranceId) return
         if (pendingUtteranceId == null) return
-        AppLog.w("MyMediaTTSHelper TTS 合成错误 utteranceId=$utteranceId")
+        AppLog.logW("MyMediaTTSHelper TTS 合成错误 utteranceId=$utteranceId")
         cancelSynthTimeout()
         clearPendingSynth(deleteFile = true)
         finishPlayback()
@@ -389,17 +389,17 @@ object MyMediaTTSHelper {
             }
             player.setOnCompletionListener { finishPlayback() }
             player.setOnErrorListener { _, what, extra ->
-                AppLog.w("MyMediaTTSHelper 播放错误 what=$what extra=$extra")
+                AppLog.logW("MyMediaTTSHelper 播放错误 what=$what extra=$extra")
                 finishPlayback()
                 true
             }
             player.start()
-            AppLog.i("MyMediaTTSHelper 播放 type=$type loop=$isLoop")
+            AppLog.logI("MyMediaTTSHelper 播放 type=$type loop=$isLoop")
             if (type == TYPE_NEW_ORDER) {
                 scheduleNewOrderAlarmTimeout()
             }
         } catch (t: Throwable) {
-            AppLog.w("MyMediaTTSHelper 播放异常：$t")
+            AppLog.logW("MyMediaTTSHelper 播放异常：$t")
             finishPlayback()
         }
     }
@@ -478,14 +478,14 @@ object MyMediaTTSHelper {
             (max * 0.55f).toInt().coerceAtLeast(oldStreamVolume)
         }
         runCatching { manager.setStreamVolume(STREAM_TYPE, target, 0) }
-        AppLog.i("MyMediaTTSHelper 音量调整 type=$type volume=$target old=$oldStreamVolume")
+        AppLog.logI("MyMediaTTSHelper 音量调整 type=$type volume=$target old=$oldStreamVolume")
     }
 
     private fun restoreVolume() {
         val manager = audioManager ?: return
         if (oldStreamVolume < 0) return
         runCatching { manager.setStreamVolume(STREAM_TYPE, oldStreamVolume, 0) }
-        AppLog.i("MyMediaTTSHelper 音量恢复 volume=$oldStreamVolume")
+        AppLog.logI("MyMediaTTSHelper 音量恢复 volume=$oldStreamVolume")
         oldStreamVolume = -1
     }
 
@@ -494,7 +494,7 @@ object MyMediaTTSHelper {
         val runnable = Runnable {
             newOrderAlarmRunnable = null
             if (currentType == TYPE_NEW_ORDER) {
-                AppLog.i("MyMediaTTSHelper 新订单警示超时停止")
+                AppLog.logI("MyMediaTTSHelper 新订单警示超时停止")
                 stopPlayback(clearQueue = false)
             }
         }

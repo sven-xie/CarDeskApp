@@ -55,11 +55,11 @@ object SecondaryDisplayManager {
 
     fun getDisplayInfo(context: Context): DisplayInfo? {
         val display = getSecondaryDisplay(context) ?: run {
-            AppLog.w("SecondaryDisplayManager 未找到可用的副屏")
+            AppLog.logW("SecondaryDisplayManager 未找到可用的副屏")
             return null
         }
         val metrics = displayMetrics(context, display)
-        AppLog.i(
+        AppLog.logI(
             "SecondaryDisplayManager 找到副屏 ${display.name} " +
                     "displayId=${display.displayId} ${metrics.widthPixels}x${metrics.heightPixels}"
         )
@@ -80,23 +80,23 @@ object SecondaryDisplayManager {
         val packageManager = context.packageManager
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
             ?: run {
-                AppLog.w("SecondaryDisplayManager 未找到 $packageName 的启动 Intent")
+                AppLog.logW("SecondaryDisplayManager 未找到 $packageName 的启动 Intent")
                 return LaunchResult.NoLaunchIntent
             }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         val display = getSecondaryDisplay(context)
         if (display == null) {
-            AppLog.w("SecondaryDisplayManager 未找到副屏，无法启动 $packageName")
+            AppLog.logW("SecondaryDisplayManager 未找到副屏，无法启动 $packageName")
             return if (isDebuggable(context)) {
                 runCatching { context.startActivity(launchIntent) }
                     .fold(
                         onSuccess = {
-                            AppLog.i("SecondaryDisplayManager 副屏缺失，已在主屏启动 $packageName（调试包）")
+                            AppLog.logI("SecondaryDisplayManager 副屏缺失，已在主屏启动 $packageName（调试包）")
                             LaunchResult.LaunchedPrimaryDebug(label)
                         },
                         onFailure = {
-                            AppLog.e("SecondaryDisplayManager 启动 $packageName 失败", it)
+                            AppLog.logE("SecondaryDisplayManager 启动 $packageName 失败", it)
                             LaunchResult.Failed(it.message ?: "Unable to start app")
                         }
                     )
@@ -111,11 +111,11 @@ object SecondaryDisplayManager {
 
         return runCatching {
             context.startActivity(launchIntent, options.toBundle())
-            AppLog.i("SecondaryDisplayManager 启动 $packageName 到副屏 ${display.name}")
+            AppLog.logI("SecondaryDisplayManager 启动 $packageName 到副屏 ${display.name}")
             LaunchResult.LaunchedSecondary(display.name)
         }.getOrElse {
             Log.w(TAG, "Unable to launch $packageName on display ${display.displayId}", it)
-            AppLog.e(
+            AppLog.logE(
                 "SecondaryDisplayManager 启动 $packageName 到副屏 ${display.displayId} 失败",
                 it
             )
@@ -233,7 +233,7 @@ object SecondaryDisplayManager {
         }
         if (moved > 0) {
             Log.i(TAG, "Moved $moved task(s) of $packageName to display $displayId")
-            AppLog.i(
+            AppLog.logI(
                 "SecondaryDisplayManager 固定 $packageName 的任务到副屏 displayId=$displayId，" +
                         "迁移 $moved/${tasks.size} 个任务"
             )
@@ -242,7 +242,7 @@ object SecondaryDisplayManager {
             val now = System.currentTimeMillis()
             if (now - lastPinFailureLogAt >= PIN_FAILURE_LOG_INTERVAL_MS) {
                 lastPinFailureLogAt = now
-                AppLog.w(
+                AppLog.logW(
                     "SecondaryDisplayManager 固定 $packageName 的任务失败，" +
                             "displayId=$displayId 仍有 ${tasks.size} 个任务停留在默认屏幕"
                 )
@@ -278,7 +278,7 @@ object SecondaryDisplayManager {
                     method.parameterTypes[0] == Int::class.javaPrimitiveType &&
                     method.parameterTypes[1] == Int::class.javaPrimitiveType
         } ?: run {
-            AppLog.w(
+            AppLog.logW(
                 "SecondaryDisplayManager 迁移任务 taskId=$taskId 失败，" +
                         "当前系统缺少 moveRootTaskToDisplay"
             )

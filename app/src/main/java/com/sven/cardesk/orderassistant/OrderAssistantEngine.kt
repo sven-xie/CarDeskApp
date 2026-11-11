@@ -119,7 +119,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             running = false
             voiceManager?.stop()
             hideStatusBars()
-            AppLog.w("OrderAssistantEngine 助手未启用，跳过启动")
+            AppLog.logW("OrderAssistantEngine 助手未启用，跳过启动")
             return
         }
         AccessibilityServiceHelper.getInstance().init()
@@ -142,14 +142,14 @@ object OrderAssistantEngine : OrderAssistantHost {
             OrderAccessibilityHelper.ensureEnabled(application)
         }
         refreshStatusBars()
-        AppLog.i("OrderAssistantEngine started")
+        AppLog.logI("OrderAssistantEngine started")
     }
 
     /** 接收复制管线（RemoteRobotOrderHelper -> RemoteAdbManager）上报的状态。 */
     private fun onCopiedRobotOrderStatus(bean: MyRobotOrderBean) {
         if (!running || !isAssistantEnabled()) return
         val packageName = bean.packageName ?: return
-        AppLog.i("OrderAssistantEngine 收到复制管线状态 pkg=$packageName type=${bean.type}")
+        AppLog.logI("OrderAssistantEngine 收到复制管线状态 pkg=$packageName type=${bean.type}")
         mainHandler.post {
             val window = findWindow(packageName) ?: return@post
             val state = synchronized(stateLock) { states[window] } ?: return@post
@@ -193,7 +193,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         MyMediaTTSHelper.stop()
         voiceManager?.stop()
         hideStatusBars()
-        AppLog.i("OrderAssistantEngine stopped")
+        AppLog.logI("OrderAssistantEngine stopped")
     }
 
     fun isRunning(): Boolean = running
@@ -250,7 +250,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             window.orderSetRoiHashListener(null)
         }
         resultManager.reset()
-        AppLog.i("OrderAssistantEngine 助手已关闭，清理窗口状态")
+        AppLog.logI("OrderAssistantEngine 助手已关闭，清理窗口状态")
         if (USE_COPIED_PIPELINE) {
             RemoteAdbManager.getInstance().setRobotOrderStatusListener(null)
             RobotOrderBridge.syncSettings(enabled = false, disabledPackages = emptySet())
@@ -271,7 +271,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     fun registerWindow(window: OrderAssistantWindow) {
         if (!windows.contains(window)) windows.add(window)
-        AppLog.i("OrderAssistantEngine 注册窗口 pkg=${window.orderPackageName}")
+        AppLog.logI("OrderAssistantEngine 注册窗口 pkg=${window.orderPackageName}")
         synchronized(stateLock) {
             val packageName = window.orderPackageName
             if (packageName != null && OrderTypes.isDriverApp(packageName)) {
@@ -297,7 +297,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     fun unregisterWindow(window: OrderAssistantWindow) {
         window.orderSetRoiHashListener(null)
         windows.remove(window)
-        AppLog.i("OrderAssistantEngine 注销窗口 pkg=${window.orderPackageName}")
+        AppLog.logI("OrderAssistantEngine 注销窗口 pkg=${window.orderPackageName}")
         val removed = synchronized(stateLock) { states.remove(window) }
         removed?.let {
             roiHashManager.reset(it)
@@ -310,7 +310,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     }
 
     fun onWindowAppChanged(window: OrderAssistantWindow) {
-        AppLog.i("OrderAssistantEngine 窗口应用切换 pkg=${window.orderPackageName}")
+        AppLog.logI("OrderAssistantEngine 窗口应用切换 pkg=${window.orderPackageName}")
         val previous = synchronized(stateLock) {
             val old = states.remove(window)
             val packageName = window.orderPackageName
@@ -342,7 +342,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (USE_COPIED_PIPELINE) return
         val state = stateOf(window) ?: return
         if (!state.isDriverApp) return
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistantEngine 窗口尺寸变化，重置接单助手 pkg=${window.orderPackageName} " +
                     "size=${window.orderWidth}x${window.orderHeight}"
         )
@@ -440,7 +440,7 @@ object OrderAssistantEngine : OrderAssistantHost {
                         lastMediaNextAt = now
                         if (mediaNextCount >= 2) {
                             mediaNextCount = 0
-                            AppLog.i("OrderAssistantEngine 媒体键双击，自动确认当前订单")
+                            AppLog.logI("OrderAssistantEngine 媒体键双击，自动确认当前订单")
                             resultManager.autoConfirmCurrentOrder()
                         }
                     }
@@ -454,7 +454,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             KeyEvent.KEYCODE_MEDIA_PAUSE,
             KeyEvent.KEYCODE_MEDIA_STOP -> {
                 if (action == KeyEvent.ACTION_DOWN) {
-                    AppLog.i("OrderAssistantEngine 媒体键 $keyCode 触发语音输入")
+                    AppLog.logI("OrderAssistantEngine 媒体键 $keyCode 触发语音输入")
                     triggerVoiceInput(manual = true)
                 }
                 return true
@@ -484,14 +484,14 @@ object OrderAssistantEngine : OrderAssistantHost {
         val manager = voiceManager ?: return
         if (manager.isListening()) {
             manager.stop()
-            AppLog.i("OrderAssistantEngine 取消当前语音输入")
+            AppLog.logI("OrderAssistantEngine 取消当前语音输入")
             window.showOrderAssistantTip("接单助手 · 已取消语音输入", false)
             return
         }
         val now = System.currentTimeMillis()
         if (manual && now - lastVoiceAt < 1_500L) return
         lastVoiceAt = now
-        AppLog.i("OrderAssistantEngine 启动语音输入 manual=$manual")
+        AppLog.logI("OrderAssistantEngine 启动语音输入 manual=$manual")
         window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
         manager.start(
             onPartial = { text ->
@@ -522,10 +522,10 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (packageName != null && accessibility != null &&
             accessibility.setTextForPackage(packageName, digits)
         ) {
-            AppLog.i("OrderAssistantEngine 已通过无障碍直接写入尾号")
+            AppLog.logI("OrderAssistantEngine 已通过无障碍直接写入尾号")
             return
         }
-        AppLog.i("OrderAssistantEngine 无障碍写入不可用，降级为按键注入尾号")
+        AppLog.logI("OrderAssistantEngine 无障碍写入不可用，降级为按键注入尾号")
         for (ch in digits) {
             val digit = ch - '0'
             if (digit in 0..9) {
@@ -568,7 +568,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             return
         }
 
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistant roiHash changed pkg=${window.orderPackageName} " +
                     "hash=$roiHash type=$currentType"
         )
@@ -624,7 +624,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             }
             detectHandler.removeCallbacks(detectRunnable)
             detectHandler.postDelayed(detectRunnable, finalDelayTime)
-            AppLog.i(
+            AppLog.logI(
                 "OrderAssistant scheduleBottomDetect " +
                         "hash=${state.lastRoiHash} type=${state.type}"
             )
@@ -717,7 +717,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             // 整页 / 手机尾号 / 二次确认由用户动作触发，优先处理。
             ocrEventQueue.offerFirst(entry)
         }
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistantEngine enqueueOcrEvent pkg=$packageName " +
                     "fromType=$fromType expect=$expectType size=${ocrEventQueue.size}"
         )
@@ -748,13 +748,13 @@ object OrderAssistantEngine : OrderAssistantHost {
                     Thread.currentThread().interrupt()
                     break
                 } catch (t: Throwable) {
-                    AppLog.w("OrderAssistantEngine OCR 队列读取失败：$t")
+                    AppLog.logW("OrderAssistantEngine OCR 队列读取失败：$t")
                     continue
                 }
                 try {
                     handleOcrEvent(entry)
                 } catch (t: Throwable) {
-                    AppLog.e("OrderAssistantEngine OCR 处理失败", t)
+                    AppLog.logE("OrderAssistantEngine OCR 处理失败", t)
                 }
             }
         }, "OrderAssistant-OCR")
@@ -775,7 +775,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         val window = entry.window ?: findWindow(entry.packageName) ?: return
         val state = entry.state ?: synchronized(stateLock) { states[window] } ?: return
         if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) {
-            AppLog.i(
+            AppLog.logI(
                 "OrderAssistantEngine 窗口布局已变化，丢弃旧 OCR 事件 " +
                         "pkg=${entry.packageName} fromType=${entry.fromType}"
             )
@@ -785,7 +785,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             state.type
         }
         if (window.orderWidth <= 0 || window.orderHeight <= 0) return
-        AppLog.i(
+        AppLog.logI(
             "OrderAssistantEngine OCR start pkg=${entry.packageName} fromType=${entry.fromType} " +
                     "fullPage=${entry.fullPage} waitMs=${System.currentTimeMillis() - entry.requestAt}"
         )
@@ -793,7 +793,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
         val frame = window.orderCaptureOcrFrame(entry.fullPage)
         if (frame == null) {
-            AppLog.w("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} fromType=${entry.fromType}")
+            AppLog.logW("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} fromType=${entry.fromType}")
             synchronized(state) { state.lastRoiHash = -1f }
             return
         }
@@ -819,7 +819,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
         val bitmap = frame.bitmap
         try {
-            AppLog.w("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
+            AppLog.logW("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
             val width = window.orderWidth
             val height = window.orderHeight
             synchronized(state) {
@@ -856,13 +856,13 @@ object OrderAssistantEngine : OrderAssistantHost {
             if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) return
             if (synchronized(state) { state.type } != recheckKeepType) return
 
-            AppLog.i("OrderAssistantEngine OCR result mapped=$mapped")
+            AppLog.logI("OrderAssistantEngine OCR result mapped=$mapped")
             // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
             resultManager.dealWithOcrText(
                 entry, window, state, mapped, frame.hash, frame.ocrRect, width, height
             )
         } catch (t: Throwable) {
-            AppLog.e("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
+            AppLog.logE("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
@@ -923,7 +923,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         val manager = voiceManager ?: return
         if (manager.isListening()) return
         lastVoiceAt = now
-        AppLog.i("OrderAssistantEngine 手机尾号提示触发自动语音输入")
+        AppLog.logI("OrderAssistantEngine 手机尾号提示触发自动语音输入")
         manager.start(
             onPartial = { text ->
                 window.showOrderAssistantTip("接单助手 · 正在识别：$text", false)

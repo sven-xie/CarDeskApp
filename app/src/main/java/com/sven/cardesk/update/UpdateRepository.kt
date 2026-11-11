@@ -26,26 +26,26 @@ object UpdateRepository {
     }
 
     suspend fun check(context: Context): CheckResult = withContext(Dispatchers.IO) {
-        AppLog.i("UpdateRepository 开始检查更新")
+        AppLog.logI("UpdateRepository 开始检查更新")
         val config = MemberRepository.loadConfig() ?: run {
-            AppLog.w("UpdateRepository 读取 my_car_config 失败")
+            AppLog.logW("UpdateRepository 读取 my_car_config 失败")
             return@withContext CheckResult.Failed
         }
         val update = config.update
         if (update == null) {
-            AppLog.i("UpdateRepository 服务端未配置 update 节点")
+            AppLog.logI("UpdateRepository 服务端未配置 update 节点")
             return@withContext CheckResult.NotConfigured
         }
         if (update.versionCode <= 0L) {
-            AppLog.i("UpdateRepository 服务端未配置有效版本号")
+            AppLog.logI("UpdateRepository 服务端未配置有效版本号")
             return@withContext CheckResult.NotConfigured
         }
         val downloadUrl = update.downloadUrl?.trim().orEmpty()
         if (downloadUrl.isEmpty()) {
-            AppLog.w("UpdateRepository 新版本缺少下载地址，忽略本次更新")
+            AppLog.logW("UpdateRepository 新版本缺少下载地址，忽略本次更新")
             return@withContext CheckResult.NotConfigured
         }
-        AppLog.i(
+        AppLog.logI(
             "UpdateRepository 更新配置：versionCode=${update.versionCode} " +
                     "forceVersionCode=${update.forceVersionCode}"
         )

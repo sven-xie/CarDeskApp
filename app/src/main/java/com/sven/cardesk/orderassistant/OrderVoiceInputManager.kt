@@ -37,9 +37,9 @@ class OrderVoiceInputManager(context: Context) {
     ) {
         mainHandler.post {
             if (listening) return@post
-            AppLog.i("OrderVoiceInputManager 启动语音输入")
+            AppLog.logI("OrderVoiceInputManager 启动语音输入")
             if (!isAvailable()) {
-                AppLog.w("OrderVoiceInputManager 语音识别服务不可用")
+                AppLog.logW("OrderVoiceInputManager 语音识别服务不可用")
                 onError("当前车机未安装语音识别服务")
                 return@post
             }
@@ -49,7 +49,7 @@ class OrderVoiceInputManager(context: Context) {
                 SpeechRecognizer.createSpeechRecognizer(appContext)
             }.getOrNull()
             if (created == null) {
-                AppLog.e("OrderVoiceInputManager 语音识别器创建失败")
+                AppLog.logE("OrderVoiceInputManager 语音识别器创建失败")
                 onError("语音识别初始化失败")
                 return@post
             }
@@ -58,7 +58,7 @@ class OrderVoiceInputManager(context: Context) {
             created.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     listening = true
-                    AppLog.i("OrderVoiceInputManager 麦克风就绪，等待用户说话")
+                    AppLog.logI("OrderVoiceInputManager 麦克风就绪，等待用户说话")
                 }
 
                 override fun onBeginningOfSpeech() = Unit
@@ -81,10 +81,10 @@ class OrderVoiceInputManager(context: Context) {
                         ?.firstOrNull()
                         .orEmpty()
                     if (text.isBlank()) {
-                        AppLog.w("OrderVoiceInputManager 语音识别结果为空")
+                        AppLog.logW("OrderVoiceInputManager 语音识别结果为空")
                         onError("没有听清，请再说一次")
                     } else {
-                        AppLog.i("OrderVoiceInputManager 语音识别完成，文本长度=${text.length}")
+                        AppLog.logI("OrderVoiceInputManager 语音识别完成，文本长度=${text.length}")
                         onResult(text)
                     }
                 }
@@ -92,7 +92,7 @@ class OrderVoiceInputManager(context: Context) {
                 override fun onError(error: Int) {
                     listening = false
                     VoiceAssistantBus.setExternalMicBusy(false)
-                    AppLog.w("OrderVoiceInputManager 语音识别出错 error=$error")
+                    AppLog.logW("OrderVoiceInputManager 语音识别出错 error=$error")
                     onError(errorMessage(error))
                 }
 
@@ -118,7 +118,7 @@ class OrderVoiceInputManager(context: Context) {
             }
             runCatching { created.startListening(intent) }
                 .onFailure {
-                    AppLog.i("OrderVoiceInputManager start failed: $it")
+                    AppLog.logI("OrderVoiceInputManager start failed: $it")
                     listening = false
                     VoiceAssistantBus.setExternalMicBusy(false)
                     onError("语音识别启动失败")
@@ -131,7 +131,7 @@ class OrderVoiceInputManager(context: Context) {
         mainHandler.post {
             listening = false
             VoiceAssistantBus.setExternalMicBusy(false)
-            AppLog.i("OrderVoiceInputManager 停止语音输入")
+            AppLog.logI("OrderVoiceInputManager 停止语音输入")
             runCatching { recognizer?.stopListening() }
         }
     }
@@ -140,7 +140,7 @@ class OrderVoiceInputManager(context: Context) {
         mainHandler.post {
             listening = false
             VoiceAssistantBus.setExternalMicBusy(false)
-            AppLog.i("OrderVoiceInputManager 释放语音输入资源")
+            AppLog.logI("OrderVoiceInputManager 释放语音输入资源")
             releaseRecognizer()
         }
     }

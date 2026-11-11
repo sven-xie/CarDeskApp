@@ -4,8 +4,6 @@ import android.content.Intent
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
-import android.widget.ImageView
-import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
@@ -15,12 +13,10 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.SettingsSectionAboutBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
-import com.sven.cardesk.member.QrCodeGenerator
 import com.sven.cardesk.ui.FeedbackActivity
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.ui.WebViewActivity
 import com.sven.cardesk.update.AppUpdatePrompt
-import com.sven.cardesk.utils.DisplayUtils
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -139,7 +135,7 @@ class AboutSettingsHelper(
 
     private fun checkForUpdate() {
         AnalyticsTracker.track("about_check_update_click")
-        AppLog.i("SettingsActivity 开始手动检查更新")
+        AppLog.logI("SettingsActivity 开始手动检查更新")
         toast(activity.getString(R.string.about_checking_update))
         binding.checkUpdateButton.isEnabled = false
         activity.lifecycleScope.launch {

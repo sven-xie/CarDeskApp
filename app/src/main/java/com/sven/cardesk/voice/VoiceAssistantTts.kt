@@ -2,7 +2,6 @@ package com.sven.cardesk.voice
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -43,7 +42,7 @@ class VoiceAssistantTts(context: Context) {
         val engine = tts ?: return
         if (status != TextToSpeech.SUCCESS) {
             ready = false
-            AppLog.w("VoiceAssistantTts 初始化失败 status=$status")
+            AppLog.logW("VoiceAssistantTts 初始化失败 status=$status")
             return
         }
         val language = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
@@ -71,7 +70,7 @@ class VoiceAssistantTts(context: Context) {
         })
         ready = language != TextToSpeech.LANG_MISSING_DATA &&
                 language != TextToSpeech.LANG_NOT_SUPPORTED
-        AppLog.i("VoiceAssistantTts 初始化完成 ready=$ready language=$language")
+        AppLog.logI("VoiceAssistantTts 初始化完成 ready=$ready language=$language")
     }
 
     /** 播报一段文本；无论成功失败，最终都会回调 [onDone]。 */
@@ -79,7 +78,7 @@ class VoiceAssistantTts(context: Context) {
         mainHandler.post {
             val engine = tts
             if (!ready || engine == null) {
-                AppLog.w("VoiceAssistantTts 未就绪，跳过播报")
+                AppLog.logW("VoiceAssistantTts 未就绪，跳过播报")
                 onDone()
                 return@post
             }
@@ -93,7 +92,7 @@ class VoiceAssistantTts(context: Context) {
                 engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
             }.getOrDefault(TextToSpeech.ERROR)
             if (result != TextToSpeech.SUCCESS) {
-                AppLog.w("VoiceAssistantTts 播报失败 result=$result")
+                AppLog.logW("VoiceAssistantTts 播报失败 result=$result")
                 finish(id)
             }
         }

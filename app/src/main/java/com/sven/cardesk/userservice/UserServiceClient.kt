@@ -35,7 +35,7 @@ object UserServiceClient {
     private val appBinder = Binder()
 
     private val deathRecipient = IBinder.DeathRecipient {
-        AppLog.w("$TAG UserService Binder 已断开")
+        AppLog.logW("$TAG UserService Binder 已断开")
         synchronized(lock) {
             binder = null
             service = null
@@ -53,7 +53,7 @@ object UserServiceClient {
         val appContext = context.applicationContext
         Thread({
             runCatching { bind(appContext) }
-                .onFailure { AppLog.w("$TAG prewarm failed: ${it.message}") }
+                .onFailure { AppLog.logW("$TAG prewarm failed: ${it.message}") }
         }, "UserServicePrewarm").apply {
             isDaemon = true
             start()
@@ -85,7 +85,7 @@ object UserServiceClient {
             binder = newBinder
             service = IMyUserService.Stub.asInterface(newBinder)
             runCatching { service?.attachAppBinder(appBinder) }
-            AppLog.i("$TAG UserService 已创建：$className key=${serviceVersion(context)}")
+            AppLog.logI("$TAG UserService 已创建：$className key=${serviceVersion(context)}")
             return service
         }
     }
@@ -126,7 +126,7 @@ object UserServiceClient {
     fun startActivity(context: Context, intent: Intent, displayId: Int): Boolean {
         val userService = bind(context) ?: return false
         return runCatching { userService.startActivity(intent, displayId) }
-            .onFailure { AppLog.w("$TAG startActivity error: ${it.message}") }
+            .onFailure { AppLog.logW("$TAG startActivity error: ${it.message}") }
             .getOrDefault(false)
     }
 
@@ -158,18 +158,18 @@ object UserServiceClient {
                 flags
             )
         }.onFailure {
-            AppLog.w("$TAG createVirtualDisplay error: ${it.message}")
+            AppLog.logW("$TAG createVirtualDisplay error: ${it.message}")
         }.getOrDefault(-1)
     }
 
     fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
         runCatching { get()?.resizeVirtualDisplay(displayId, width, height, dpi) }
-            .onFailure { AppLog.w("$TAG resizeVirtualDisplay error: ${it.message}") }
+            .onFailure { AppLog.logW("$TAG resizeVirtualDisplay error: ${it.message}") }
     }
 
     fun setVirtualDisplaySurface(displayId: Int, surface: Surface) {
         runCatching { get()?.setVirtualDisplaySurface(displayId, surface) }
-            .onFailure { AppLog.w("$TAG setVirtualDisplaySurface error: ${it.message}") }
+            .onFailure { AppLog.logW("$TAG setVirtualDisplaySurface error: ${it.message}") }
     }
 
     /** 通过 superServer shell 进程设置 displayId 并注入触摸。 */
@@ -178,7 +178,7 @@ object UserServiceClient {
         return runCatching {
             userService.injectTouch(event, displayId)
         }.onFailure {
-            AppLog.w("$TAG injectTouch error: ${it.message}")
+            AppLog.logW("$TAG injectTouch error: ${it.message}")
         }.getOrDefault(false)
     }
 
@@ -188,7 +188,7 @@ object UserServiceClient {
         return runCatching {
             userService.injectKey(event, displayId)
         }.onFailure {
-            AppLog.w("$TAG injectKey error: ${it.message}")
+            AppLog.logW("$TAG injectKey error: ${it.message}")
         }.getOrDefault(false)
     }
 
@@ -205,6 +205,6 @@ object UserServiceClient {
             binder = null
             service = null
         }
-        AppLog.i("$TAG UserService 已释放")
+        AppLog.logI("$TAG UserService 已释放")
     }
 }

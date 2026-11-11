@@ -5,7 +5,6 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.input.IInputManager
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.SystemClock
@@ -133,7 +132,7 @@ object ShizukuApiHelper {
                 null,
                 "shell"
             )
-            AppLog.i("ShizukuApiHelper startShare displayId=$displayId")
+            AppLog.logI("ShizukuApiHelper startShare displayId=$displayId")
 
             if (displayId is Int) {
                 val displayManager =
@@ -179,7 +178,7 @@ object ShizukuApiHelper {
 
         } catch (t: Throwable) {
             t.printStackTrace()
-            AppLog.i("ShizukuApiHelper startShare error=$t")
+            AppLog.logI("ShizukuApiHelper startShare error=$t")
         }
         return null
     }
@@ -324,7 +323,7 @@ object ShizukuApiHelper {
         if (UserServiceClient.injectKey(event, displayId)) {
             return
         }
-        AppLog.w("ShizukuApiHelper injectKey failed displayId=$displayId keyCode=${event.keyCode}")
+        AppLog.logW("ShizukuApiHelper injectKey failed displayId=$displayId keyCode=${event.keyCode}")
     }
 
     // ------------------------------------------------------------------
@@ -362,7 +361,7 @@ object ShizukuApiHelper {
         try {
             injectTouch(sourceEvent, displayId)
         } catch (throwable: Throwable) {
-            AppLog.w("ShizukuApiHelper touch error displayId=$displayId: $throwable")
+            AppLog.logW("ShizukuApiHelper touch error displayId=$displayId: $throwable")
         } finally {
             sourceEvent.recycle()
         }
@@ -375,7 +374,7 @@ object ShizukuApiHelper {
             if (action == MotionEvent.ACTION_DOWN) {
                 // 上一轮没有正常结束：先补 CANCEL，避免新 DOWN 被目标 App 忽略。
                 if (touchDownTime[displayId] != null) {
-                    AppLog.w("injectTouch cancel stale gesture displayId=$displayId")
+                    AppLog.logW("injectTouch cancel stale gesture displayId=$displayId")
                     injectCancelLocked(displayId)
                 }
                 // 焦点预热：让主屏触摸造成的 display focus 切换先完成。
@@ -384,7 +383,7 @@ object ShizukuApiHelper {
                 }
             } else if (touchDownTime[displayId] == null) {
                 // 悬空 MOVE / UP：目标侧没有对应的 DOWN，注入也会被系统丢弃。
-                AppLog.w(
+                AppLog.logW(
                     "injectTouch drop stray displayId=$displayId action=$action " +
                             "eventTime=${sourceEvent.eventTime}"
                 )
@@ -411,7 +410,7 @@ object ShizukuApiHelper {
             try {
                 val injected = injectTouchEvent(event, displayId)
                 if (action != MotionEvent.ACTION_MOVE && !injected) {
-                    AppLog.w(
+                    AppLog.logW(
                         "ShizukuApiHelper touch inject failed displayId=$displayId " +
                                 "action=$action downTime=$downTime eventTime=$eventTime"
                     )
@@ -460,7 +459,7 @@ object ShizukuApiHelper {
         try {
             injectTouchEvent(down, displayId)
         } catch (throwable: Throwable) {
-            AppLog.w("injectTouch focus prepulse down error displayId=$displayId: $throwable")
+            AppLog.logW("injectTouch focus prepulse down error displayId=$displayId: $throwable")
         } finally {
             down.recycle()
         }
@@ -468,7 +467,7 @@ object ShizukuApiHelper {
         try {
             injectTouchEvent(cancel, displayId)
         } catch (throwable: Throwable) {
-            AppLog.w("injectTouch focus prepulse cancel error displayId=$displayId: $throwable")
+            AppLog.logW("injectTouch focus prepulse cancel error displayId=$displayId: $throwable")
         } finally {
             cancel.recycle()
         }
@@ -546,7 +545,7 @@ object ShizukuApiHelper {
         try {
             injectTouchEvent(cancel, displayId)
         } catch (throwable: Throwable) {
-            AppLog.w("ShizukuApiHelper cancelTouch error displayId=$displayId: $throwable")
+            AppLog.logW("ShizukuApiHelper cancelTouch error displayId=$displayId: $throwable")
         } finally {
             cancel.recycle()
             touchLastEventTime.remove(displayId)
@@ -599,13 +598,13 @@ object ShizukuApiHelper {
                 // 不能再用 APP 进程兜底重复注入一次。
                 return result.getOrDefault(false)
             }
-            AppLog.w("ShizukuApiHelper touch service error displayId=$displayId: ${result.exceptionOrNull()}")
+            AppLog.logW("ShizukuApiHelper touch service error displayId=$displayId: ${result.exceptionOrNull()}")
         }
 
         // 兜底：UserService 不可用 / 调用异常时，尝试旧的应用进程直接注入路径。
         val method = ensureSetDisplayIdMethod()
         if (method == null) {
-            AppLog.w("ShizukuApiHelper touch setDisplayId unavailable")
+            AppLog.logW("ShizukuApiHelper touch setDisplayId unavailable")
             return false
         }
         return runCatching {
@@ -613,7 +612,7 @@ object ShizukuApiHelper {
             mInputManager.injectInputEvent(event, 0)
             true
         }.getOrElse {
-            AppLog.w("ShizukuApiHelper touch fallback error displayId=$displayId: $it")
+            AppLog.logW("ShizukuApiHelper touch fallback error displayId=$displayId: $it")
             false
         }
     }

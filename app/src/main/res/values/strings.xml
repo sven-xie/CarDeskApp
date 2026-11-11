@@ -155,7 +155,7 @@
     <string name="window_opening">正在加载</string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
-    <string name="window_waiting_server">正在连接系统服务，请稍候…</string>
+    <string name="window_waiting_server">正在连接服务</string>
 
     <string name="settings_title">设置</string>
     <string name="settings_back">返回</string>

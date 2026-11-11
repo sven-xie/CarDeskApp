@@ -102,7 +102,7 @@ class WindowUiManager(
             // 先不打开窗口：等 MySuperServer Binder 到达后再恢复，
             // 避免首次启动时窗口创建和 UserService 初始化互相抢跑。
             pendingInitialRestore = true
-            AppLog.i("WindowUiManager 等待 MySuperServer Binder 后再恢复窗口")
+            AppLog.logI("WindowUiManager 等待 MySuperServer Binder 后再恢复窗口")
         }
         board.normalizeEmptyWindows()
         restoringWindows = false
@@ -133,7 +133,7 @@ class WindowUiManager(
         val wasConnected = binderConnected
         binderConnected = true
         if (!wasConnected) {
-            AppLog.i("WindowUiManager MySuperServer Binder 已就绪，开始窗口流程")
+            AppLog.logI("WindowUiManager MySuperServer Binder 已就绪，开始窗口流程")
         }
         val hadRestart = binderRestartPending
         binderRestartPending = false
@@ -156,7 +156,7 @@ class WindowUiManager(
         if (!binderConnected) return
         binderConnected = false
         binderRestartPending = true
-        AppLog.w("WindowUiManager MySuperServer Binder 断开，暂停窗口并等待重启")
+        AppLog.logW("WindowUiManager MySuperServer Binder 断开，暂停窗口并等待重启")
         val restoreWasRunning = pendingRestoreStep != null
         cancelRestoreSequence()
         if (restoreWasRunning) {
@@ -217,7 +217,7 @@ class WindowUiManager(
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
         if (!MySuperServerClient.isConnected()) {
             pendingLaunch = windowIndex to app
-            AppLog.i(
+            AppLog.logI(
                 "WindowUiManager MySuperServer Binder 未就绪，暂缓启动 ${app.packageName} " +
                         "到窗口 ${windowIndex + 1}"
             )
@@ -228,7 +228,7 @@ class WindowUiManager(
             it.appWindowHost.currentPackageName == app.packageName
         }
         if (existingWindow >= 0) {
-            AppLog.i("WindowUiManager 应用已在窗口 ${existingWindow + 1} 打开：${app.packageName}")
+            AppLog.logI("WindowUiManager 应用已在窗口 ${existingWindow + 1} 打开：${app.packageName}")
             toast(activity.getString(R.string.apps_already_open, existingWindow + 1, app.label))
             return false
         }
@@ -246,7 +246,7 @@ class WindowUiManager(
         setWindowIcon(windowBindings[windowIndex], app.packageName)
         persistState()
         board.scrollToWindow(windowIndex)
-        AppLog.i("WindowUiManager 启动应用 ${app.packageName} 到窗口 ${windowIndex + 1}")
+        AppLog.logI("WindowUiManager 启动应用 ${app.packageName} 到窗口 ${windowIndex + 1}")
         toast(activity.getString(R.string.apps_launched_window, windowIndex + 1, app.label))
         return true
     }
@@ -317,7 +317,7 @@ class WindowUiManager(
         }
 
         if (pending.isEmpty()) return
-        AppLog.i(
+        AppLog.logI(
             "WindowUiManager 依次恢复窗口：" +
                     pending.joinToString { "${it.first + 1}:${it.second}" }
         )
@@ -348,7 +348,7 @@ class WindowUiManager(
         val timeout = Runnable {
             if (generation != restoreGeneration) return@Runnable
             host.onLaunchSettled = null
-            AppLog.w(
+            AppLog.logW(
                 "WindowUiManager 恢复窗口等待超时，继续下一个 " +
                         "index=$index package=$packageName"
             )
@@ -369,7 +369,7 @@ class WindowUiManager(
         pendingRestoreStep = timeout
         restoreHandler.postDelayed(timeout, RESTORE_STEP_TIMEOUT_MS)
 
-        AppLog.i(
+        AppLog.logI(
             "WindowUiManager 依次恢复窗口 ${position + 1}/${pending.size} " +
                     "index=$index package=$packageName"
         )
@@ -442,10 +442,10 @@ class WindowUiManager(
         val window = board.windowAt(index) ?: return
         AnalyticsTracker.track("window_fullscreen_click", mapOf("index" to index))
         if (!window.appWindowHost.openOnDefaultDisplay()) {
-            AppLog.w("WindowUiManager 窗口 ${index + 1} 投屏到主屏失败")
+            AppLog.logW("WindowUiManager 窗口 ${index + 1} 投屏到主屏失败")
             toast(activity.getString(R.string.window_start_failed))
         } else {
-            AppLog.i("WindowUiManager 窗口 ${index + 1} 已投屏到主屏")
+            AppLog.logI("WindowUiManager 窗口 ${index + 1} 已投屏到主屏")
         }
     }
 

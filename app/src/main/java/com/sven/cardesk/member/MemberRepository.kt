@@ -26,7 +26,7 @@ object MemberRepository {
         val token = LoginStore.token(context)
         val userName = LoginStore.userName(context)
         if (token.isNullOrBlank() || userName.isNullOrBlank()) {
-            AppLog.w("MemberRepository 刷新会员信息跳过：未登录")
+            AppLog.logW("MemberRepository 刷新会员信息跳过：未登录")
             return@withContext null
         }
         val envelope = runCatching {
@@ -38,15 +38,15 @@ object MemberRepository {
                 )
             )
         }.onFailure {
-            AppLog.w("MemberRepository 刷新会员信息失败：${it.message}")
+            AppLog.logW("MemberRepository 刷新会员信息失败：${it.message}")
         }.getOrNull()
         val info = envelope?.takeIf { it.code == 200 }?.data
         if (info == null) {
-            AppLog.w("MemberRepository 刷新会员信息无效：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("MemberRepository 刷新会员信息无效：code=${envelope?.code} msg=${envelope?.msg}")
             return@withContext null
         }
         MemberStore.save(context, info)
-        AppLog.i("MemberRepository 会员信息已更新：memberTime=${info.memberTime} payStatus=${info.payStatus}")
+        AppLog.logI("MemberRepository 会员信息已更新：memberTime=${info.memberTime} payStatus=${info.payStatus}")
         info
     }
 
@@ -61,13 +61,13 @@ object MemberRepository {
         val envelope = runCatching {
             api().logout(token = token, request = LogoutRequest(userName = userName))
         }.onFailure {
-            AppLog.w("MemberRepository 退出登录请求失败：${it.message}")
+            AppLog.logW("MemberRepository 退出登录请求失败：${it.message}")
         }.getOrNull()
         val success = envelope?.code == 200
         if (success) {
-            AppLog.i("MemberRepository 服务端退出登录成功")
+            AppLog.logI("MemberRepository 服务端退出登录成功")
         } else {
-            AppLog.w("MemberRepository 服务端退出登录失败：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("MemberRepository 服务端退出登录失败：code=${envelope?.code} msg=${envelope?.msg}")
         }
         success
     }
@@ -85,13 +85,13 @@ object MemberRepository {
         val envelope = runCatching {
             api().deleteAccount(token = token, request = LogoutRequest(userName = userName))
         }.onFailure {
-            AppLog.w("MemberRepository 注销账号请求失败：${it.message}")
+            AppLog.logW("MemberRepository 注销账号请求失败：${it.message}")
         }.getOrNull()
         val success = envelope?.code == 200
         if (success) {
-            AppLog.i("MemberRepository 注销账号成功")
+            AppLog.logI("MemberRepository 注销账号成功")
         } else {
-            AppLog.w("MemberRepository 注销账号失败：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("MemberRepository 注销账号失败：code=${envelope?.code} msg=${envelope?.msg}")
         }
         success
     }
@@ -102,15 +102,15 @@ object MemberRepository {
         val envelope = runCatching {
             api().getConfig(ConfigRequest(configKey))
         }.onFailure {
-            AppLog.w("MemberRepository 加载配置失败($configKey)：${it.message}")
+            AppLog.logW("MemberRepository 加载配置失败($configKey)：${it.message}")
         }.getOrNull()
         val json = envelope?.takeIf { it.code == 200 }?.data
         if (json.isNullOrBlank()) {
-            AppLog.w("MemberRepository 配置为空($configKey)：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("MemberRepository 配置为空($configKey)：code=${envelope?.code} msg=${envelope?.msg}")
             return@withContext null
         }
         runCatching { gson.fromJson(json, MemberConfig::class.java) }
-            .onFailure { AppLog.w("MemberRepository 解析配置失败($configKey)：${it.message}") }
+            .onFailure { AppLog.logW("MemberRepository 解析配置失败($configKey)：${it.message}") }
             .getOrNull()
     }
 
@@ -124,7 +124,7 @@ object MemberRepository {
         val userName = LoginStore.userName(context)
         val priceId = price.id
         if (token.isNullOrBlank() || userName.isNullOrBlank() || priceId.isNullOrBlank()) {
-            AppLog.w("MemberRepository 创建订单跳过：登录信息或价格为空")
+            AppLog.logW("MemberRepository 创建订单跳过：登录信息或价格为空")
             return@withContext null
         }
         val title = "车机投屏宝-" + MemberStore.priceTitle(context, price)
@@ -140,13 +140,13 @@ object MemberRepository {
                 )
             )
         }.onFailure {
-            AppLog.w("MemberRepository 创建订单失败：${it.message}")
+            AppLog.logW("MemberRepository 创建订单失败：${it.message}")
         }.getOrNull()
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
-            AppLog.w("MemberRepository 创建订单无效：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("MemberRepository 创建订单无效：code=${envelope?.code} msg=${envelope?.msg}")
         } else {
-            AppLog.i("MemberRepository 创建订单成功：payType=$payType priceId=$priceId")
+            AppLog.logI("MemberRepository 创建订单成功：payType=$payType priceId=$priceId")
         }
         data
     }

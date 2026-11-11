@@ -33,11 +33,11 @@ object AiTalkRepository {
         val envelope = runCatching {
             AiTalkApi.create().getAiTalk(token, request)
         }.onFailure {
-            AppLog.w("AiTalkRepository 请求失败：${it.message}")
+            AppLog.logW("AiTalkRepository 请求失败：${it.message}")
         }.getOrNull()
         val reply = envelope?.takeIf { it.code == 200 }?.data?.reply?.trim()
         if (reply.isNullOrEmpty()) {
-            AppLog.w("AiTalkRepository 返回无效：code=${envelope?.code} msg=${envelope?.msg}")
+            AppLog.logW("AiTalkRepository 返回无效：code=${envelope?.code} msg=${envelope?.msg}")
             return@withContext Result(null, envelope?.msg?.takeIf { it.isNotBlank() }, false)
         }
         Result(reply, null, true)

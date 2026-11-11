@@ -12,7 +12,7 @@ import com.sven.cardesk.order.RemoteRobotOrderHelper
 object RobotOrderBridge {
 
     fun syncSettings(enabled: Boolean, disabledPackages: Set<String>) {
-        AppLog.i("RobotOrderBridge 同步开关设置 enabled=$enabled，禁用包数量=${disabledPackages.size}")
+        AppLog.logI("RobotOrderBridge 同步开关设置 enabled=$enabled，禁用包数量=${disabledPackages.size}")
         RemoteRobotOrderHelper.getInstance().dealWithCommonSettingFromCar(
             enabled,
             disabledPackages.joinToString(",")

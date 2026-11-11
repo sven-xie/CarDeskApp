@@ -74,7 +74,7 @@ object MySuperServerClient {
     private val connectionListeners = CopyOnWriteArrayList<ConnectionListener>()
 
     private val deathRecipient = IBinder.DeathRecipient {
-        AppLog.w("$TAG MySuperServer Binder 已断开")
+        AppLog.logW("$TAG MySuperServer Binder 已断开")
         synchronized(startLock) {
             remoteBinder = null
             remoteService = null
@@ -115,7 +115,7 @@ object MySuperServerClient {
         mainHandler.post {
             connectionListeners.toList().forEach { listener ->
                 runCatching { listener.onConnected() }
-                    .onFailure { AppLog.w("$TAG onConnected 回调异常：${it.message}") }
+                    .onFailure { AppLog.logW("$TAG onConnected 回调异常：${it.message}") }
             }
         }
     }
@@ -124,7 +124,7 @@ object MySuperServerClient {
         mainHandler.post {
             connectionListeners.toList().forEach { listener ->
                 runCatching { listener.onDisconnected() }
-                    .onFailure { AppLog.w("$TAG onDisconnected 回调异常：${it.message}") }
+                    .onFailure { AppLog.logW("$TAG onDisconnected 回调异常：${it.message}") }
             }
         }
     }
@@ -169,17 +169,17 @@ object MySuperServerClient {
                     return true
                 }
                 // root 模式是当前设备的唯一正式启动方式，不再回退 ADB。
-                AppLog.w("$TAG root 模式等待 MySuperServer Binder 超时")
+                AppLog.logW("$TAG root 模式等待 MySuperServer Binder 超时")
                 return false
             }
 
             if (rootMode) {
-                AppLog.w("$TAG root 模式不可用，停止使用 ADB 回退")
+                AppLog.logW("$TAG root 模式不可用，停止使用 ADB 回退")
                 rootMode = false
             }
 
             // 2. 非 root 调试设备：保留原来的本地 ADB 启动路径作为降级。
-            AppLog.w("$TAG root 不可用，尝试旧 ADB 启动路径")
+            AppLog.logW("$TAG root 不可用，尝试旧 ADB 启动路径")
             return ensureStartedViaAdb(applicationContext, timeoutMs)
         }
     }
@@ -203,7 +203,7 @@ object MySuperServerClient {
                 // 首次连接可能需要设备端授权 ADB 密钥，稍后重试一次。
                 Thread.sleep(1_000L)
                 if (!client.connect()) {
-                    AppLog.w("$TAG ADB 未连接，无法启动 MySuperServer")
+                    AppLog.logW("$TAG ADB 未连接，无法启动 MySuperServer")
                     return false
                 }
             }
@@ -216,7 +216,7 @@ object MySuperServerClient {
                         "killall MySuperServer"
                     )
                 } else {
-                    AppLog.i("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
+                    AppLog.logI("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
                     return@synchronized
                 }
             }
@@ -238,7 +238,7 @@ object MySuperServerClient {
                 check++
             }
             if (!appeared) {
-                AppLog.w("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
+                AppLog.logW("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
                 synchronized(startLock) {
                     if (isConnected()) {
                         return true
@@ -265,13 +265,13 @@ object MySuperServerClient {
                 return true
             }
             if (currentAdb != null && !currentAdb.isSuperServerRunning()) {
-                AppLog.w("$TAG MySuperServer 在等待期间退出，重新启动")
+                AppLog.logW("$TAG MySuperServer 在等待期间退出，重新启动")
                 binderLatch = CountDownLatch(1)
                 if (!startServerLocked(currentAdb, applicationContext)) {
                     return false
                 }
             } else {
-                AppLog.w("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
+                AppLog.logW("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
                 return false
             }
         }
@@ -310,10 +310,10 @@ object MySuperServerClient {
         appContext = applicationContext
         Thread({
             val connected = runCatching { ensureStarted(applicationContext) }
-                .onFailure { AppLog.w("$TAG 启动 MySuperServer 失败：${it.message}") }
+                .onFailure { AppLog.logW("$TAG 启动 MySuperServer 失败：${it.message}") }
                 .getOrDefault(false)
             if (!connected && autoRestart) {
-                AppLog.w("$TAG MySuperServer 首次启动未连接，安排重试")
+                AppLog.logW("$TAG MySuperServer 首次启动未连接，安排重试")
                 scheduleRestart()
             }
         }, "MySuperServerStart").apply {
@@ -340,7 +340,7 @@ object MySuperServerClient {
         versionCode: Int = 1
     ): IBinder? {
         if (!ensureStarted(context)) {
-            AppLog.w("$TAG createUserService failed: MySuperServer not connected")
+            AppLog.logW("$TAG createUserService failed: MySuperServer not connected")
             return null
         }
         val service = getRemoteService() ?: return null
@@ -353,14 +353,14 @@ object MySuperServerClient {
                 versionCode
             )
         }.onFailure {
-            AppLog.w("$TAG createUserService error: ${it.message}")
+            AppLog.logW("$TAG createUserService error: ${it.message}")
         }.getOrNull()
     }
 
     fun destroyUserService(className: String) {
         val service = getRemoteService() ?: return
         runCatching { service.destroyUserService(className) }
-            .onFailure { AppLog.w("$TAG destroyUserService error: ${it.message}") }
+            .onFailure { AppLog.logW("$TAG destroyUserService error: ${it.message}") }
     }
 
     /** 主动停止服务。 */
@@ -415,7 +415,7 @@ object MySuperServerClient {
             restartAttempts = 0
             binderLatch.countDown()
         }
-        AppLog.i("$TAG 已连接 MySuperServer Binder")
+        AppLog.logI("$TAG 已连接 MySuperServer Binder")
         notifyConnected()
         runCatching { remoteService?.keepAlive(1) }
         if (BuildConfig.DEBUG) {
@@ -429,7 +429,7 @@ object MySuperServerClient {
                         ?.getMethod("getCurrentUser")
                         ?.invoke(activityManager)
                 }.getOrNull()
-                AppLog.i("$TAG binder 自检 shell=$shell currentUser=$currentUser")
+                AppLog.logI("$TAG binder 自检 shell=$shell currentUser=$currentUser")
             }, "MySuperServerSelfCheck").apply {
                 isDaemon = true
                 start()
@@ -462,7 +462,7 @@ object MySuperServerClient {
     private fun scheduleRestart() {
         val context = appContext ?: return
         if (restartAttempts >= MAX_RESTART_ATTEMPTS) {
-            AppLog.w("$TAG MySuperServer 连续重启失败，停止重试")
+            AppLog.logW("$TAG MySuperServer 连续重启失败，停止重试")
             return
         }
         restartAttempts++
@@ -470,7 +470,7 @@ object MySuperServerClient {
             if (isConnected()) {
                 return@postDelayed
             }
-            AppLog.i("$TAG 尝试重启 MySuperServer，第 $restartAttempts 次")
+            AppLog.logI("$TAG 尝试重启 MySuperServer，第 $restartAttempts 次")
             startAsync(context)
         }, RESTART_DELAY_MS)
     }

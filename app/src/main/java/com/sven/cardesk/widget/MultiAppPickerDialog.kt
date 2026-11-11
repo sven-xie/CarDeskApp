@@ -98,7 +98,7 @@ class MultiAppPickerDialog(
         binding.multiPickerClear.setOnClickListener { adapter.clear() }
         binding.multiPickerConfirm.setOnClickListener {
             val selectedPackages = adapter.selectedApps().map { it.packageName }
-            AppLog.i("MultiAppPickerDialog 用户确认选择 ${selectedPackages.size} 个应用：$selectedPackages")
+            AppLog.logI("MultiAppPickerDialog 用户确认选择 ${selectedPackages.size} 个应用：$selectedPackages")
             onConfirm(selectedPackages)
             dismiss()
         }

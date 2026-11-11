@@ -8,7 +8,6 @@ import com.sven.cardesk.orderassistant.OcrFrame
  *
  * 存在两种实现：
  *  - [WindowGlRenderer]：原有的自包含 GL 渲染器（roiHash + OCR 截图）。
- *  - [RobotOrderGlRenderer]：驱动复制而来的 CarPhoneExtention `OpenGLRunner` + 检测。
  */
 interface OrderWindowRenderer {
 

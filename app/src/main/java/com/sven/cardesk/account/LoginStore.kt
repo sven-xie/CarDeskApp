@@ -53,11 +53,11 @@ object LoginStore {
             .apply()
         AuthExpiredHandler.reset()
         EventBus.getDefault().post(LoginStateChangedEvent(true))
-        AppLog.i("LoginStore 登录信息已保存")
+        AppLog.logI("LoginStore 登录信息已保存")
     }
 
     fun clear(context: Context) {
-        AppLog.i("LoginStore 清除登录信息")
+        AppLog.logI("LoginStore 清除登录信息")
         prefs(context).edit().clear().apply()
     }
 }

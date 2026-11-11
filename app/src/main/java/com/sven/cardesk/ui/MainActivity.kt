@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         // MainActivity 被直接拉起（adb / 最近任务）时，先回到隐私确认页。
         if (!PrivacyGuard.ensureAgreed(this)) return
         privacyReady = true
-        AppLog.i("MainActivity onCreate")
+        AppLog.logI("MainActivity onCreate")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -114,12 +114,12 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
         requestRuntimePermissions()
-        AppLog.i("MainActivity 界面初始化完成，窗口数=${preferences.windowCount}")
+        AppLog.logI("MainActivity 界面初始化完成，窗口数=${preferences.windowCount}")
 
         // 启动检查更新：通过 cardesk/car/getConfigByKey 读取 my_car_config.update。
         lifecycleScope.launch {
             runCatching { AppUpdatePrompt.checkAndPrompt(this@MainActivity) }
-                .onFailure { AppLog.w("MainActivity 启动检查更新失败：${it.message}") }
+                .onFailure { AppLog.logW("MainActivity 启动检查更新失败：${it.message}") }
         }
     }
 
@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         super.onResume()
         if (!privacyReady) return
         allowTemporaryLeave = false
-        AppLog.i("MainActivity onResume 恢复前台")
+        AppLog.logI("MainActivity onResume 恢复前台")
         backgroundController.apply(preferences)
         topBarUi.applyConfig()
         // 背景复用缓存后布局已就绪，等下一帧统一刷新一次磨砂底图即可，
@@ -164,7 +164,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         super.onNewIntent(intent)
         setIntent(intent)
         // singleTask 复用已有实例：只恢复前台，不重建窗口和虚拟屏。
-        AppLog.i("MainActivity onNewIntent 复用已有页面")
+        AppLog.logI("MainActivity onNewIntent 复用已有页面")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (!privacyReady || allowTemporaryLeave || isFinishing) return
-        AppLog.i("MainActivity 拦截 Home 离开，保持桌面在前台")
+        AppLog.logI("MainActivity 拦截 Home 离开，保持桌面在前台")
 //        window.decorView.postDelayed({ bringTaskToFront() }, HOME_BLOCK_DELAY_MS)
     }
 
@@ -221,13 +221,13 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         if (!privacyReady || allowTemporaryLeave || isFinishing) return
         val manager = getSystemService(ActivityManager::class.java) ?: return
         runCatching { manager.moveTaskToFront(taskId, 0) }
-            .onFailure { AppLog.w("MainActivity 拉回任务失败：${it.message}") }
+            .onFailure { AppLog.logW("MainActivity 拉回任务失败：${it.message}") }
     }
 
     override fun onPause() {
         super.onPause()
         if (!privacyReady) return
-        AppLog.i("MainActivity onPause 退到后台，暂停定时检测与媒体监听")
+        AppLog.logI("MainActivity onPause 退到后台，暂停定时检测与媒体监听")
         OrderAssistantEngine.stop()
         actionBarUi.stop()
         monitorManager.stop()
@@ -249,7 +249,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_HOME) {
-            AppLog.i("MainActivity 屏蔽 Home 键")
+            AppLog.logI("MainActivity 屏蔽 Home 键")
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
@@ -279,7 +279,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RUNTIME_PERMISSIONS) {
             val granted = grantResults.count { it == PackageManager.PERMISSION_GRANTED }
-            AppLog.i("MainActivity 权限请求完成：通过 $granted/${grantResults.size}")
+            AppLog.logI("MainActivity 权限请求完成：通过 $granted/${grantResults.size}")
             if (preferences.voiceAssistantEnabled &&
                 ContextCompat.checkSelfPermission(
                     this,
@@ -370,7 +370,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
                 if (appDrawerUi.isOpen) {
                     appDrawerUi.close()
                 } else {
-                    AppLog.i("MainActivity 屏蔽返回键")
+                    AppLog.logI("MainActivity 屏蔽返回键")
                 }
             }
         })
@@ -381,7 +381,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
             .addCategory(Intent.CATEGORY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(homeIntent) }
-            .onFailure { AppLog.w("MainActivity 打开平板桌面失败：${it.message}") }
+            .onFailure { AppLog.logW("MainActivity 打开平板桌面失败：${it.message}") }
     }
 
     private fun requestRuntimePermissions() {

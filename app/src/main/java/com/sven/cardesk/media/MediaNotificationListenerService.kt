@@ -12,11 +12,11 @@ class MediaNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        AppLog.i("MediaNotificationListenerService 通知监听已连接")
+        AppLog.logI("MediaNotificationListenerService 通知监听已连接")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        AppLog.i("MediaNotificationListenerService 通知监听已断开")
+        AppLog.logI("MediaNotificationListenerService 通知监听已断开")
     }
 }

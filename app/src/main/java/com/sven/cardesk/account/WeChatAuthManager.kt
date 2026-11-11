@@ -27,9 +27,9 @@ object WeChatAuthManager {
             wxApi = WXAPIFactory.createWXAPI(appContext, AppConfig.WECHAT_APP_ID, false).apply {
                 registerApp(AppConfig.WECHAT_APP_ID)
             }
-            AppLog.i("WeChatAuthManager 初始化完成")
+            AppLog.logI("WeChatAuthManager 初始化完成")
         }.onFailure {
-            AppLog.w("WeChatAuthManager 初始化失败：${it.message}")
+            AppLog.logW("WeChatAuthManager 初始化失败：${it.message}")
         }
     }
 
@@ -56,11 +56,11 @@ object WeChatAuthManager {
     fun sendAuth(): Boolean {
         val api = requireApi()
         if (api == null) {
-            AppLog.w("WeChatAuthManager 微信 SDK 未初始化")
+            AppLog.logW("WeChatAuthManager 微信 SDK 未初始化")
             return false
         }
         if (!api.isWXAppInstalled) {
-            AppLog.w("WeChatAuthManager 未安装微信客户端，无法发起授权")
+            AppLog.logW("WeChatAuthManager 未安装微信客户端，无法发起授权")
             return false
         }
         val request = SendAuth.Req().apply {
@@ -69,24 +69,24 @@ object WeChatAuthManager {
         }
         val sent = api.sendReq(request)
         if (sent) {
-            AppLog.i("WeChatAuthManager 已发起微信授权请求")
+            AppLog.logI("WeChatAuthManager 已发起微信授权请求")
         } else {
-            AppLog.w("WeChatAuthManager 微信授权请求发送失败")
+            AppLog.logW("WeChatAuthManager 微信授权请求发送失败")
         }
         return sent
     }
 
     fun deliverCode(code: String?) {
         if (code.isNullOrBlank()) {
-            AppLog.w("WeChatAuthManager 微信授权回调未携带授权码")
+            AppLog.logW("WeChatAuthManager 微信授权回调未携带授权码")
         } else {
-            AppLog.i("WeChatAuthManager 收到微信授权回调")
+            AppLog.logI("WeChatAuthManager 收到微信授权回调")
         }
         listener?.invoke(code)
     }
 
     fun clearListener() {
-        AppLog.i("WeChatAuthManager 清除授权回调监听")
+        AppLog.logI("WeChatAuthManager 清除授权回调监听")
         listener = null
     }
 
@@ -94,26 +94,26 @@ object WeChatAuthManager {
     fun sendPay(request: com.tencent.mm.opensdk.modelpay.PayReq, listener: (Int) -> Unit): Boolean {
         val api = requireApi()
         if (api == null) {
-            AppLog.w("WeChatAuthManager 微信 SDK 未初始化，无法发起支付")
+            AppLog.logW("WeChatAuthManager 微信 SDK 未初始化，无法发起支付")
             return false
         }
         if (!api.isWXAppInstalled) {
-            AppLog.w("WeChatAuthManager 未安装微信客户端，无法发起支付")
+            AppLog.logW("WeChatAuthManager 未安装微信客户端，无法发起支付")
             return false
         }
         payListener = listener
         val sent = api.sendReq(request)
         if (sent) {
-            AppLog.i("WeChatAuthManager 已发起微信支付请求")
+            AppLog.logI("WeChatAuthManager 已发起微信支付请求")
         } else {
-            AppLog.w("WeChatAuthManager 微信支付请求发送失败")
+            AppLog.logW("WeChatAuthManager 微信支付请求发送失败")
             payListener = null
         }
         return sent
     }
 
     fun deliverPayResult(errCode: Int) {
-        AppLog.i("WeChatAuthManager 微信支付回调：errCode=$errCode")
+        AppLog.logI("WeChatAuthManager 微信支付回调：errCode=$errCode")
         val callback = payListener
         payListener = null
         callback?.invoke(errCode)

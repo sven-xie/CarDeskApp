@@ -189,21 +189,21 @@ class MemberPurchaseDialog(
     private fun payWithAlipay(order: MemberOrderData) {
         val orderStr = order.orderId
         if (orderStr.isNullOrBlank()) {
-            AppLog.w("MemberPurchaseDialog 支付宝支付串为空")
+            AppLog.logW("MemberPurchaseDialog 支付宝支付串为空")
             onPayFailed(R.string.settings_member_order_failed)
             return
         }
         activity.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { PayTask(activity).payV2(orderStr, true) }
-                    .onFailure { AppLog.w("MemberPurchaseDialog 支付宝支付异常：${it.message}") }
+                    .onFailure { AppLog.logW("MemberPurchaseDialog 支付宝支付异常：${it.message}") }
                     .getOrNull()
             }
             when (result?.get("resultStatus")) {
                 "9000" -> onPaySuccess()
                 "6001" -> onPayFailed(R.string.settings_member_pay_cancel)
                 else -> {
-                    AppLog.w("MemberPurchaseDialog 支付宝支付失败：${result?.get("resultStatus")}")
+                    AppLog.logW("MemberPurchaseDialog 支付宝支付失败：${result?.get("resultStatus")}")
                     onPayFailed(R.string.settings_member_pay_failed)
                 }
             }
@@ -212,7 +212,7 @@ class MemberPurchaseDialog(
 
     private fun payWithWechat(order: MemberOrderData) {
         if (order.prepayId.isNullOrBlank() || order.sign.isNullOrBlank()) {
-            AppLog.w("MemberPurchaseDialog 微信支付参数不完整")
+            AppLog.logW("MemberPurchaseDialog 微信支付参数不完整")
             onPayFailed(R.string.settings_member_order_failed)
             return
         }

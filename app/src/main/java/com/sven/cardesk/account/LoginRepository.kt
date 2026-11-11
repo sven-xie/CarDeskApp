@@ -14,24 +14,24 @@ object LoginRepository {
     private val api: LoginApi by lazy { LoginApi.create() }
 
     suspend fun getTicket(): TicketResult = withContext(Dispatchers.IO) {
-        AppLog.i("LoginRepository 开始获取微信扫码 ticket")
+        AppLog.logI("LoginRepository 开始获取微信扫码 ticket")
         val envelope = runCatching {
             api.getTicket(TicketRequest(AppConfig.WECHAT_APP_ID))
         }.onFailure {
-            AppLog.w("LoginRepository 获取 ticket 请求失败：${it.message}")
+            AppLog.logW("LoginRepository 获取 ticket 请求失败：${it.message}")
         }.getOrNull()
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
-            AppLog.w("LoginRepository 获取 ticket 失败：code=${envelope?.code}, msg=${envelope?.msg}")
+            AppLog.logW("LoginRepository 获取 ticket 失败：code=${envelope?.code}, msg=${envelope?.msg}")
             TicketResult(null, envelope?.msg)
         } else {
-            AppLog.i("LoginRepository 获取 ticket 成功")
+            AppLog.logI("LoginRepository 获取 ticket 成功")
             TicketResult(data, null)
         }
     }
 
     suspend fun login(context: Context, code: String): LoginData? = withContext(Dispatchers.IO) {
-        AppLog.i("LoginRepository 开始微信登录")
+        AppLog.logI("LoginRepository 开始微信登录")
         val phoneId = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID
@@ -45,13 +45,13 @@ object LoginRepository {
                 )
             )
         }.onFailure {
-            AppLog.w("LoginRepository 登录请求失败：${it.message}")
+            AppLog.logW("LoginRepository 登录请求失败：${it.message}")
         }.getOrNull()
         val data = envelope?.takeIf { it.code == 200 }?.data
         if (data == null) {
-            AppLog.w("LoginRepository 登录失败：code=${envelope?.code}")
+            AppLog.logW("LoginRepository 登录失败：code=${envelope?.code}")
         } else {
-            AppLog.i("LoginRepository 登录成功")
+            AppLog.logI("LoginRepository 登录成功")
         }
         data
     }

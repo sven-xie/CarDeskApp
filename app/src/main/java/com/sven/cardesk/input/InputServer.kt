@@ -30,14 +30,14 @@ object InputServer {
             allowHiddenApis()
             val address = InetAddress.getByName("127.0.0.1")
             ServerSocket(port, 1, address).use { server ->
-                AppLog.i("InputServer 输入服务已启动，端口=$port uid=${Process.myUid()}")
+                AppLog.logI("InputServer 输入服务已启动，端口=$port uid=${Process.myUid()}")
                 server.accept().use { client ->
                     val input = DataInputStream(client.getInputStream())
                     if (input.readUTF() != token) {
-                        AppLog.w("InputServer 客户端令牌校验失败，拒绝连接，端口=$port")
+                        AppLog.logW("InputServer 客户端令牌校验失败，拒绝连接，端口=$port")
                         return
                     }
-                    AppLog.i("InputServer 客户端已连接，端口=$port")
+                    AppLog.logI("InputServer 客户端已连接，端口=$port")
                     val output = DataOutputStream(client.getOutputStream())
                     val injector = Injector()
                     val resizer = TaskResizer()
@@ -101,7 +101,7 @@ object InputServer {
             }
         } catch (error: Throwable) {
             System.err.println("MyCarDesk input server stopped: ${error.message}")
-            AppLog.e("InputServer 输入服务异常退出", error)
+            AppLog.logE("InputServer 输入服务异常退出", error)
         }
     }
 

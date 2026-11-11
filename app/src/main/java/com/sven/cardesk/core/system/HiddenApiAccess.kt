@@ -43,9 +43,9 @@ object HiddenApiAccess {
                     "Landroid/app/TaskInfo;"
                 )
             )
-            AppLog.i("HiddenApiAccess 已申请隐藏 API 豁免")
+            AppLog.logI("HiddenApiAccess 已申请隐藏 API 豁免")
         }.onFailure {
-            AppLog.w("HiddenApiAccess 隐藏 API 豁免不可用：${it.message}")
+            AppLog.logW("HiddenApiAccess 隐藏 API 豁免不可用：${it.message}")
         }
     }
 }

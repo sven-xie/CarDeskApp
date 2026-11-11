@@ -46,9 +46,9 @@ internal object RootShell {
         val granted = result.success && result.output.contains("uid=0")
         if (granted) {
             available = true
-            AppLog.i("$TAG root 权限可用：${result.output.trim()}")
+            AppLog.logI("$TAG root 权限可用：${result.output.trim()}")
         } else {
-            AppLog.w("$TAG root 权限不可用：exit=${result.exitCode} output=${result.output.trim()}")
+            AppLog.logW("$TAG root 权限不可用：exit=${result.exitCode} output=${result.output.trim()}")
         }
         return granted
     }
@@ -159,7 +159,7 @@ internal object RootShell {
                 runCatching {
                     process.outputStream.use { it.write(stdin) }
                 }.onFailure {
-                    AppLog.w("$TAG 写入 root 进程 stdin 失败：${it.message}")
+                    AppLog.logW("$TAG 写入 root 进程 stdin 失败：${it.message}")
                 }
             } else {
                 runCatching { process.outputStream.close() }
@@ -167,7 +167,7 @@ internal object RootShell {
 
             val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (!finished) {
-                AppLog.w("$TAG root 命令超时：${command.joinToString(" ")}")
+                AppLog.logW("$TAG root 命令超时：${command.joinToString(" ")}")
                 runCatching { process.destroyForcibly() }
                 process.waitFor(1, TimeUnit.SECONDS)
             }
@@ -178,11 +178,11 @@ internal object RootShell {
             }
             val exitCode = if (finished) process.exitValue() else -1
             if (exitCode != 0) {
-                AppLog.w("$TAG root 命令失败 exit=$exitCode output=${output.trim()}")
+                AppLog.logW("$TAG root 命令失败 exit=$exitCode output=${output.trim()}")
             }
             return Result(exitCode, output)
         } catch (throwable: Throwable) {
-            AppLog.w("$TAG root 命令异常：${throwable.message}")
+            AppLog.logW("$TAG root 命令异常：${throwable.message}")
             return Result(-1, throwable.toString())
         } finally {
             runCatching { process?.destroy() }

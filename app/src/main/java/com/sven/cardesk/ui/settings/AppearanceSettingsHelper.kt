@@ -114,12 +114,12 @@ class AppearanceSettingsHelper(
                     fileName.endsWith(".mov") -> DesktopPreferences.BackgroundType.VIDEO
 
             else -> {
-                AppLog.w("SettingsActivity 无法识别的背景文件类型")
+                AppLog.logW("SettingsActivity 无法识别的背景文件类型")
                 toast(activity.getString(R.string.settings_background_unavailable))
                 return
             }
         }
-        AppLog.i(
+        AppLog.logI(
             "SettingsActivity 已选择" +
                     "${if (type == DesktopPreferences.BackgroundType.VIDEO) "视频" else "图片"}背景"
         )
@@ -229,7 +229,7 @@ class AppearanceSettingsHelper(
                         decoder.setTargetSize(target.width, target.height)
                     }
                 }.onFailure {
-                    AppLog.w("SettingsActivity 背景预览解码失败：${it.message}")
+                    AppLog.logW("SettingsActivity 背景预览解码失败：${it.message}")
                 }.getOrNull()
             }
             if (previewRequestKey != key) return@launch

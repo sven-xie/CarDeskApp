@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.util.Log
+import com.sven.cardesk.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,11 +39,24 @@ object AppLog {
         cleanOldLogs(myDir)
     }
 
-    fun i(message: String) = write("I", message)
+    fun i(message: String) {
+        if (BuildConfig.DEBUG) {
+            Log.i(TAG, message)
+        }
+    }
 
-    fun w(message: String) = write("W", message)
+    fun e(message: String) {
+        if (BuildConfig.DEBUG) {
+            Log.e(TAG, message)
+        }
+    }
 
-    fun e(message: String, throwable: Throwable? = null) {
+
+    fun logI(message: String) = write("I", message)
+
+    fun logW(message: String) = write("W", message)
+
+    fun logE(message: String, throwable: Throwable? = null) {
         write("E", message)
         if (throwable != null) {
             write("E", Log.getStackTraceString(throwable))

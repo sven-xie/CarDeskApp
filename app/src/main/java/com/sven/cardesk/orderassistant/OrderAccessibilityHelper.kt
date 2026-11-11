@@ -47,7 +47,7 @@ object OrderAccessibilityHelper {
                 android.Manifest.permission.WRITE_SECURE_SETTINGS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            AppLog.i("OrderAccessibilityHelper 缺少 WRITE_SECURE_SETTINGS 权限，跳过自动开启无障碍服务")
+            AppLog.logI("OrderAccessibilityHelper 缺少 WRITE_SECURE_SETTINGS 权限，跳过自动开启无障碍服务")
             return
         }
         runCatching {
@@ -69,9 +69,9 @@ object OrderAccessibilityHelper {
                 Settings.Secure.ACCESSIBILITY_ENABLED,
                 1
             )
-            AppLog.i("OrderAccessibilityHelper enabled assistant accessibility service")
+            AppLog.logI("OrderAccessibilityHelper enabled assistant accessibility service")
         }.onFailure {
-            AppLog.i("OrderAccessibilityHelper unable to auto-enable service: $it")
+            AppLog.logI("OrderAccessibilityHelper unable to auto-enable service: $it")
         }
     }
 }
