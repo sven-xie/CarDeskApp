@@ -1,5 +1,6 @@
 package com.sven.cardesk.superserver;
 
+import android.app.ActivityManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -10,9 +11,7 @@ import com.sven.cardesk.superserver.utils.MyLogUtils;
 
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -48,6 +47,11 @@ public final class RemoteBinderSender {
      */
     private static final long[] RETRY_DELAYS_MS = {0L, 300L, 800L, 1_500L, 2_500L, 4_000L};
 
+    /**
+     * 一次任务栈查询的最大任务数。
+     */
+    private static final int TASK_QUERY_MAX = 100;
+
     private static volatile MySuperServerService sService;
     private static volatile String sPackageName = "";
     private static volatile String sToken = "";
@@ -71,15 +75,21 @@ public final class RemoteBinderSender {
      */
     private static final Set<Integer> sSleepNotified = ConcurrentHashMap.newKeySet();
 
-    /** 进程监听得到的 pid 集合：uid -> pids。 */
+    /**
+     * 进程监听得到的 pid 集合：uid -> pids。
+     */
     private static final ConcurrentHashMap<Integer, Set<Integer>> sUidPids =
             new ConcurrentHashMap<>();
 
-    /** 最近一次前台 Activity 所在进程：uid -> pid。 */
+    /**
+     * 最近一次前台 Activity 所在进程：uid -> pid。
+     */
     private static final ConcurrentHashMap<Integer, Integer> sUidActivityPids =
             new ConcurrentHashMap<>();
 
-    /** 进程名：pid -> processName，用于区分主进程与 :service 子进程。 */
+    /**
+     * 进程名：pid -> processName，用于区分主进程与 :service 子进程。
+     */
     private static final ConcurrentHashMap<Integer, String> sPidProcessNames =
             new ConcurrentHashMap<>();
 
@@ -158,144 +168,75 @@ public final class RemoteBinderSender {
     /**
      * 判断窗口 APP 是否仍在运行。
      *
-     * <p>ROM 上 {@code getUidProcessState} 在进程已经被杀后仍可能返回 10
-     * （PROCESS_STATE_SERVICE），不能作为唯一依据。这里优先检查最近前台
-     * Activity 进程是否还在，再扫描 /proc 中的主进程 cmdline；只有两者都
-     * 不可用时才回退到 ActivityManager 的进程状态。</p>
+     * <p>优先使用任务栈：窗口 display 上存在该包正在运行的任务，说明窗口
+     * 仍然有 Activity 在显示；没有运行中的任务时，再结合进程 / Activity
+     * 进程是否存活，避免窗口切换和任务重建瞬间误报。</p>
      */
     private static boolean isPackageRunning(WindowApp info) {
-        // 1. 优先检查最近一次前台 Activity 所在进程是否还在。
-        Integer activityPid = sUidActivityPids.get(info.uid);
-        if (activityPid != null && activityPid > 0) {
-            boolean activityAlive = new File("/proc/" + activityPid).exists();
-            if (activityAlive) {
-                MyLogUtils.logI(TAG + " isPackageRunning package=" + info.packageName
-                        + " uid=" + info.uid + " activityPid=" + activityPid + " 存活");
-                return true;
-            }
-            sUidActivityPids.remove(info.uid, activityPid);
-        }
+        return isWindowTaskRunning(info);
+    }
 
-        // 2. 扫描 /proc 判断主进程是否还在。
-        Boolean byProc = isPackageRunningByProc(info.packageName);
-        int state = Integer.MIN_VALUE;
+    /**
+     * 窗口 display 上是否存在该包正在运行的任务。
+     *
+     * @return true 有运行中任务；false 没有；null 任务栈查询失败。
+     */
+    private static boolean isWindowTaskRunning(WindowApp info) {
         try {
-            state = ActivityManagerApis.getPackageProcessState(
-                    info.packageName, sUserId, sPackageName);
-        } catch (Throwable throwable) {
-            MyLogUtils.logW(TAG + " getPackageProcessState error: " + throwable);
-        }
-        if (byProc != null) {
-            MyLogUtils.logI(TAG + " isPackageRunning package=" + info.packageName
-                    + " uid=" + info.uid
-                    + " procAlive=" + byProc
-                    + " state=" + state);
-            if (byProc) {
+            List<ActivityManager.RunningTaskInfo> tasks =
+                    ActivityManagerApis.getTasks(TASK_QUERY_MAX);
+            if (tasks == null) {
                 return true;
             }
-            // cmdline 可能因 SELinux 不可读；只要进程监听记录的主进程 pid
-            // 仍然存在，就仍然视为存活。
-            if (hasTrackedMainProcess(info.uid, info.packageName)) {
-                MyLogUtils.logI(TAG + " isPackageRunning package=" + info.packageName
-                        + " 主进程 pid 仍存在，判定为存活");
-                return true;
-            }
-            return false;
-        }
-
-        // 3. /proc 不可读时回退：进程监听记录的主进程 pid / 系统进程状态。
-        if (hasTrackedMainProcess(info.uid, info.packageName)) {
-            MyLogUtils.logI(TAG + " isPackageRunning package=" + info.packageName
-                    + " 使用主进程 pid 记录判断为存活 uid=" + info.uid);
-            return true;
-        }
-        MyLogUtils.logW(TAG + " isPackageRunning package=" + info.packageName
-                + " /proc 不可读，回退 state=" + state);
-        // 部分 ROM 在窗口 APP 被杀后仍返回 10（PROCESS_STATE_SERVICE，
-        // 通常是残留的 push / service 子进程），不能当作窗口进程存活。
-        if (state == 10) {
-            return false;
-        }
-        return state < 19;
-    }
-
-    private static Boolean isPackageRunningByProc(String packageName) {
-        File[] entries = new File("/proc").listFiles();
-        if (entries == null) {
-            return null;
-        }
-        boolean readable = false;
-        for (File entry : entries) {
-            if (entry == null || !entry.isDirectory()) {
-                continue;
-            }
-            String pid = entry.getName();
-            if (!isNumeric(pid)) {
-                continue;
-            }
-            File cmdlineFile = new File(entry, "cmdline");
-            try (InputStream input = new FileInputStream(cmdlineFile)) {
-                byte[] buffer = new byte[512];
-                int length = input.read(buffer);
-                if (length <= 0) {
+            for (ActivityManager.RunningTaskInfo task : tasks) {
+                if (task == null || !task.isRunning) {
                     continue;
                 }
-                readable = true;
-                StringBuilder builder = new StringBuilder(length);
-                for (int index = 0; index < length; index++) {
-                    if (buffer[index] == 0) {
-                        break;
-                    }
-                    builder.append((char) (buffer[index] & 0xFF));
-                }
-                String cmdline = builder.toString().trim();
-                // 只匹配主进程（进程名 == 包名）。子进程（packageName:xxx）
-                // 即使存活也不能说明窗口 APP 的界面进程还在，例如被系统
-                // 强制杀死后常见的残留 push / service 进程。
-                if (cmdline.equals(packageName)) {
-                    return Boolean.TRUE;
-                }
-            } catch (Throwable ignore) {
-                // 部分进程不可读，跳过即可。
-            }
-        }
-        return readable ? Boolean.FALSE : null;
-    }
-
-    private static boolean isNumeric(String value) {
-        if (value == null || value.isEmpty()) {
-            return false;
-        }
-        for (int index = 0; index < value.length(); index++) {
-            if (!Character.isDigit(value.charAt(index))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean hasTrackedMainProcess(int uid, String packageName) {
-        if (uid <= 0 || packageName == null || packageName.isEmpty()) {
-            return false;
-        }
-        Set<Integer> pids = sUidPids.get(uid);
-        if (pids == null) {
-            return false;
-        }
-        synchronized (pids) {
-            for (Integer pid : pids) {
-                if (pid == null || pid <= 0) {
+                int displayId = getTaskDisplayId(task);
+                if (displayId != Integer.MIN_VALUE && info.displayId > 0
+                        && displayId != info.displayId) {
                     continue;
                 }
-                if (!packageName.equals(sPidProcessNames.get(pid))) {
-                    continue;
-                }
-                if (new File("/proc/" + pid).exists()) {
+                String packageName = getTaskPackageName(task);
+                if (info.packageName.equals(packageName)) {
+                    MyLogUtils.logI(TAG + " isWindowTaskRunning matched package="
+                            + info.packageName + " displayId=" + info.displayId
+                            + " taskId=" + task.taskId + " taskDisplayId=" + displayId);
                     return true;
                 }
             }
+            MyLogUtils.logI(TAG + " isWindowTaskRunning no running task package="
+                    + info.packageName + " displayId=" + info.displayId);
+            return false;
+        } catch (Throwable throwable) {
+            MyLogUtils.logW(TAG + " isWindowTaskRunning error: " + throwable);
+            return true;
         }
-        return false;
+    }
+
+    private static int getTaskDisplayId(ActivityManager.RunningTaskInfo task) {
+        try {
+            Field field = task.getClass().getField("displayId");
+            return field.getInt(task);
+        } catch (Throwable ignore) {
+            try {
+                Field field = task.getClass().getDeclaredField("displayId");
+                field.setAccessible(true);
+                return field.getInt(task);
+            } catch (Throwable throwable) {
+                return Integer.MIN_VALUE;
+            }
+        }
+    }
+
+    private static String getTaskPackageName(ActivityManager.RunningTaskInfo task) {
+        if (task.topActivity != null) {
+            return task.topActivity.getPackageName();
+        }
+        if (task.baseActivity != null) {
+            return task.baseActivity.getPackageName();
+        }
+        return null;
     }
 
     private static void recordUidPid(int uid, int pid) {
