@@ -124,8 +124,8 @@ class AppWindowHostView @JvmOverloads constructor(
                     OrderAssistantEngine.onWindowSizeChanged(this@AppWindowHostView)
                 }
 
-                override fun onDisplayReleased() {
-                    launchCoordinator.onDisplayReleased()
+                override fun onDisplayReleased(displayId: Int) {
+                    launchCoordinator.onDisplayReleased(displayId)
                 }
 
                 override fun onDisplayResized(displayId: Int, width: Int, height: Int) {
@@ -208,6 +208,20 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun setWindowLandscape(landscape: Boolean) {
         displayController.setWindowLandscape(landscape)
+    }
+
+    /**
+     * 展示“窗口应用被系统强制休眠”的提示和恢复按钮。
+     * 点击恢复后重新走打开 APP 流程。
+     */
+    fun showAppSleepingPrompt(
+        packageName: String? = currentPackageName,
+        label: String? = currentLabel
+    ) {
+        val target = packageName?.takeIf { it.isNotBlank() } ?: return
+        contentHelper.showWindowSleeping(target, label) {
+            launchCoordinator.restartApp(target)
+        }
     }
 
     // ------------------------------------------------------------------ View 生命周期

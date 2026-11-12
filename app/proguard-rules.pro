@@ -147,6 +147,9 @@
 # 类名、Context 构造器和 AIDL 方法必须保留。
 -keep class com.sven.cardesk.userservice.** { *; }
 
+# 服务端 -> APP 的 Binder（IMyAppService），AIDL 生成类不能被裁剪。
+-keep class com.sven.cardesk.appservice.** { *; }
+
 # 本地 ADB Host：虽然全部是直接引用，保留类名便于日志定位问题。
 -keep class com.sven.cardesk.adb.** { *; }
 

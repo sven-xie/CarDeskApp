@@ -155,6 +155,8 @@
     <string name="window_opening">正在加载</string>
     <string name="window_start_failed">无法启动应用</string>
     <string name="window_display_failed">副屏窗口初始化失败</string>
+    <string name="window_app_sleep_message">该窗口长时间未使用，系统因资源紧张已强制休眠</string>
+    <string name="window_app_sleep_recover">恢复窗口</string>
     <string name="window_waiting_server">正在连接服务</string>
 
     <string name="settings_title">设置</string>

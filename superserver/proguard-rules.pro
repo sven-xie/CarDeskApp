@@ -27,6 +27,9 @@
     <methods>;
 }
 
+# 服务端 -> APP 的 Binder 接口
+-keep class com.sven.cardesk.appservice.** { *; }
+
 # RikkaRefine 注解与运行时
 -keep class dev.rikka.tools.refine.** { *; }
 -dontwarn dev.rikka.tools.refine.**

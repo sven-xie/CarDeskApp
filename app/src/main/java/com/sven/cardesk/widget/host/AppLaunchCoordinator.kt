@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.Display
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.ExecutorService
 
@@ -79,6 +80,21 @@ class AppLaunchCoordinator(
 
     fun launchApp(packageName: String, label: String? = null) {
         startLaunch(packageName, label)
+    }
+
+    /**
+     * 从“窗口应用被系统回收”的提示中恢复：释放旧虚拟屏后重新创建并打开 APP，
+     * 避免旧 display 状态残留导致只启动 Activity 却看不到画面。
+     */
+    fun restartApp(packageName: String, label: String? = null) {
+        val resolvedLabel = label ?: requestedLabel
+            ?.takeIf { requestedPackage == packageName }
+            ?: resolveLabel(packageName)
+        if (display.virtualDisplayDisplayId > 0) {
+            stopCurrentApp()
+            display.releaseVirtualDisplay()
+        }
+        startLaunch(packageName, resolvedLabel)
     }
 
     fun clearApp() {
@@ -170,7 +186,10 @@ class AppLaunchCoordinator(
         failLaunch(packageName)
     }
 
-    fun onDisplayReleased() {
+    fun onDisplayReleased(displayId: Int) {
+        if (displayId > 0) {
+            MySuperServerClient.unregisterWindowApp(displayId)
+        }
         currentPackage = null
     }
 
@@ -266,6 +285,8 @@ class AppLaunchCoordinator(
 
     private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
         currentPackage = packageName
+        // 把窗口承载的第三方 APP 登记到服务端，供进程休眠检测使用。
+        MySuperServerClient.registerWindowApp(packageName, displayId)
         content.showAppContent()
         callbacks.onAppChanged(label)
         hideLaunchLoading()

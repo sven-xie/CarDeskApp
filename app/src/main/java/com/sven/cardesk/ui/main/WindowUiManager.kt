@@ -11,6 +11,7 @@ import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.WindowAppSleepEvent
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -19,6 +20,9 @@ import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 
 /**
  * 窗口区域 UI 管理类：负责窗口板配置、应用恢复 / 启动、窗口菜单、
@@ -109,6 +113,9 @@ class WindowUiManager(
         persistState()
         registerOrderAssistantWindows()
 
+        if (!EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().register(this)
+        }
         MySuperServerClient.addConnectionListener(binderListener)
         MySuperServerClient.startAsync(activity)
     }
@@ -125,6 +132,9 @@ class WindowUiManager(
 
     fun release() {
         cancelRestoreSequence()
+        if (EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().unregister(this)
+        }
         MySuperServerClient.removeConnectionListener(binderListener)
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
     }
@@ -149,6 +159,36 @@ class WindowUiManager(
         pendingLaunch?.let { (index, app) ->
             pendingLaunch = null
             launchAppToWindow(index, app)
+        }
+        registerOpenWindowApps()
+    }
+
+    /**
+     * 系统回收窗口中承载的第三方 APP 后，服务端通过 IMyAppService.sendMsg
+     * 通知 APP；这里把提示投递到对应窗口。
+     */
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onWindowAppSleep(event: WindowAppSleepEvent) {
+        AppLog.logI(
+            "WindowUiManager 收到窗口应用休眠通知 " +
+                    "package=${event.packageName} displayId=${event.displayId}"
+        )
+        val target = windowBindings.firstOrNull {
+            event.displayId > 0 && it.appWindowHost.orderDisplayId == event.displayId
+        } ?: windowBindings.firstOrNull {
+            it.appWindowHost.currentPackageName == event.packageName
+        }
+        target?.appWindowHost?.showAppSleepingPrompt(event.packageName)
+    }
+
+    /** MySuperServer 重启后重新登记当前已经打开的窗口应用。 */
+    private fun registerOpenWindowApps() {
+        windowBindings.forEach { window ->
+            val packageName = window.appWindowHost.currentPackageName
+            val displayId = window.appWindowHost.orderDisplayId
+            if (!packageName.isNullOrBlank() && displayId > 0) {
+                MySuperServerClient.registerWindowApp(packageName, displayId)
+            }
         }
     }
 

@@ -57,7 +57,7 @@ class WindowDisplayController(
         fun onDisplaySizeChanged(oldWidth: Int, oldHeight: Int, width: Int, height: Int)
 
         /** 虚拟屏已释放，上层需要复位“当前运行应用”等状态。 */
-        fun onDisplayReleased()
+        fun onDisplayReleased(displayId: Int)
 
         /** 虚拟屏尺寸同步给系统任务（节流由上层决定）。 */
         fun onDisplayResized(displayId: Int, width: Int, height: Int)
@@ -526,7 +526,7 @@ class WindowDisplayController(
         displayHeight = 0
         cancelOrientationCheck()
         updateSurfaceBufferSize()
-        callbacks.onDisplayReleased()
+        callbacks.onDisplayReleased(releaseDisplayId)
         AppLog.logI("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
     }
 

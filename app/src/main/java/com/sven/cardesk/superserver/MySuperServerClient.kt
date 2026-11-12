@@ -8,6 +8,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
+import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -330,6 +331,28 @@ object MySuperServerClient {
     }
 
     /**
+     * 把 APP 的 [com.sven.cardesk.appservice.IMyAppService] Binder 交给服务端。
+     * 之后服务端可以主动 sendMsg 通知窗口应用休眠等事件。
+     */
+    private fun attachAppService() {
+        runCatching { getRemoteService()?.attach(MyAppService) }
+            .onFailure { AppLog.logW("$TAG attach app service error: ${it.message}") }
+    }
+
+    /** 注册窗口正在承载的第三方 APP，供服务端监听其进程存活状态。 */
+    fun registerWindowApp(packageName: String, displayId: Int) {
+        if (packageName.isBlank() || displayId <= 0) return
+        runCatching { getRemoteService()?.registerWindowApp(packageName, displayId) }
+            .onFailure { AppLog.logW("$TAG registerWindowApp error: ${it.message}") }
+    }
+
+    fun unregisterWindowApp(displayId: Int) {
+        if (displayId <= 0) return
+        runCatching { getRemoteService()?.unregisterWindowApp(displayId) }
+            .onFailure { AppLog.logW("$TAG unregisterWindowApp error: ${it.message}") }
+    }
+
+    /**
      * 在 MySuperServer 进程中创建 APP 定义的 UserService，并返回它的 Binder。
      *
      * @param className APP APK 中的 UserService 实现类名
@@ -416,6 +439,9 @@ object MySuperServerClient {
             binderLatch.countDown()
         }
         AppLog.logI("$TAG 已连接 MySuperServer Binder")
+        // 把 APP 的 IMyAppService Binder 传给服务端，建立服务端 -> APP 的
+        // 反向通讯通道（窗口应用休眠通知等）。
+        attachAppService()
         notifyConnected()
         runCatching { remoteService?.keepAlive(1) }
         if (BuildConfig.DEBUG) {

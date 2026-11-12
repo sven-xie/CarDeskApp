@@ -209,6 +209,28 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         }
     }
 
+    @Override
+    public void registerWindowApp(String packageName, int displayId) throws RemoteException {
+        int callingUid = Binder.getCallingUid();
+        if (expectedUid > 0 && callingUid != expectedUid) {
+            MyLogUtils.logW("registerWindowApp denied callingUid=" + callingUid
+                    + " expected=" + expectedUid);
+            return;
+        }
+        RemoteBinderSender.registerWindowApp(packageName, displayId);
+    }
+
+    @Override
+    public void unregisterWindowApp(int displayId) throws RemoteException {
+        int callingUid = Binder.getCallingUid();
+        if (expectedUid > 0 && callingUid != expectedUid) {
+            MyLogUtils.logW("unregisterWindowApp denied callingUid=" + callingUid
+                    + " expected=" + expectedUid);
+            return;
+        }
+        RemoteBinderSender.unregisterWindowApp(displayId);
+    }
+
     private void destroyUserServiceBinder(IBinder binder) {
         if (binder == null) {
             return;

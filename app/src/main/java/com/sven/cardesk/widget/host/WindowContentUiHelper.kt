@@ -50,6 +50,10 @@ class WindowContentUiHelper(
     var launchLoadingStartedAt = 0L
         private set
 
+    /** 是否正在展示“窗口应用被系统强制休眠”的恢复提示。 */
+    var isShowingSleepPrompt = false
+        private set
+
     val textureView get() = binding.appTexture
 
     val isQuickLaunchEnabled: Boolean
@@ -95,7 +99,7 @@ class WindowContentUiHelper(
     fun setQuickLaunchEnabled(enabled: Boolean) {
         if (quickLaunchEnabled == enabled) return
         quickLaunchEnabled = enabled
-        if (!launchInProgress && !appBound && !appLaunchFailed) {
+        if (!launchInProgress && !appBound && !appLaunchFailed && !isShowingSleepPrompt) {
             if (enabled) showQuickLaunch() else showEmptyWindowPlaceholder()
         }
     }
@@ -103,6 +107,7 @@ class WindowContentUiHelper(
     fun updateQuickLaunchLayout() {
         // 应用正在打开时保持加载动画，尺寸变化 / 快捷应用刷新不得切回占位。
         if (launchInProgress) return
+        if (isShowingSleepPrompt) return
         if (!appBound && !quickLaunchEnabled && !appLaunchFailed) {
             showEmptyWindowPlaceholder()
             return
@@ -176,6 +181,7 @@ class WindowContentUiHelper(
 
     /** 应用内容已经可见：只保留 TextureView，去掉所有占位。 */
     fun showAppContent() {
+        hideSleepPrompt()
         appBound = true
         appLaunchFailed = false
         binding.appTexture.visibility = View.VISIBLE
@@ -191,6 +197,7 @@ class WindowContentUiHelper(
      * TextureView 与加载动画，避免用户看到错误的应用选择占位。</p>
      */
     fun showLaunchLoading(startedAt: Long) {
+        hideSleepPrompt()
         launchLoadingStartedAt = startedAt
         launchInProgress = true
         appBound = false
@@ -205,6 +212,7 @@ class WindowContentUiHelper(
 
     /** MySuperServer 断开后等待服务恢复的占位态。 */
     fun showWaitingForServer() {
+        hideSleepPrompt()
         launchInProgress = true
         appBound = false
         appLaunchFailed = false
@@ -222,6 +230,7 @@ class WindowContentUiHelper(
     }
 
     fun showQuickLaunch() {
+        hideSleepPrompt()
         hideLaunchLoading()
         appBound = false
         appLaunchFailed = false
@@ -240,6 +249,7 @@ class WindowContentUiHelper(
      * 非最后一个窗口的空白状态：不展示“猜你喜欢”，只提示点击选择应用。
      */
     fun showEmptyWindowPlaceholder() {
+        hideSleepPrompt()
         hideLaunchLoading()
         appBound = false
         appLaunchFailed = false
@@ -253,8 +263,62 @@ class WindowContentUiHelper(
         binding.appPlaceholder.setOnClickListener { onAllAppsClick() }
     }
 
+    /**
+     * 展示“窗口应用被系统强制休眠”的提示和恢复按钮。
+     *
+     * <p>用户点击恢复后由调用方重新打开应用；提示本身不参与启动流程。</p>
+     */
+    fun showWindowSleeping(
+        packageName: String,
+        label: String?,
+        onRecover: () -> Unit
+    ) {
+        hideSleepPrompt()
+        hideLaunchLoading()
+        appBound = false
+        appLaunchFailed = false
+        isShowingSleepPrompt = true
+        binding.appTexture.visibility = View.GONE
+        binding.appPlaceholder.visibility = View.VISIBLE
+        binding.appPlaceholder.isClickable = true
+        binding.appPlaceholder.setOnClickListener(null)
+        binding.quickLaunchTitle.visibility = View.GONE
+        binding.quickLaunchList.visibility = View.GONE
+        binding.quickLaunchEmpty.visibility = View.GONE
+        binding.allAppsRow.visibility = View.GONE
+        showPlaceholderIcon(packageName)
+        binding.placeholderStatus.text =
+            context.getString(R.string.window_app_sleep_message) +
+                    (label?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+        binding.placeholderStatus.visibility = View.VISIBLE
+        binding.recoverWindowButton.visibility = View.VISIBLE
+        binding.recoverWindowButton.setOnClickListener { onRecover() }
+    }
+
+    private fun hideSleepPrompt() {
+        if (!isShowingSleepPrompt && binding.recoverWindowButton.visibility != View.VISIBLE) {
+            return
+        }
+        isShowingSleepPrompt = false
+        binding.recoverWindowButton.setOnClickListener(null)
+        binding.recoverWindowButton.visibility = View.GONE
+    }
+
+    private fun showPlaceholderIcon(packageName: String) {
+        val icon = runCatching {
+            IconUtils.roundedForDisplay(
+                context,
+                packageManager.getApplicationIcon(packageName)
+            )
+        }.getOrNull()
+        binding.placeholderAppIcon.setImageDrawable(icon)
+        binding.placeholderAppIcon.imageTintList = null
+        binding.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
+    }
+
     /** 启动失败页：展示应用图标和失败原因，不再显示猜你喜欢。 */
     fun showLaunchError(packageName: String?, label: String?, titleRes: Int) {
+        hideSleepPrompt()
         hideLaunchLoading()
         appBound = false
         appLaunchFailed = true

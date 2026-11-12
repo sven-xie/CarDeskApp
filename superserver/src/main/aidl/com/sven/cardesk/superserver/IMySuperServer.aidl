@@ -23,4 +23,12 @@ interface IMySuperServer {
 
     /** 销毁并移除缓存的 UserService。 */
     void destroyUserService(in String className);
+
+    /**
+     * 注册窗口正在承载的第三方 APP，供服务端监听其进程是否被系统回收。
+     */
+    void registerWindowApp(in String packageName, in int displayId);
+
+    /** 窗口关闭 / 切换应用时注销。 */
+    void unregisterWindowApp(in int displayId);
 }
