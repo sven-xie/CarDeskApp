@@ -64,7 +64,7 @@ public class MySuperServerHelper {
                     IBinder.class,
                     String.class);
             Object holder = getProvider.invoke(
-                    activityManager, authority, userId, providerToken, authority);
+                    activityManager, authority, userId, null, authority);
             if (holder == null) {
                 return false;
             }

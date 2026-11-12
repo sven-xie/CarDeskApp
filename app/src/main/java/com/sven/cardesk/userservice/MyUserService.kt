@@ -4,7 +4,6 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
-import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -14,6 +13,7 @@ import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -35,12 +35,6 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
         const val SERVICE_IMPL_VERSION = 5
-
-        /** InputManager.INJECT_INPUT_EVENT_MODE_ASYNC */
-        const val INJECT_MODE_ASYNC = 0
-
-        /** InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH */
-        const val INJECT_MODE_WAIT_FOR_FINISH = 2
     }
 
     init {
@@ -52,15 +46,8 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     constructor() : this(null)
 
-    private val displays = HashMap<Int, VirtualDisplay>()
     private var appBinder: IBinder? = null
-
-    private var setDisplayIdMethod: Method? = null
-    private var injectInputEventMethod: Method? = null
-    private var inputManager: Any? = null
-
-    /** 串行化注入：多个 Binder 线程同时注入会让 InputDispatcher 收到错乱的事件流。 */
-    private val injectLock = Any()
+    private val displays = HashMap<Int, VirtualDisplay>()
 
     private val appDeathRecipient = IBinder.DeathRecipient {
         Log.i(TAG, "MyUserService APP binder died, releasing all virtual displays")
@@ -71,6 +58,21 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         runCatching { this.appBinder?.unlinkToDeath(appDeathRecipient, 0) }
         this.appBinder = appBinder
         runCatching { appBinder?.linkToDeath(appDeathRecipient, 0) }
+        UserMyLogUtils.logI("$TAG MyUserService attachAppBinder appBinder=$appBinder")
+        // appBinder 从 APP 进程跨进程传到 UserService（运行在 MySuperServer
+        // 进程）后是 BinderProxy，只实现了 IBinder，不会直接是 IMyAppService。
+        // 必须通过 Stub.asInterface 取得本地实现或 Proxy 才能调用 sendMsg。
+        val appService = appBinder?.let { binder ->
+            runCatching { IMyAppService.Stub.asInterface(binder) }.getOrNull()
+        }
+        UserMyLogUtils.logI(
+            "$TAG MyUserService attachAppBinder appService=$appService " +
+                    "is MyAppService=${appService is IMyAppService}"
+        )
+        if (appService != null) {
+            // 这里可以获取到 上下文context 这个是SuperServer中创建UserService的时候会传入shellContext；
+            UserProcessLifeChecker.init(appService)
+        }
     }
 
     override fun getUid(): Int = Process.myUid()
@@ -174,128 +176,26 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
      */
     override fun injectTouch(event: MotionEvent, displayId: Int): Boolean {
         return try {
-            injectInputEvent(event, displayId)
+            UserTouchHelper.injectInputEvent(event, displayId)
         } finally {
             event.recycle()
         }
     }
 
     override fun injectKey(event: KeyEvent, displayId: Int): Boolean {
-        return injectInputEvent(event, displayId)
+        return UserTouchHelper.injectInputEvent(event, displayId)
     }
 
-    private fun injectInputEvent(event: InputEvent, displayId: Int): Boolean {
-        return try {
-            var setDisplayId = setDisplayIdMethod
-            if (setDisplayId == null) {
-                setDisplayId = runCatching {
-                    InputEvent::class.java.getMethod(
-                        "setDisplayId",
-                        Int::class.javaPrimitiveType
-                    )
-                }.getOrNull() ?: runCatching {
-                    MotionEvent::class.java.getMethod(
-                        "setDisplayId",
-                        Int::class.javaPrimitiveType
-                    )
-                }.getOrNull()
-                setDisplayIdMethod = setDisplayId
-            }
-            if (setDisplayId == null) {
-                Log.w(TAG, "injectInputEvent setDisplayId unavailable")
-                return false
-            }
-            setDisplayId.invoke(event, displayId)
-
-            // 记录事件实际携带的 displayId 与虚拟屏尺寸：用于确认 setDisplayId
-            // 是否真的生效，以及坐标是否落在了 display 边界之外。
-            var displayInfo = ""
-            if (event is MotionEvent) {
-                val display = synchronized(displays) { displays[displayId] }?.display
-                if (display != null) {
-                    val eventDisplayId = runCatching {
-                        InputEvent::class.java.getMethod("getDisplayId").invoke(event) as? Int
-                    }.getOrNull()
-                    displayInfo = " eventDisplayId=$eventDisplayId" +
-                            " display=${display.width}x${display.height}"
-                    if (event.x < 0f || event.y < 0f ||
-                        event.x > display.width || event.y > display.height
-                    ) {
-                        Log.w(
-                            TAG,
-                            "injectInputEvent out of display bounds displayId=$displayId " +
-                                    "x=${event.x} y=${event.y} " +
-                                    "display=${display.width}x${display.height}"
-                        )
-                    }
-                }
-            }
-
-            var inputMethod = injectInputEventMethod
-            if (inputMethod == null || this.inputManager == null) {
-                val inputManagerClass = Class.forName("android.hardware.input.InputManager")
-                val manager = inputManagerClass.getMethod("getInstance").invoke(null)
-                inputMethod = inputManagerClass.getMethod(
-                    "injectInputEvent",
-                    android.view.InputEvent::class.java,
-                    Int::class.javaPrimitiveType
-                )
-                this.inputManager = manager
-                this.injectInputEventMethod = inputMethod
-            }
-            val result = synchronized(injectLock) {
-                inputMethod.invoke(inputManager, event, injectMode(event))
-            }
-            // mode=ASYNC 时 result=true 只代表“事件已进入 InputDispatcher 队列”，
-            // 不代表目标应用真的收到了。DOWN / UP 因此改用同步模式，
-            // 让 result 反映系统真实的注入结果（false 表示事件被丢弃）。
-            val action = when (event) {
-                is MotionEvent -> event.actionMasked
-                is KeyEvent -> event.action
-                else -> -1
-            }
-            if (result != true) {
-                Log.w(
-                    TAG,
-                    "injectInputEvent dropped displayId=$displayId action=$action " +
-                            "mode=${injectMode(event)} deviceId=${event.deviceId} " +
-                            "source=0x${event.source.toString(16)}$displayInfo"
-                )
-            } else if (event !is MotionEvent || action != MotionEvent.ACTION_MOVE) {
-                // MOVE 事件频率高，全部打日志会拖慢注入线程（logd 同步写入），
-                // 只保留 DOWN / UP / KEY 的关键日志。
-                val point = if (event is MotionEvent) {
-                    " x=${event.x} y=${event.y} pointers=${event.pointerCount}" + displayInfo
-                } else {
-                    ""
-                }
-                Log.d(
-                    TAG,
-                    "injectInputEvent displayId=$displayId action=$action " +
-                            "mode=${injectMode(event)}$point result=true"
-                )
-            }
-            result == true
-        } catch (throwable: Throwable) {
-            Log.w(TAG, "injectInputEvent error displayId=$displayId", throwable)
-            false
-        }
+    override fun registerWindowApp(
+        packageName: String?,
+        userId: Int,
+        displayId: Int
+    ) {
+        UserProcessLifeChecker.registerWindowApp(context, packageName, userId, displayId)
     }
 
-    /**
-     * MOVE 用 ASYNC，避免每帧同步等待 InputDispatcher；
-     * DOWN / UP / CANCEL 用 WAIT_FOR_FINISH，等目标 App 真正处理完再返回。
-     *
-     * <p>这正是系统 `input` 命令使用的模式。只等“分发完成”（WAIT_FOR_RESULT）
-     * 时，快速点击在目标 App 主线程繁忙的情况下仍可能被 App 侧忽略；等 App
-     * 处理完成可以保证 DOWN / UP 严格按顺序被消费，点击不会丢。</p>
-     */
-    private fun injectMode(event: InputEvent): Int {
-        return if (event is MotionEvent && event.actionMasked == MotionEvent.ACTION_MOVE) {
-            INJECT_MODE_ASYNC
-        } else {
-            INJECT_MODE_WAIT_FOR_FINISH
-        }
+    override fun unregisterWindowApp(displayId: Int) {
+        UserProcessLifeChecker.unregisterWindowApp(displayId)
     }
 
     override fun createVirtualDisplay(

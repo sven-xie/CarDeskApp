@@ -160,7 +160,6 @@ class WindowUiManager(
             pendingLaunch = null
             launchAppToWindow(index, app)
         }
-        registerOpenWindowApps()
     }
 
     /**
@@ -179,17 +178,6 @@ class WindowUiManager(
             it.appWindowHost.currentPackageName == event.packageName
         }
         target?.appWindowHost?.showAppSleepingPrompt(event.packageName)
-    }
-
-    /** MySuperServer 重启后重新登记当前已经打开的窗口应用。 */
-    private fun registerOpenWindowApps() {
-        windowBindings.forEach { window ->
-            val packageName = window.appWindowHost.currentPackageName
-            val displayId = window.appWindowHost.orderDisplayId
-            if (!packageName.isNullOrBlank() && displayId > 0) {
-                MySuperServerClient.registerWindowApp(packageName, displayId)
-            }
-        }
     }
 
     private fun onBinderDisconnected() {

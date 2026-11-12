@@ -67,4 +67,13 @@ interface IMyUserService {
      * @return 系统 InputDispatcher 的真实注入结果；false 表示事件被丢弃。
      */
     boolean injectKey(in KeyEvent event, in int displayId) = 10;
+
+
+    /**
+     * 注册窗口正在承载的第三方 APP，供服务端监听其进程是否被系统回收。
+     */
+    void registerWindowApp(in String packageName,in int userId, in int displayId) = 12;
+
+    /** 窗口关闭 / 切换应用时注销。 */
+    void unregisterWindowApp(in int displayId) = 13;
 }

@@ -12,7 +12,6 @@ import android.util.Log
 import android.view.Display
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.ExecutorService
 
@@ -89,7 +88,7 @@ class AppLaunchCoordinator(
     fun restartApp(packageName: String, label: String? = null) {
         val resolvedLabel = label ?: requestedLabel
             ?.takeIf { requestedPackage == packageName }
-            ?: resolveLabel(packageName)
+        ?: resolveLabel(packageName)
         if (display.virtualDisplayDisplayId > 0) {
             stopCurrentApp()
             display.releaseVirtualDisplay()
@@ -188,7 +187,7 @@ class AppLaunchCoordinator(
 
     fun onDisplayReleased(displayId: Int) {
         if (displayId > 0) {
-            MySuperServerClient.unregisterWindowApp(displayId)
+            UserServiceClient.unregisterWindowApp(displayId)
         }
         currentPackage = null
     }
@@ -286,7 +285,8 @@ class AppLaunchCoordinator(
     private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
         currentPackage = packageName
         // 把窗口承载的第三方 APP 登记到服务端，供进程休眠检测使用。
-        MySuperServerClient.registerWindowApp(packageName, displayId)
+
+        UserServiceClient.registerWindowApp(packageName, displayId)
         content.showAppContent()
         callbacks.onAppChanged(label)
         hideLaunchLoading()

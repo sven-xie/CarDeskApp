@@ -13,7 +13,6 @@ import org.json.JSONObject
  * jsonStr，方便后续扩展事件类型而不改 AIDL。</p>
  */
 object MyAppService : IMyAppService.Stub() {
-
     private const val TYPE_WINDOW_APP_SLEEP = "window_app_sleep"
 
     override fun sendMsg(jsonStr: String?) {

@@ -29,15 +29,12 @@ import java.util.concurrent.TimeUnit;
 public final class MySuperServerService extends IMySuperServer.Stub {
 
     private static final String TAG = SuperServerConstants.PROCESS_NAME;
-
-    private final int expectedUid;
     private final String expectedPackage;
     private final Map<String, IBinder> userServices = new ConcurrentHashMap<>();
 
     private volatile IBinder appBinder;
 
     public MySuperServerService(int expectedUid, String expectedPackage) {
-        this.expectedUid = expectedUid;
         this.expectedPackage = expectedPackage;
     }
 
@@ -106,15 +103,6 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             int uid,
             int versionCode
     ) throws RemoteException {
-//        int callingUid = Binder.getCallingUid();
-//        if (callingUid != expectedUid) {
-//            throw new SecurityException("createUserService denied for uid=" + callingUid
-//                    + ", expected=" + expectedUid);
-//        }
-//        if (uid != expectedUid) {
-//            throw new SecurityException("createUserService uid mismatch: " + uid
-//                    + ", expected=" + expectedUid);
-//        }
         if (expectedPackage != null && !expectedPackage.equals(packageName)) {
             throw new SecurityException("createUserService package mismatch: " + packageName);
         }
@@ -207,28 +195,6 @@ public final class MySuperServerService extends IMySuperServer.Stub {
                 MyLogUtils.logI("destroyUserService removed " + entry.getKey());
             }
         }
-    }
-
-    @Override
-    public void registerWindowApp(String packageName, int displayId) throws RemoteException {
-        int callingUid = Binder.getCallingUid();
-        if (expectedUid > 0 && callingUid != expectedUid) {
-            MyLogUtils.logW("registerWindowApp denied callingUid=" + callingUid
-                    + " expected=" + expectedUid);
-            return;
-        }
-        RemoteBinderSender.registerWindowApp(packageName, displayId);
-    }
-
-    @Override
-    public void unregisterWindowApp(int displayId) throws RemoteException {
-        int callingUid = Binder.getCallingUid();
-        if (expectedUid > 0 && callingUid != expectedUid) {
-            MyLogUtils.logW("unregisterWindowApp denied callingUid=" + callingUid
-                    + " expected=" + expectedUid);
-            return;
-        }
-        RemoteBinderSender.unregisterWindowApp(displayId);
     }
 
     private void destroyUserServiceBinder(IBinder binder) {

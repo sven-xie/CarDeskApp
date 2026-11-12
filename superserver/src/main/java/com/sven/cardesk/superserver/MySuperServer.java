@@ -1,17 +1,10 @@
 package com.sven.cardesk.superserver;
 
-import android.os.Bundle;
-import android.os.Build;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
-import android.os.SystemClock;
 
 import com.sven.cardesk.superserver.utils.MyLogUtils;
-
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 /**
  * MySuperServer 的 app_process 入口，运行在独立进程中（uid 通常为 shell/root）。

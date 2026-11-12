@@ -13,7 +13,6 @@ interface IMySuperServer {
     void keepAlive(int ping);
     String execShell(in String command);
     void destroy();
-
     /**
      * 在 MySuperServer 进程中使用 UserService.create 加载 APP APK 里的
      * UserService 实现，并返回它的 Binder。
@@ -23,12 +22,4 @@ interface IMySuperServer {
 
     /** 销毁并移除缓存的 UserService。 */
     void destroyUserService(in String className);
-
-    /**
-     * 注册窗口正在承载的第三方 APP，供服务端监听其进程是否被系统回收。
-     */
-    void registerWindowApp(in String packageName, in int displayId);
-
-    /** 窗口关闭 / 切换应用时注销。 */
-    void unregisterWindowApp(in int displayId);
 }

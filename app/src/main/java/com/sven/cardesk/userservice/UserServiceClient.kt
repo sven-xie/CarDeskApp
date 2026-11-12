@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import android.os.Process
 import android.view.Surface
+import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.superserver.MySuperServerClient
+import com.sven.cardesk.superserver.MySuperServerClient.getRemoteService
 
 /**
  * APP 侧 UserService 客户端。
@@ -30,9 +33,6 @@ object UserServiceClient {
 
     @Volatile
     private var cachedServiceVersion = 0
-
-    /** 传给 UserService，用于 APP 进程死亡时自动释放 virtual display。 */
-    private val appBinder = Binder()
 
     private val deathRecipient = IBinder.DeathRecipient {
         AppLog.logW("$TAG UserService Binder 已断开")
@@ -84,7 +84,7 @@ object UserServiceClient {
             runCatching { newBinder.linkToDeath(deathRecipient, 0) }
             binder = newBinder
             service = IMyUserService.Stub.asInterface(newBinder)
-            runCatching { service?.attachAppBinder(appBinder) }
+            runCatching { service?.attachAppBinder(MyAppService) }
             AppLog.logI("$TAG UserService 已创建：$className key=${serviceVersion(context)}")
             return service
         }
@@ -194,6 +194,20 @@ object UserServiceClient {
 
     fun releaseVirtualDisplay(displayId: Int) {
         runCatching { get()?.releaseVirtualDisplay(displayId) }
+    }
+
+    /** 注册窗口正在承载的第三方 APP，供服务端监听其进程存活状态。 */
+    fun registerWindowApp(packageName: String, displayId: Int) {
+        if (packageName.isBlank() || displayId <= 0) return
+        val userId = Process.myUid() / 100000
+        runCatching { service?.registerWindowApp(packageName, userId, displayId) }
+            .onFailure { AppLog.logW("$TAG registerWindowApp error: ${it.message}") }
+    }
+
+    fun unregisterWindowApp(displayId: Int) {
+        if (displayId <= 0) return
+        runCatching { service?.unregisterWindowApp(displayId) }
+            .onFailure { AppLog.logW("$TAG unregisterWindowApp error: ${it.message}") }
     }
 
     /** 销毁 UserService 并清空缓存。 */
