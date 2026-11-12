@@ -62,9 +62,8 @@ class AppLaunchCoordinator(
     private var pendingLaunchVerify: Runnable? = null
     private var pendingLaunchWatchdog: Runnable? = null
     private var pendingLoadingTimeout: Runnable? = null
-    private var pendingFirstFrameFallback: Runnable? = null
 
-    private val contentReadyDetector = WindowContentReadyDetector()
+    private val firstFrameWatcher = WindowFirstFrameWatcher()
 
     val currentPackageName: String?
         get() = currentPackage ?: requestedPackage
@@ -152,13 +151,12 @@ class AppLaunchCoordinator(
         cancelLaunchVerification()
         cancelLaunchWatchdog()
         cancelLoadingTimeout()
-        cancelFirstFrameFallback()
         launchRecoveryPending = false
         launchRecoveryAttempts = 0
         displayCreateRetryPending = false
         display.releaseForServerRestart()
         task.cancelAll()
-        contentReadyDetector.cancel()
+        firstFrameWatcher.cancel()
         currentPackage = null
         stopCurrentApp()
         content.showWaitingForServer()
@@ -213,9 +211,8 @@ class AppLaunchCoordinator(
     fun onDisplayReleased() {
         // 与原实现保持一致：虚拟屏释放后，本次启动校验必须同步作废。
         cancelLaunchVerification()
-        cancelFirstFrameFallback()
         currentPackage = null
-        contentReadyDetector.cancel()
+        firstFrameWatcher.cancel()
         task.cancelAll()
     }
 
@@ -228,60 +225,32 @@ class AppLaunchCoordinator(
     /**
      * TextureView 帧回调。
      *
-     * <p>这是“画面是否真正打开”的主判定入口：只有帧回调持续到达，并且当前帧
-     * 不是黑屏 / 空白时，才认为应用已经显示成功，隐藏加载动画并结束本次启动等待。</p>
+     * <p>收到首帧即认为窗口已经有画面、应用已经成功打开：
+     * 立即隐藏加载动画并结束本次启动等待。</p>
      */
     fun onFrameUpdated() {
         if (!content.launchInProgress) return
         val packageName = requestedPackage ?: return
         val displayId = display.virtualDisplayDisplayId
         if (displayId <= 0) return
-        if (!contentReadyDetector.matches(packageName, displayId)) return
-        val elapsed = SystemClock.elapsedRealtime() - content.launchLoadingStartedAt
-        val ready = contentReadyDetector.onFrame(elapsed) { isFrameUsable() }
-        if (!ready) return
-        handleContentReady(packageName, displayId, elapsed)
+        if (!firstFrameWatcher.matches(packageName, displayId)) return
+        if (!firstFrameWatcher.onFirstFrame()) return
+        handleContentReady(packageName, displayId)
     }
 
-    private fun handleContentReady(packageName: String, displayId: Int, elapsed: Long) {
+    private fun handleContentReady(packageName: String, displayId: Int) {
         if (!content.launchInProgress) return
         if (requestedPackage != packageName || display.virtualDisplayDisplayId != displayId) {
             return
         }
+        val elapsed = SystemClock.elapsedRealtime() - content.launchLoadingStartedAt
         AppLog.logI(
-            "AppWindowHostView 首帧画面已就绪 package=$packageName " +
+            "AppWindowHostView 收到首帧回调，窗口画面已打开 package=$packageName " +
                     "displayId=$displayId elapsed=${elapsed}ms"
         )
         hideLaunchLoading()
         cancelLaunchVerification()
         notifyLaunchSettled()
-    }
-
-    /**
-     * 个别静态页面在“重新打开同一个应用”时不会再产生新的帧回调。
-     * 首帧判定仍以 onSurfaceTextureUpdated 为主，这里只做一次延迟兜底，
-     * 避免用户一直停留在加载动画上。
-     */
-    private fun scheduleFirstFrameFallback(packageName: String, displayId: Int) {
-        cancelFirstFrameFallback()
-        val runnable = Runnable {
-            pendingFirstFrameFallback = null
-            if (!content.launchInProgress) return@Runnable
-            if (requestedPackage != packageName ||
-                display.virtualDisplayDisplayId != displayId ||
-                !contentReadyDetector.matches(packageName, displayId)
-            ) {
-                return@Runnable
-            }
-            if (!isFrameUsable()) return@Runnable
-            handleContentReady(
-                packageName,
-                displayId,
-                SystemClock.elapsedRealtime() - content.launchLoadingStartedAt
-            )
-        }
-        pendingFirstFrameFallback = runnable
-        mainHandler.postDelayed(runnable, FIRST_FRAME_FALLBACK_DELAY_MS)
     }
 
     // ------------------------------------------------------------------ 启动流程
@@ -369,9 +338,8 @@ class AppLaunchCoordinator(
         callbacks.onAppChanged(label)
         if (content.launchInProgress) {
             // startActivity 返回不代表应用已经画出第一帧；继续显示加载动画，
-            // 等 TextureView 的 onSurfaceTextureUpdated 回调确认画面后隐藏。
-            contentReadyDetector.begin(packageName, displayId)
-            scheduleFirstFrameFallback(packageName, displayId)
+            // 等 TextureView 的 onSurfaceTextureUpdated 首帧回调后立即判定成功。
+            firstFrameWatcher.begin(packageName, displayId)
         } else {
             hideLaunchLoading()
         }
@@ -471,8 +439,7 @@ class AppLaunchCoordinator(
 
     private fun showLaunchLoading() {
         cancelLoadingTimeout()
-        cancelFirstFrameFallback()
-        contentReadyDetector.cancel()
+        firstFrameWatcher.cancel()
         content.showLaunchLoading(SystemClock.elapsedRealtime())
         scheduleLoadingTimeout()
         scheduleLaunchWatchdog()
@@ -481,8 +448,7 @@ class AppLaunchCoordinator(
     private fun hideLaunchLoading() {
         cancelLoadingTimeout()
         cancelLaunchWatchdog()
-        cancelFirstFrameFallback()
-        contentReadyDetector.cancel()
+        firstFrameWatcher.cancel()
         content.hideLaunchLoading()
     }
 
@@ -596,7 +562,7 @@ class AppLaunchCoordinator(
         cancelLaunchVerification()
         cancelLaunchWatchdog()
         cancelLoadingTimeout()
-        contentReadyDetector.cancel()
+        firstFrameWatcher.cancel()
         hideLaunchLoading()
         // 模拟用户关闭窗口：先停掉目标应用，再释放虚拟屏，最后延迟重开。
         stopCurrentApp()
@@ -636,28 +602,7 @@ class AppLaunchCoordinator(
         pendingLoadingTimeout = null
     }
 
-    private fun cancelFirstFrameFallback() {
-        pendingFirstFrameFallback?.let { mainHandler.removeCallbacks(it) }
-        pendingFirstFrameFallback = null
-    }
-
-    // ------------------------------------------------------------------ 画面判定
-
-    /**
-     * 当前帧是否可以作为“应用画面已打开”的证据。
-     * GL 路径直接复用渲染器已计算出的黑屏状态；直接 Surface 路径采样一次位图。
-     */
-    private fun isFrameUsable(): Boolean {
-        // GL 路径已计算黑屏状态时优先使用，避免不必要的位图读回；
-        // 最终仍以 TextureView 的实际输出为准，兼容没有接单助手监听的场景。
-        val renderer = display.renderer
-        if (renderer != null && renderer.isRunning() &&
-            renderer.hasContentState() && renderer.isContentBlack()
-        ) {
-            return false
-        }
-        return !isWindowContentBlank(LOADING_SAMPLE_SIZE, LOADING_SAMPLE_SIZE)
-    }
+    // ------------------------------------------------------------------ 启动校验
 
     private fun isWindowContentBlank(
         targetWidth: Int = 0,
@@ -732,8 +677,6 @@ class AppLaunchCoordinator(
         const val TAG = "AppWindowHost"
         const val LAUNCH_VERIFY_DELAY_MS = 4_000L
         const val LOADING_MAX_SHOW_MS = 5_000L
-        const val LOADING_SAMPLE_SIZE = 96
-        const val FIRST_FRAME_FALLBACK_DELAY_MS = 400L
         const val LAUNCH_WATCHDOG_FIRST_MS = 5_000L
         const val LAUNCH_WATCHDOG_SECOND_MS = 5_000L
         const val LAUNCH_WATCHDOG_POLL_MS = 2_000L

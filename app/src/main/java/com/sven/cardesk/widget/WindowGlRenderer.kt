@@ -121,7 +121,6 @@ class WindowGlRenderer : OrderWindowRenderer {
     private val hashPixel: ByteBuffer =
         ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
     private val transformMatrix = FloatArray(16)
-    @Volatile
     private var lastHashAt = 0L
     private var flipY = 1f
     private var loggedTransform = false
@@ -130,10 +129,6 @@ class WindowGlRenderer : OrderWindowRenderer {
     private var hasFrame = false
 
     override fun isRunning(): Boolean = running
-
-    override fun hasContentState(): Boolean = lastHashAt > 0L
-
-    override fun isContentBlack(): Boolean = blackPage
 
     override fun setListener(value: Listener?) {
         listener = value
