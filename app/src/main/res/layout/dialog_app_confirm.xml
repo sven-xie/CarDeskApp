@@ -91,7 +91,7 @@
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     app:backgroundTint="@color/common_main_btn_bg"
-                    app:cornerRadius="14dp" />
+                    app:cornerRadius="12dp" />
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

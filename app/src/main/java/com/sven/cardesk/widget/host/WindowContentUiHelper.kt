@@ -154,6 +154,7 @@ class WindowContentUiHelper(
         } else {
             binding.quickLaunchTitle.visibility = View.VISIBLE
             binding.quickLaunchList.visibility = View.VISIBLE
+            binding.llLikeMaybeContainer.visibility = View.VISIBLE
         }
         if (empty) return
 
@@ -288,8 +289,7 @@ class WindowContentUiHelper(
         binding.allAppsRow.visibility = View.GONE
         showPlaceholderIcon(packageName)
         binding.placeholderStatus.text =
-            context.getString(R.string.window_app_sleep_message) +
-                    (label?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+            context.getString(R.string.window_app_sleep_message)
         binding.placeholderStatus.visibility = View.VISIBLE
         binding.recoverWindowButton.visibility = View.VISIBLE
         binding.recoverWindowButton.setOnClickListener { onRecover() }
@@ -342,7 +342,7 @@ class WindowContentUiHelper(
         binding.placeholderAppIcon.setImageDrawable(icon)
         binding.placeholderAppIcon.imageTintList = null
         binding.placeholderAppIcon.visibility = if (icon != null) View.VISIBLE else View.GONE
-        binding.placeholderStatus.text = context.getString(titleRes) + " · " + displayLabel
+        binding.placeholderStatus.text = context.getString(titleRes)
         binding.placeholderStatus.visibility = View.VISIBLE
     }
 
