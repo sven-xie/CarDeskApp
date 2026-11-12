@@ -46,7 +46,7 @@ class WindowContentUiHelper(
     var appLaunchFailed = false
         private set
 
-    /** 本次加载态开始的时间，供首帧检测 / 超时逻辑计算耗时。 */
+    /** 本次加载态开始的时间。 */
     var launchLoadingStartedAt = 0L
         private set
 

@@ -13,7 +13,6 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
-import com.sven.cardesk.core.display.SecondaryDisplayManager
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
@@ -63,9 +62,6 @@ class WindowDisplayController(
         /** 虚拟屏尺寸同步给系统任务（节流由上层决定）。 */
         fun onDisplayResized(displayId: Int, width: Int, height: Int)
 
-        /** TextureView 收到新帧，用于判断画面是否已经打开。 */
-        fun onFrameUpdated()
-
         /** 虚拟屏方向变化。 */
         fun onWindowOrientationChanged(landscape: Boolean)
     }
@@ -97,13 +93,6 @@ class WindowDisplayController(
 
     val hasOutputSurface: Boolean
         get() = outputSurface != null
-
-    val hasGlOutputSurface: Boolean
-        get() = virtualDisplaySurface != null
-
-    /** 虚拟屏是否正在异步创建中（看门狗 / 重试判断用）。 */
-    val isCreatingDisplay: Boolean
-        get() = creatingVirtualDisplay
 
     val isWindowLandscape: Boolean
         get() = windowLandscape
@@ -168,9 +157,7 @@ class WindowDisplayController(
                     return true
                 }
 
-                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-                    callbacks.onFrameUpdated()
-                }
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
             }
     }
 
@@ -317,7 +304,7 @@ class WindowDisplayController(
         val width = targetWidth
         val height = targetHeight
         val density = virtualDisplayDensity
-        val name = "${SecondaryDisplayManager.WINDOW_DISPLAY_PREFIX}${hashCode()}"
+        val name = "MyCarDesk-window-${hashCode()}"
 
         // 每个窗口一个 GL 渲染器：superServer 创建的虚拟屏写入渲染器的
         // SurfaceTexture，GL 线程将其渲染到 TextureView 并计算 roiHash。
@@ -393,7 +380,7 @@ class WindowDisplayController(
         oldHeight: Int
     ) {
         // 必须先判断 generation：旧任务的回调不能把新任务刚设置的
-        // creatingVirtualDisplay 清成 false，否则看门狗会误判为“没有
+        // creatingVirtualDisplay 清成 false，否则启动重试会误判为“没有
         // 在创建”并提前报错，用户只能关闭窗口再重新打开。
         if (generation != displayCreateGeneration) {
             if (createdDisplayId > 0) {
@@ -512,22 +499,6 @@ class WindowDisplayController(
         )
     }
 
-    /**
-     * GL 输出持续黑屏时（例如受保护内容无法被该 EGL 上下文采样），
-     * 把虚拟屏切回直接的 TextureView surface。
-     */
-    fun fallbackToDirectOutput(): Boolean {
-        val displayId = virtualDisplayDisplayId
-        val direct = outputSurface ?: return false
-        if (displayId <= 0 || virtualDisplaySurface == null) return false
-        renderer?.stop()
-        renderer = null
-        virtualDisplaySurface = null
-        UserServiceClient.setVirtualDisplaySurface(displayId, direct)
-        updateSurfaceBufferSize()
-        return true
-    }
-
     // ------------------------------------------------------------------ 释放
 
     fun releaseVirtualDisplay() {
@@ -541,7 +512,6 @@ class WindowDisplayController(
             // 手势进行到一半时窗口被切换 / 移除：目标应用会一直停留在“按下”
             // 状态，后续第一次点击会被忽略，这里主动补一个 CANCEL。
             ShizukuApiHelper.cancelTouch(releaseDisplayId)
-            SecondaryDisplayManager.finishTasksOnDisplay(releaseDisplayId)
             // 唯一销毁入口：superServer 进程中的 UserService。
             UserServiceClient.releaseVirtualDisplay(releaseDisplayId)
         }

@@ -21,7 +21,6 @@ import com.sven.cardesk.widget.host.OrderAssistantOverlayHelper
 import com.sven.cardesk.widget.host.WindowContentUiHelper
 import com.sven.cardesk.widget.host.WindowDisplayController
 import com.sven.cardesk.widget.host.WindowInputHelper
-import com.sven.cardesk.widget.host.WindowTaskHelper
 import java.util.concurrent.Executors
 
 /**
@@ -35,10 +34,9 @@ import java.util.concurrent.Executors
  * <ul>
  *   <li>[WindowContentUiHelper]：加载态 / 空窗口 / 猜你喜欢等 UI 状态；</li>
  *   <li>[WindowDisplayController]：TextureView、虚拟屏、GL 渲染与方向；</li>
- *   <li>[AppLaunchCoordinator]：启动、首帧判定、看门狗与自动恢复；</li>
+ *   <li>[AppLaunchCoordinator]：UserService 创建虚拟屏、启动应用与失败提示；</li>
  *   <li>[WindowInputHelper]：用户触摸与接单助手注入；</li>
  *   <li>[OrderAssistantOverlayHelper]：接单助手状态条 / 提示气泡；</li>
- *   <li>[WindowTaskHelper]：任务固定与任务尺寸同步。</li>
  * </ul>
  */
 class AppWindowHostView @JvmOverloads constructor(
@@ -62,7 +60,6 @@ class AppWindowHostView @JvmOverloads constructor(
     )
     private val desktopPreferences by lazy { DesktopPreferences(context) }
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val taskHelper = WindowTaskHelper(context)
 
     private val contentHelper = WindowContentUiHelper(
         context = context,
@@ -135,10 +132,6 @@ class AppWindowHostView @JvmOverloads constructor(
                     launchCoordinator.onDisplayResized(displayId, width, height)
                 }
 
-                override fun onFrameUpdated() {
-                    launchCoordinator.onFrameUpdated()
-                }
-
                 override fun onWindowOrientationChanged(landscape: Boolean) {
                     onWindowOrientationChanged?.invoke(landscape)
                 }
@@ -149,10 +142,9 @@ class AppWindowHostView @JvmOverloads constructor(
             context = context,
             packageManager = context.packageManager,
             mainHandler = mainHandler,
-            launchCompatExecutor = Executors.newSingleThreadExecutor(),
+            launchExecutor = Executors.newSingleThreadExecutor(),
             display = displayController,
             content = contentHelper,
-            task = taskHelper,
             callbacks = object : AppLaunchCoordinator.Callbacks {
                 override fun onAppChanged(label: String?) {
                     onAppChanged?.invoke(label)
