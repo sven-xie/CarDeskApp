@@ -39,7 +39,10 @@ object MySuperServerClient {
     private const val TAG = "MySuperServerClient"
     private const val SERVER_START_TIMEOUT_MS = 8_000L
     private const val RESTART_DELAY_MS = 3_000L
-    private const val MAX_RESTART_ATTEMPTS = 5
+    private const val MAX_RESTART_DELAY_MS = 15_000L
+    private const val MAX_RESTART_ATTEMPTS = 8
+    private const val PROCESS_APPEAR_INTERVAL_MS = 400L
+    private const val PROCESS_APPEAR_CHECKS = 15
 
     private val startLock = Any()
     private val attemptLock = Any()
@@ -193,64 +196,32 @@ object MySuperServerClient {
         applicationContext: Context,
         timeoutMs: Long
     ): Boolean {
-        var startedByUs = false
-        var adb: LocalAdbClient? = null
-        synchronized(startLock) {
+        val client = synchronized(startLock) {
             if (isConnected()) {
                 return true
             }
-            val client = adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
-            adb = client
-            if (!client.isConnected() && !client.connect()) {
-                // 首次连接可能需要设备端授权 ADB 密钥，稍后重试一次。
-                Thread.sleep(1_000L)
-                if (!client.connect()) {
-                    AppLog.logW("$TAG ADB 未连接，无法启动 MySuperServer")
-                    return false
-                }
-            }
-
-            binderLatch = CountDownLatch(1)
-            val running = client.isSuperServerRunning()
-            if (running) {
-                if (BuildConfig.DEBUG) {
-                    client.runShell(
-                        "killall MySuperServer"
-                    )
-                } else {
-                    AppLog.logI("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
-                    return@synchronized
-                }
-            }
-            if (!startServerLocked(client, applicationContext)) {
-                return false
-            }
-            startedByUs = true
+            adbClient ?: LocalAdbClient(applicationContext).also { adbClient = it }
+        }
+        if (!client.ensureHealthyConnection()) {
+            AppLog.logW("$TAG ADB 未连接，无法启动 MySuperServer")
+            return false
         }
 
-        // 刚通过 ADB shell 启动时，偶尔会出现 shell 流关闭导致进程未真正拉起。
-        // 这里短轮询进程状态；未出现则立即补一次启动，避免等满超时。
-        if (startedByUs) {
-            val client = adb ?: return false
-            var appeared = false
-            var check = 0
-            while (check < 4 && !appeared) {
-                Thread.sleep(600L)
-                appeared = client.isSuperServerRunning()
-                check++
-            }
-            if (!appeared) {
-                AppLog.logW("$TAG MySuperServer 首次启动未出现进程，立即重试一次")
-                synchronized(startLock) {
-                    if (isConnected()) {
-                        return true
-                    }
-                    if (!client.isSuperServerRunning()) {
-                        binderLatch = CountDownLatch(1)
-                        if (!startServerLocked(client, applicationContext)) {
-                            return false
-                        }
-                    }
+        val running = client.isSuperServerRunning()
+        if (running) {
+            AppLog.logI("$TAG MySuperServer 已启动，跳过启动，等待 Binder 注册")
+        } else {
+            synchronized(startLock) { binderLatch = CountDownLatch(1) }
+            var started = startAndWaitForProcess(client, applicationContext)
+            if (!started) {
+                logStartFailure(client)
+                // ADB socket 可能已半断开：重建连接后再补一次启动。
+                if (!client.ensureHealthyConnection() ||
+                    (!client.isSuperServerRunning() &&
+                            !startAndWaitForProcess(client, applicationContext))
+                ) {
+                    AppLog.logW("$TAG MySuperServer 启动失败")
+                    return false
                 }
             }
         }
@@ -259,25 +230,63 @@ object MySuperServerClient {
             return true
         }
 
-        // 旧服务可能在我们等待期间退出（例如它来自上一次 APP 会话的 ADB shell）。
-        // 此时再检查一次进程：已退出则重新启动；仍存在则遵循“已启动不重复启动”。
-        val currentAdb = adb
-        synchronized(startLock) {
-            if (isConnected()) {
-                return true
-            }
-            if (currentAdb != null && !currentAdb.isSuperServerRunning()) {
-                AppLog.logW("$TAG MySuperServer 在等待期间退出，重新启动")
-                binderLatch = CountDownLatch(1)
-                if (!startServerLocked(currentAdb, applicationContext)) {
-                    return false
-                }
-            } else {
-                AppLog.logW("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
+        // Binder 未注册：进程若已退出则重启一次；仍存在则继续等待，
+        // 避免把仍在初始化 / 正在注册的服务端杀掉。
+        if (!client.isSuperServerRunning()) {
+            AppLog.logW("$TAG MySuperServer 在等待期间退出，重新启动")
+            if (!client.ensureHealthyConnection()) {
                 return false
             }
+            synchronized(startLock) { binderLatch = CountDownLatch(1) }
+            if (!startAndWaitForProcess(client, applicationContext)) {
+                logStartFailure(client)
+                return false
+            }
+            return awaitBinder(timeoutMs)
         }
-        return awaitBinder(timeoutMs)
+        AppLog.logW("$TAG 等待 MySuperServer Binder 超时；进程仍存在，不重复启动")
+        return false
+    }
+
+    /**
+     * 启动服务端并等待进程真正出现。
+     *
+     * <p>之前只等 2.4 秒，系统繁忙时进程还未出现就会再次拉起，容易同时
+     * 存在多个 MySuperServer；这里放宽到 6 秒，并在启动命令未被 shell
+     * 确认执行时由调用方重建 ADB 连接后重试。</p>
+     */
+    private fun startAndWaitForProcess(
+        client: LocalAdbClient,
+        context: Context
+    ): Boolean {
+        if (!startServerLocked(client, context)) {
+            return false
+        }
+        repeat(PROCESS_APPEAR_CHECKS) {
+            Thread.sleep(PROCESS_APPEAR_INTERVAL_MS)
+            if (client.isSuperServerRunning()) {
+                return true
+            }
+        }
+        return client.isSuperServerRunning()
+    }
+
+    private fun logStartFailure(client: LocalAdbClient) {
+        if (client.lastStartOutput.isNotBlank()) {
+            AppLog.logW("$TAG MySuperServer shell 输出：${client.lastStartOutput.take(600)}")
+        }
+        val serverLog = client.runShell(
+            "tail -n 40 ${SuperServerConstants.REMOTE_LOG_PATH} 2>/dev/null"
+        )
+        if (serverLog.isNotBlank()) {
+            AppLog.logW("$TAG MySuperServer 启动日志：\n$serverLog")
+        }
+        val appProcessList = client.runShell(
+            "ps -A -o PID,NAME,ARGS 2>/dev/null | grep -i app_process | grep -v grep"
+        )
+        if (appProcessList.isNotBlank()) {
+            AppLog.logW("$TAG 当前 app_process：$appProcessList")
+        }
     }
 
     private fun startServerLocked(adb: LocalAdbClient, context: Context): Boolean {
@@ -486,7 +495,7 @@ object MySuperServerClient {
             }
             AppLog.logI("$TAG 尝试重启 MySuperServer，第 $restartAttempts 次")
             startAsync(context)
-        }, RESTART_DELAY_MS)
+        }, (RESTART_DELAY_MS * restartAttempts).coerceAtMost(MAX_RESTART_DELAY_MS))
     }
 
     private fun appVersionCode(context: Context): Long {

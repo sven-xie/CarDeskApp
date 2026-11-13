@@ -15,6 +15,7 @@ internal object RootShell {
 
     private const val TAG = "RootShell"
     private const val DEFAULT_TIMEOUT_MS = 20_000L
+    private const val ROOT_RETRY_INTERVAL_MS = 30_000L
 
     private val outputLock = Any()
 
@@ -28,6 +29,10 @@ internal object RootShell {
     @Volatile
     private var suBinary: String? = null
 
+    /** root 不可用时缓存失败结果，避免每次重启都依次尝试 5 个 su 路径。 */
+    @Volatile
+    private var unavailableAtElapsedMs: Long = 0L
+
     /** Magisk / KernelSU / 其它 root 实现的常见 su 路径。 */
     private val suCandidates = listOf(
         "su",
@@ -37,17 +42,23 @@ internal object RootShell {
         "/sbin/su"
     )
 
-    /** root 可用后缓存结果；失败不缓存，方便用户在 Magisk 中授权后重试。 */
+    /** root 可用后缓存结果；失败结果也短暂缓存，过期后重新检测。 */
     fun isAvailable(): Boolean {
         if (available) {
             return true
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - unavailableAtElapsedMs < ROOT_RETRY_INTERVAL_MS) {
+            return false
         }
         val result = exec("id")
         val granted = result.success && result.output.contains("uid=0")
         if (granted) {
             available = true
+            unavailableAtElapsedMs = 0L
             AppLog.logI("$TAG root 权限可用：${result.output.trim()}")
         } else {
+            unavailableAtElapsedMs = now
             AppLog.logW("$TAG root 权限不可用：exit=${result.exitCode} output=${result.output.trim()}")
         }
         return granted

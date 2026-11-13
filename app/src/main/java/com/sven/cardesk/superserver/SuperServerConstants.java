@@ -19,6 +19,9 @@ public final class SuperServerConstants {
     /** 服务端 Jar 在设备上的路径前缀。 */
     public static final String REMOTE_JAR_PREFIX = "/data/local/tmp/my_super_server_";
 
+    /** 旧 ADB 启动路径使用的服务端标准输出日志路径。 */
+    public static final String REMOTE_LOG_PATH = "/data/local/tmp/my_super_server.log";
+
     /** 客户端注册到应用进程的 ContentProvider authority 后缀。 */
     public static final String PROVIDER_SUFFIX = ".binder";
 

@@ -25,9 +25,10 @@ import java.util.concurrent.TimeoutException
  *
  * <p>参考 CarPhoneExtention 的 adbServer 启动方式：</p>
  * 1. 使用本地 RSA key 与 adbd 认证；
- * 2. 通过 `shell:` 通道判断 MySuperServer 是否已启动；
- * 3. 未启动时先 push Jar 到 `/data/local/tmp`，再用 `app_process` 启动；
- * 4. 使用 nohup 让服务进程脱离当前 ADB shell 存活，APP 重启后可复用。
+ * 2. 通过 `echo` 探针 + `shell:` 通道确认 ADB 连接真实可用；
+ * 3. 未启动时先 push Jar 到 `/data/local/tmp`，再在受控 shell 流中
+ *    `exec app_process` 托管启动服务端，并持续读取输出；
+ * 4. 连接失效时自动断开重连；APP 进程退出时 shell 流关闭，服务端随之退出。
  */
 internal class LocalAdbClient(private val context: Context) {
 
@@ -38,6 +39,9 @@ internal class LocalAdbClient(private val context: Context) {
         const val ADB_CONNECT_TIMEOUT_MS = 8_000L
         const val SHELL_TIMEOUT_MS = 8_000L
         const val PUSH_TIMEOUT_MS = 60_000L
+        const val HEALTH_PROBE_TIMEOUT_MS = 3_000L
+        const val HEALTH_MARKER = "MYCAR_ADB_OK"
+        const val MAX_START_OUTPUT_BYTES = 4 * 1024
     }
 
     private val lock = Any()
@@ -50,7 +54,32 @@ internal class LocalAdbClient(private val context: Context) {
     private var serverShell: AdbStream? = null
     private var adbCrypto: AdbCrypto? = null
 
+    /** 最近一次托管启动的 shell 输出，用于启动失败时诊断。 */
+    @Volatile
+    var lastStartOutput: String = ""
+        private set
+
     fun isConnected(): Boolean = connection?.isConnected == true
+
+    /**
+     * 确保 ADB 连接不仅“看起来已连接”，而且 shell 通道真的可用。
+     *
+     * <p>adbd 重启、无线调试端口变化或 socket 半关闭后，[AdbConnection.isConnected]
+     * 可能仍为 true，但后续 shell 命令会静默丢失。这里用 echo 探针确认，
+     * 无响应时主动断开并重新认证。</p>
+     */
+    fun ensureHealthyConnection(): Boolean {
+        if (!isConnected() && !connect()) {
+            return false
+        }
+        val probe = runShell("echo $HEALTH_MARKER", HEALTH_PROBE_TIMEOUT_MS)
+        if (probe.contains(HEALTH_MARKER)) {
+            return true
+        }
+        AppLog.logW("$TAG ADB shell 无响应，重新建立连接")
+        close()
+        return connect()
+    }
 
     fun connect(): Boolean {
         synchronized(lock) {
@@ -180,8 +209,9 @@ internal class LocalAdbClient(private val context: Context) {
      * 启动 MySuperServer。调用方必须先通过 [isSuperServerRunning] 判断，
      * 已启动时不要重复调用。
      *
-     * <p>使用 nohup + 后台执行，使 app_process 在 ADB shell 流关闭后继续存活，
-     * 从而支持 APP 进程重启后复用同一个服务进程。</p>
+     * <p>服务端以 `exec app_process` 的形式运行在受控 ADB shell 流中，
+     * 由 [serverShell] 持有并持续读取输出。这样可以避免部分 ROM 在
+     * shell 流关闭时把 `nohup` 后台子进程一起回收。</p>
      */
     fun startSuperServer(
         remoteJar: String,
@@ -191,34 +221,46 @@ internal class LocalAdbClient(private val context: Context) {
     ): Boolean {
         synchronized(lock) {
             val conn = connection?.takeIf { it.isConnected } ?: return false
-            val command = "CLASSPATH=$remoteJar setsid nohup /system/bin/app_process /system/bin " +
+            // 关闭上一次托管的服务端 shell；同一时间只保留一个实例。
+            runCatching { serverShell?.close() }
+            serverShell = null
+            lastStartOutput = ""
+
+            // 不再使用 `setsid nohup ... &`：部分 ROM 上 adbd 关闭 shell 流时
+            // 会连带回收后台进程，导致“启动命令执行了但进程立刻消失”。
+            // 这里把 app_process 直接 exec 在 ADB shell 流里，由 LocalAdbClient
+            // 持续持有并读取，APP 存活期间服务端就稳定存活。
+            val command = "CLASSPATH=$remoteJar exec /system/bin/app_process /system/bin " +
                     "--nice-name=${SuperServerConstants.PROCESS_NAME} " +
-                    "${SuperServerConstants.SERVER_CLASS} $packageName $token $userId ${Process.myUid()} " +
-                    "</dev/null >/data/local/tmp/my_super_server.log 2>&1 &"
+                    "${SuperServerConstants.SERVER_CLASS} $packageName $token $userId ${Process.myUid()}"
             AppLog.logI("$TAG 启动命令：$command")
             return try {
                 val stream = conn.open("shell:$command")
                 serverShell = stream
-                // 只读取、不主动 close，让 nohup 子进程完成 fork/exec 后再自然结束流。
                 executor.execute {
                     val output = ByteArrayOutputStream()
                     try {
                         while (true) {
                             val data = stream.read() ?: break
-                            output.write(data)
+                            if (output.size() < MAX_START_OUTPUT_BYTES) {
+                                output.write(data)
+                                lastStartOutput = output.toString("UTF-8")
+                            }
                         }
                     } catch (ignore: IOException) {
                         // Shell closed.
                     } catch (ignore: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
-                    if (output.size() > 0) {
-                        AppLog.logI("$TAG server shell: ${output.toString("UTF-8")}")
+                    AppLog.logI("$TAG MySuperServer shell 已结束：${lastStartOutput.take(300)}")
+                    if (serverShell === stream) {
+                        serverShell = null
                     }
                 }
-                AppLog.logI("$TAG 已启动 MySuperServer：$remoteJar")
+                AppLog.logI("$TAG 已托管启动 MySuperServer：$remoteJar")
                 true
             } catch (error: Throwable) {
+                serverShell = null
                 AppLog.logW("$TAG 启动 MySuperServer 失败：${error.message}")
                 false
             }

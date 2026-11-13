@@ -6,7 +6,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * This class represents an ADB connection.
@@ -57,13 +57,13 @@ public class AdbConnection implements Closeable {
     /**
      * A hash map of our open streams indexed by local ID.
      **/
-    private HashMap<Integer, AdbStream> openStreams;
+    private final ConcurrentHashMap<Integer, AdbStream> openStreams;
 
     /**
      * Internal constructor to initialize some internal state
      */
     private AdbConnection() {
-        openStreams = new HashMap<Integer, AdbStream>();
+        openStreams = new ConcurrentHashMap<Integer, AdbStream>();
         lastLocalId = 0;
         connectionThread = createConnectionThread();
     }
@@ -196,6 +196,10 @@ public class AdbConnection implements Closeable {
 
                 /* This thread takes care of cleaning up pending streams */
                 synchronized (conn) {
+                    // 连接线程退出（socket 断开 / adbd 重启）后必须把 connected
+                    // 置回 false，否则 isConnected() 会一直返回 true，后续的
+                    // shell: 命令都会写进已经失效的连接，表现为“启动成功但没有进程”。
+                    conn.connected = false;
                     cleanupStreams();
                     conn.notifyAll();
                     conn.connectAttempted = false;
@@ -345,6 +349,7 @@ public class AdbConnection implements Closeable {
             return;
 
         /* Closing the channel will kick the connection thread */
+        connected = false;
         channel.close();
 
         /* Wait for the connection thread to die */
