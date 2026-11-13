@@ -3,6 +3,7 @@ package com.sven.cardesk.ui.main
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -196,6 +197,16 @@ class ActionBarUiManager(
         if (::dockCommonApps.isInitialized) {
             dockCommonApps.post { renderDockCommonApps(allAppsProvider?.invoke().orEmpty()) }
         }
+    }
+
+    /** Dock 最左侧 APP Logo 的屏幕中心坐标，作为后台悬浮球的默认位置。 */
+    fun dockLogoCenterOnScreen(): Point? {
+        if (!::dockBindings.isInitialized) return null
+        val logo = dockBindings.actions.dockLogo
+        if (logo.width <= 0 || logo.height <= 0 || !logo.isShown) return null
+        val location = IntArray(2)
+        logo.getLocationOnScreen(location)
+        return Point(location[0] + logo.width / 2, location[1] + logo.height / 2)
     }
 
     private fun applyStyle() {

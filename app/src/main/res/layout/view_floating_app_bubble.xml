@@ -30,8 +30,8 @@
 
         <ImageView
             android:id="@+id/floatingBubbleLogo"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:scaleType="fitCenter" />

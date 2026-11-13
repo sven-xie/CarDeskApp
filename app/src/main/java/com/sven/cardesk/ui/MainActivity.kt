@@ -25,6 +25,7 @@ import com.sven.cardesk.core.weather.WeatherInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import com.sven.cardesk.ui.helper.AppFloatingBubble
 import com.sven.cardesk.ui.helper.MainEventHelper
 import com.sven.cardesk.ui.main.ActionBarUiManager
 import com.sven.cardesk.ui.main.AppDrawerController
@@ -227,6 +228,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     override fun onPause() {
         super.onPause()
         if (!privacyReady) return
+        actionBarUi.dockLogoCenterOnScreen()?.let {
+            AppFloatingBubble.updateAnchor(it.x, it.y)
+        }
         AppLog.logI("MainActivity onPause 退到后台，暂停定时检测与媒体监听")
         OrderAssistantEngine.stop()
         actionBarUi.stop()

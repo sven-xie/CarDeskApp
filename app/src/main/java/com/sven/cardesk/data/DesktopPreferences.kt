@@ -197,6 +197,23 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
         }
 
+    // ---------------------------------------------------------------- 桌面悬浮球
+
+    /** 悬浮球位置（窗口左上角坐标）；返回 null 表示尚未拖动过，使用默认位置。 */
+    fun floatingBubblePosition(): Pair<Int, Int>? {
+        val x = preferences.getInt(KEY_FLOATING_BUBBLE_X, POSITION_UNSET)
+        val y = preferences.getInt(KEY_FLOATING_BUBBLE_Y, POSITION_UNSET)
+        if (x == POSITION_UNSET || y == POSITION_UNSET) return null
+        return x to y
+    }
+
+    fun setFloatingBubblePosition(x: Int, y: Int) {
+        preferences.edit()
+            .putInt(KEY_FLOATING_BUBBLE_X, x)
+            .putInt(KEY_FLOATING_BUBBLE_Y, y)
+            .apply()
+    }
+
     /** 用户点击“稍后更新”时忽略的版本号；服务端发布更高版本后会再次提示。 */
     var ignoredUpdateVersion: Long
         get() = runCatching {
@@ -396,6 +413,9 @@ class DesktopPreferences(context: Context) {
         private const val KEY_TOP_BAR_BACKGROUND_ALPHA = "top_bar_background_alpha"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_IGNORED_UPDATE_VERSION = "ignored_update_version"
+        private const val KEY_FLOATING_BUBBLE_X = "floating_bubble_x"
+        private const val KEY_FLOATING_BUBBLE_Y = "floating_bubble_y"
+        private const val POSITION_UNSET = Int.MIN_VALUE
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_TRAFFIC_LIGHT_KEY = "traffic_light_key"
         private const val KEY_TRAFFIC_LIGHT_DEVICE_ID = "traffic_light_device_id"

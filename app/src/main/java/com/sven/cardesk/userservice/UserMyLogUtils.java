@@ -13,12 +13,11 @@ import java.util.Locale;
  ./gradlew :superserver:assembleRelease
  * MySuperServer 进程日志工具。
  *
- * <p>日志同时输出到 logcat 和文件。默认目录：
- * {@code /storage/emulated/0/Android/data/com.sven.cardesk/files/log/super_yyyyMMdd.log}。
- * 该目录属于 APP 自身的外部文件目录，APP 上报日志时可以直接读取；
- * 公共 Documents 目录下的文件由 shell / root 进程创建，受分区存储限制
- * APP 可能看不到，因此只作为回退目录。可通过 {@link #setLogDir(String)}
- * 覆盖（MySuperServer 启动参数 logDir=...）。</p>
+ * <p>日志同时输出到 logcat 和文件。固定目录：
+ * {@code /storage/emulated/0/Android/data/com.sven.cardesk/files/log/super_yyyyMMdd.log}，
+ * 与 APP 日志统一保存在 APP 外部文件目录，APP 上报日志时可以直接读取。
+ * 该目录不可写时只记录错误，不再回退到其它目录。可通过
+ * {@link #setLogDir(String)} 覆盖（MySuperServer 启动参数 logDir=...）。</p>
  */
 public class UserMyLogUtils {
 
@@ -27,10 +26,6 @@ public class UserMyLogUtils {
 
     private static final String DEFAULT_LOG_DIR =
             "/storage/emulated/0/Android/data/com.sven.cardesk/files/log";
-    private static final String[] FALLBACK_LOG_DIRS = new String[]{
-            "/storage/emulated/0/Documents/carDesk/log",
-            "/data/local/tmp/carDesk/log"
-    };
 
     private static volatile String sLogDir = DEFAULT_LOG_DIR;
 
@@ -175,16 +170,13 @@ public class UserMyLogUtils {
             // ignore
         }
         if (dir == null || !dir.isDirectory() || !dir.canWrite()) {
-            if (!openFallbackFile(logFile.getName(), date)) {
-                return;
-            }
+            Log.e(TAG, "log dir not writable: "
+                    + (dir == null ? "null" : dir.getAbsolutePath()));
             return;
         }
         try {
             if (!logFile.exists() && !logFile.createNewFile()) {
-                if (!openFallbackFile(logFile.getName(), date)) {
-                    return;
-                }
+                Log.e(TAG, "create log file failed: " + logFile.getAbsolutePath());
                 return;
             }
             fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
@@ -194,41 +186,8 @@ public class UserMyLogUtils {
             cleanupOldLogs(dir);
         } catch (Throwable throwable) {
             Log.e(TAG, "open log file error: " + throwable);
-            if (!openFallbackFile(logFile.getName(), date)) {
-                closeFile();
-            }
+            closeFile();
         }
-    }
-
-    private static boolean openFallbackFile(String fileName, String date) {
-        for (String fallbackDir : FALLBACK_LOG_DIRS) {
-            if (fallbackDir.equals(sLogDir)) {
-                continue;
-            }
-            try {
-                File dir = new File(fallbackDir);
-                if (!dir.exists() && !dir.mkdirs()) {
-                    continue;
-                }
-                if (!dir.isDirectory() || !dir.canWrite()) {
-                    continue;
-                }
-                File logFile = new File(dir, fileName);
-                if (!logFile.exists() && !logFile.createNewFile()) {
-                    continue;
-                }
-                fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
-                makeReadable(logFile);
-                currentLogFilePath = logFile.getAbsolutePath();
-                currentLogDate = date;
-                cleanupOldLogs(dir);
-                Log.i(TAG, "log fallback to " + logFile.getAbsolutePath());
-                return true;
-            } catch (Throwable throwable) {
-                Log.e(TAG, "open fallback log error: " + fallbackDir + " " + throwable);
-            }
-        }
-        return false;
     }
 
     /**
@@ -247,26 +206,31 @@ public class UserMyLogUtils {
     }
 
     private static void cleanupOldLogs(File dir) {
+        // 与 APP 日志共用同一个目录，只清理 superServer 自己的 super_*.log，
+        // 避免误删 app-*.log。
         File[] files = dir.listFiles();
-        if (files == null || files.length <= 3) {
+        if (files == null) {
             return;
         }
+        int count = 0;
         long oldestTime = Long.MAX_VALUE;
         File oldest = null;
         for (File file : files) {
-            if (!file.isFile()) {
+            if (!file.isFile() || !file.getName().startsWith("super_")) {
                 continue;
             }
+            count++;
             long time = file.lastModified();
             if (time < oldestTime) {
                 oldestTime = time;
                 oldest = file;
             }
         }
-        if (oldest != null) {
-            //noinspection ResultOfMethodCallIgnored
-            oldest.delete();
+        if (count <= 3 || oldest == null) {
+            return;
         }
+        //noinspection ResultOfMethodCallIgnored
+        oldest.delete();
     }
 
     private static void closeFile() {
