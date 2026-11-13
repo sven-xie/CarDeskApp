@@ -9,7 +9,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.util.Log
-import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -17,7 +16,6 @@ import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.lang.reflect.Method
 
 /**
  * APP 定义的 UserService 实现。
@@ -111,6 +109,62 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         }
     }
 
+    override fun createVirtualDisplay(
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        surface: Surface
+    ): Int {
+        val flags = defaultDisplayFlags()
+        Log.i(
+            TAG,
+            "MyUserService createVirtualDisplay uid=${Process.myUid()} " +
+                    "flags=0x${flags.toString(16)}"
+        )
+        return createVirtualDisplayInternal(name, width, height, dpi, surface, flags)
+    }
+
+    /**
+     * APP 显式传入 flags 的入口。
+     *
+     * <p>root 环境部署时 APP 直接传 {@link DisplayFlagHelper#getDisplayFlagForRoot()}
+     * 的返回值，让 DisplayManagerService 收到 SECURE / TRUSTED 等特权 flag。
+     * 仍通过 shell(2000) 启动的旧部署会自动降级，避免无权限时创建失败。</p>
+     */
+    override fun createVirtualDisplayWithFlags(
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        surface: Surface,
+        flags: Int
+    ): Int {
+        val effectiveFlags = if (canUsePrivilegedDisplayFlags()) {
+            flags
+        } else {
+            Log.w(
+                TAG,
+                "createVirtualDisplayWithFlags ignored privileged flags " +
+                        "uid=${Process.myUid()} flags=0x${flags.toString(16)}"
+            )
+            DisplayFlagHelper.getDisplayFlag()
+        }
+        Log.i(
+            TAG,
+            "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
+                    "flags=0x${effectiveFlags.toString(16)}"
+        )
+        return createVirtualDisplayInternal(
+            name,
+            width,
+            height,
+            dpi,
+            surface,
+            effectiveFlags
+        )
+    }
+
     override fun startActivity(intent: Intent, displayId: Int): Boolean {
         Log.i(TAG, "MyUserService startActivity displayId=$displayId intent=$intent")
         return try {
@@ -198,60 +252,10 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         UserProcessLifeChecker.unregisterWindowApp(displayId)
     }
 
-    override fun createVirtualDisplay(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface
-    ): Int {
-        val flags = defaultDisplayFlags()
-        Log.i(
-            TAG,
-            "MyUserService createVirtualDisplay uid=${Process.myUid()} " +
-                    "flags=0x${flags.toString(16)}"
-        )
-        return createVirtualDisplayInternal(name, width, height, dpi, surface, flags)
-    }
-
-    /**
-     * APP 显式传入 flags 的入口。
-     *
-     * <p>root 环境部署时 APP 直接传 {@link DisplayFlagHelper#getDisplayFlagForRoot()}
-     * 的返回值，让 DisplayManagerService 收到 SECURE / TRUSTED 等特权 flag。
-     * 仍通过 shell(2000) 启动的旧部署会自动降级，避免无权限时创建失败。</p>
-     */
-    override fun createVirtualDisplayWithFlags(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface,
-        flags: Int
-    ): Int {
-        val effectiveFlags = if (canUsePrivilegedDisplayFlags()) {
-            flags
-        } else {
-            Log.w(
-                TAG,
-                "createVirtualDisplayWithFlags ignored privileged flags " +
-                        "uid=${Process.myUid()} flags=0x${flags.toString(16)}"
-            )
-            DisplayFlagHelper.getDisplayFlag()
-        }
-        Log.i(
-            TAG,
-            "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
-                    "flags=0x${effectiveFlags.toString(16)}"
-        )
-        return createVirtualDisplayInternal(
-            name,
-            width,
-            height,
-            dpi,
-            surface,
-            effectiveFlags
-        )
+    override fun getDiaplayInfo(displayId: Int): MyDisplayInfo? {
+        val displayInfo = DisplayManager.getInstance().getDisplayInfo(this, displayId)
+        UserMyLogUtils.logI("MyUserService getDiaplayInfo MyDisplayInfo=$displayInfo")
+        return displayInfo
     }
 
     private fun defaultDisplayFlags(): Int {

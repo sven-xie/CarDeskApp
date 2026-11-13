@@ -677,14 +677,12 @@ class WindowDisplayController(
         override fun onDisplayAdded(displayId: Int) = Unit
 
         override fun onDisplayRemoved(displayId: Int) {
-            if (displayId == virtualDisplayDisplayId) {
-                scheduleDisplayOrientationCheck()
-            }
         }
 
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId != virtualDisplayDisplayId) return
-            scheduleDisplayOrientationCheck()
+            if (displayId == virtualDisplayDisplayId) {
+                scheduleDisplayOrientationCheck()
+            }
         }
     }
 
@@ -711,13 +709,23 @@ class WindowDisplayController(
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
         if (!isAppRunning() || creatingVirtualDisplay || isResizeDeferred) return
-        val display = displayManager.getDisplay(displayId) ?: return
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        display.getRealMetrics(metrics)
-        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
-        if (metrics.widthPixels == metrics.heightPixels) return
-        val landscape = metrics.widthPixels > metrics.heightPixels
+        val displayInfo = UserServiceClient.getDisplayInfo(displayId)
+        var widthPixels = 0
+        var heightPixels = 0
+        if (displayInfo != null) {
+            widthPixels = displayInfo.displayWidth
+            heightPixels = displayInfo.displayHeight
+        } else {
+            val display = displayManager.getDisplay(displayId) ?: return
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+            widthPixels = metrics.widthPixels
+            heightPixels = metrics.heightPixels
+        }
+        if (widthPixels <= 0 || heightPixels <= 0) return
+        if (widthPixels == heightPixels) return
+        val landscape = widthPixels > heightPixels
         if (landscape == windowLandscape) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastOrientationChangeAt < ORIENTATION_CHANGE_COOLDOWN_MS) return
@@ -725,7 +733,7 @@ class WindowDisplayController(
         windowLandscape = landscape
         AppLog.logI(
             "AppWindowHostView DisplayManager 方向变化 landscape=$landscape " +
-                    "displayId=$displayId size=${metrics.widthPixels}x${metrics.heightPixels}"
+                    "displayId=$displayId size=${widthPixels}x${heightPixels}"
         )
         callbackOrientationChanged(landscape)
     }
@@ -736,7 +744,7 @@ class WindowDisplayController(
 
     private companion object {
         const val TAG = "AppWindowHost"
-        const val DISPLAY_ORIENTATION_DEBOUNCE_MS = 120L
+        const val DISPLAY_ORIENTATION_DEBOUNCE_MS = 50L
         const val ORIENTATION_CHANGE_COOLDOWN_MS = 800L
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160

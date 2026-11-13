@@ -5,6 +5,7 @@ import android.os.IBinder;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
+import com.sven.cardesk.userservice.MyDisplayInfo;
 
 /**
  * APP 定义的 UserService 接口。
@@ -76,4 +77,6 @@ interface IMyUserService {
 
     /** 窗口关闭 / 切换应用时注销。 */
     void unregisterWindowApp(in int displayId) = 13;
+
+    MyDisplayInfo getDiaplayInfo(in int displayId) = 14;
 }

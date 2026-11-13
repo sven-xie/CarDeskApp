@@ -10,7 +10,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- ./gradlew :superserver:assembleRelease
+ * ./gradlew :superserver:assembleRelease
  * MySuperServer 进程日志工具。
  *
  * <p>日志同时输出到 logcat 和文件。固定目录：
@@ -29,7 +29,9 @@ public class UserMyLogUtils {
 
     private static volatile String sLogDir = DEFAULT_LOG_DIR;
 
-    /** 1 是本地输出；2 是仅缓存到存储卡；文件始终会写。 */
+    /**
+     * 1 是本地输出；2 是仅缓存到存储卡；文件始终会写。
+     */
     public static int logMode = 0;
 
     private static PrintStream fileOut;
@@ -62,6 +64,12 @@ public class UserMyLogUtils {
     public static void e(String message) {
         if (IS_DEBUG) {
             Log.e(TAG, message);
+        }
+    }
+
+    public static void e(String message, Throwable t) {
+        if (IS_DEBUG) {
+            Log.e(TAG, message + t.getMessage());
         }
     }
 

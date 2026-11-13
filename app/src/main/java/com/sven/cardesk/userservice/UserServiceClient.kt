@@ -210,6 +210,13 @@ object UserServiceClient {
             .onFailure { AppLog.logW("$TAG unregisterWindowApp error: ${it.message}") }
     }
 
+    fun getDisplayInfo(displayId: Int): MyDisplayInfo? {
+        if (displayId <= 0) return null
+        return runCatching { service?.getDiaplayInfo(displayId) }
+            .onFailure { AppLog.logW("$TAG getDisplayInfo error: ${it.message}") }
+            .getOrDefault(null)
+    }
+
     /** 销毁 UserService 并清空缓存。 */
     fun release(context: Context) {
         synchronized(lock) {
