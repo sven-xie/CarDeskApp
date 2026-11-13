@@ -8,12 +8,14 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.superserver.DisplayFlagHelper
+import com.sven.cardesk.userservice.scrcpy.ActivityManager
+import com.sven.cardesk.userservice.scrcpy.DisplayManager
+import rikka.hidden.compat.ActivityManagerApis
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -36,7 +38,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     }
 
     init {
-        Log.i(
+        UserMyLogUtils.logI(
             TAG,
             "MyUserService impl=$SERVICE_IMPL_VERSION loader=${javaClass.classLoader}"
         )
@@ -45,11 +47,10 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     constructor() : this(null)
 
     private var appBinder: IBinder? = null
-    private val displays = HashMap<Int, VirtualDisplay>()
 
     private val appDeathRecipient = IBinder.DeathRecipient {
-        Log.i(TAG, "MyUserService APP binder died, releasing all virtual displays")
-        releaseAllDisplays()
+        UserMyLogUtils.logI(TAG, "MyUserService APP binder died, releasing all virtual displays")
+        UserDisplayHelper.releaseAllDisplays()
     }
 
     override fun attachAppBinder(appBinder: IBinder?) {
@@ -76,7 +77,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     override fun getUid(): Int = Process.myUid()
 
     override fun execShell(command: String): String {
-        Log.i(TAG, "MyUserService execShell uid=${Process.myUid()} command=$command")
+        UserMyLogUtils.logI(TAG, "MyUserService execShell uid=${Process.myUid()} command=$command")
         if (command.isEmpty()) {
             return "failed: empty command"
         }
@@ -97,12 +98,12 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             val code = process.waitFor()
             val text = output.toString()
             if (code != 0) {
-                "failed:" + if (text.isEmpty()) "exit $code" else text
+                "failed:" + text.ifEmpty { "exit $code" }
             } else {
                 text.ifEmpty { "success" }
             }
         } catch (throwable: Throwable) {
-            Log.e(TAG, "MyUserService execShell error", throwable)
+            UserMyLogUtils.logI(TAG, "MyUserService execShell error", throwable)
             "failed:$throwable"
         } finally {
             process?.destroy()
@@ -116,110 +117,25 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         dpi: Int,
         surface: Surface
     ): Int {
-        val flags = defaultDisplayFlags()
-        Log.i(
-            TAG,
-            "MyUserService createVirtualDisplay uid=${Process.myUid()} " +
-                    "flags=0x${flags.toString(16)}"
-        )
-        return createVirtualDisplayInternal(name, width, height, dpi, surface, flags)
-    }
-
-    /**
-     * APP 显式传入 flags 的入口。
-     *
-     * <p>root 环境部署时 APP 直接传 {@link DisplayFlagHelper#getDisplayFlagForRoot()}
-     * 的返回值，让 DisplayManagerService 收到 SECURE / TRUSTED 等特权 flag。
-     * 仍通过 shell(2000) 启动的旧部署会自动降级，避免无权限时创建失败。</p>
-     */
-    override fun createVirtualDisplayWithFlags(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface,
-        flags: Int
-    ): Int {
-        val effectiveFlags = if (canUsePrivilegedDisplayFlags()) {
-            flags
-        } else {
-            Log.w(
-                TAG,
-                "createVirtualDisplayWithFlags ignored privileged flags " +
-                        "uid=${Process.myUid()} flags=0x${flags.toString(16)}"
-            )
-            DisplayFlagHelper.getDisplayFlag()
-        }
-        Log.i(
-            TAG,
-            "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
-                    "flags=0x${effectiveFlags.toString(16)}"
-        )
-        return createVirtualDisplayInternal(
+        return UserDisplayHelper.createNewVirtualDisplay(
+            context,
             name,
             width,
             height,
             dpi,
-            surface,
-            effectiveFlags
+            surface
         )
     }
 
     override fun startActivity(intent: Intent, displayId: Int): Boolean {
-        Log.i(TAG, "MyUserService startActivity displayId=$displayId intent=$intent")
+        UserMyLogUtils.logI(
+            "MyUserService startActivity displayId=$displayId intent=${intent.component?.packageName}"
+        )
         return try {
-            val activityManager = Class.forName("android.app.ActivityManager")
-                .getMethod("getService")
-                .invoke(null) ?: return false
-            val iApplicationThread = Class.forName("android.app.IApplicationThread")
-            val profilerInfo = Class.forName("android.app.ProfilerInfo")
-            val method = activityManager.javaClass.getMethod(
-                "startActivityAsUser",
-                iApplicationThread,
-                String::class.java,
-                Intent::class.java,
-                String::class.java,
-                android.os.IBinder::class.java,
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                profilerInfo,
-                android.os.Bundle::class.java,
-                Int::class.javaPrimitiveType
-            )
-            val options = ActivityOptions.makeBasic()
-                .setLaunchDisplayId(displayId)
-                .toBundle()
-
-            val callingPackages = arrayOf<String?>(
-                "com.android.shell",
-                null,
-                context?.packageName
-            )
-            for (callingPackage in callingPackages) {
-                val result = runCatching {
-                    method.invoke(
-                        activityManager,
-                        null,
-                        callingPackage,
-                        intent,
-                        null,
-                        null,
-                        null,
-                        0,
-                        0,
-                        null,
-                        options,
-                        -2
-                    ) as? Int
-                }.getOrNull()
-                if (result != null && result >= 0) {
-                    return true
-                }
-            }
-            false
+            ActivityManager.startApp(context, intent.component?.packageName ?: "", displayId, false)
+            true
         } catch (throwable: Throwable) {
-            Log.w(TAG, "MyUserService startActivity error", throwable)
+            UserMyLogUtils.logI("MyUserService startActivity error", throwable)
             false
         }
     }
@@ -258,152 +174,20 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         return displayInfo
     }
 
-    private fun defaultDisplayFlags(): Int {
-        return if (canUsePrivilegedDisplayFlags()) {
-            DisplayFlagHelper.getDisplayFlagForRoot()
-        } else {
-            DisplayFlagHelper.getDisplayFlag()
-        }
-    }
-
-    /** 只有 root(0) / system(1000) 身份才能创建 SECURE、TRUSTED 虚拟屏。 */
-    private fun canUsePrivilegedDisplayFlags(): Boolean {
-        val uid = Process.myUid()
-        return uid == 0 || uid == 1000
-    }
-
-    private fun createVirtualDisplayInternal(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface,
-        flags: Int
-    ): Int {
-        Log.i(
-            TAG,
-            "createVirtualDisplay name=$name ${width}x$height dpi=$dpi " +
-                    "flags=0x${flags.toString(16)}"
-        )
-        val display = createSystemVirtualDisplay(name, width, height, dpi, surface, flags)
-        if (display == null) {
-            Log.w(TAG, "MyUserService createVirtualDisplay failed name=$name")
-            return -1
-        }
-        synchronized(displays) {
-            displays[display.display.displayId] = display
-        }
-        Log.i(
-            TAG,
-            "MyUserService createVirtualDisplay success displayId=${display.display.displayId}"
-        )
-        return display.display.displayId
-    }
-
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
-        val display = synchronized(displays) { displays[displayId] } ?: return
-        runCatching { display.resize(width, height, dpi) }
-            .onFailure {
-                Log.w(
-                    TAG,
-                    "MyUserService resizeVirtualDisplay error displayId=$displayId",
-                    it
-                )
-            }
+        UserDisplayHelper.resizeVirtualDisplay(displayId, width, height, dpi)
     }
 
     override fun setVirtualDisplaySurface(displayId: Int, surface: Surface?) {
-        val display = synchronized(displays) { displays[displayId] } ?: return
-        runCatching { display.surface = surface }
-            .onFailure {
-                Log.w(
-                    TAG,
-                    "MyUserService setVirtualDisplaySurface error displayId=$displayId",
-                    it
-                )
-            }
+        UserDisplayHelper.setVirtualDisplaySurface(displayId, surface)
     }
 
     override fun releaseVirtualDisplay(displayId: Int) {
-        val display = synchronized(displays) { displays.remove(displayId) } ?: return
-        runCatching { display.release() }
-            .onFailure {
-                Log.w(
-                    TAG,
-                    "MyUserService releaseVirtualDisplay error displayId=$displayId",
-                    it
-                )
-            }
+        UserDisplayHelper.releaseVirtualDisplay(displayId)
     }
 
     override fun destroy() {
-        Log.i(TAG, "MyUserService destroy")
-        releaseAllDisplays()
-    }
-
-    private fun releaseAllDisplays() {
-        val list = synchronized(displays) {
-            displays.values.toList().also { displays.clear() }
-        }
-        list.forEach { runCatching { it.release() } }
-    }
-
-    /**
-     * 在 superServer 进程中使用 DisplayManagerGlobal + VirtualDisplayConfig
-     * 创建 VirtualDisplay，让 trusted/secure 等系统 flag 真正传递到 DisplayManagerService。
-     */
-    private fun createSystemVirtualDisplay(
-        name: String,
-        width: Int,
-        height: Int,
-        dpi: Int,
-        surface: Surface,
-        flags: Int
-    ): VirtualDisplay? {
-        val serviceContext = context ?: return null
-        return runCatching {
-            val builderClass =
-                Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
-            val builder = builderClass.getConstructor(
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).newInstance(name, width, height, dpi)
-            builderClass.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
-            builderClass.getMethod("setFlags", Int::class.javaPrimitiveType)
-                .invoke(builder, flags)
-            val config = builderClass.getMethod("build").invoke(builder)
-
-            val configClass = Class.forName("android.hardware.display.VirtualDisplayConfig")
-            val callbackClass = Class.forName("android.hardware.display.VirtualDisplay\$Callback")
-            val globalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
-            val global = globalClass.getMethod("getInstance").invoke(null)
-            val create = globalClass.methods.firstOrNull { method ->
-                method.name == "createVirtualDisplay" &&
-                        method.parameterTypes.size == 5 &&
-                        method.parameterTypes[2] == configClass &&
-                        method.parameterTypes[3] == callbackClass
-            } ?: return null
-
-            val mainHandler = Handler(Looper.getMainLooper())
-            val callbackTarget: Any = when (create.parameterTypes.lastOrNull()) {
-                java.util.concurrent.Executor::class.java ->
-                    java.util.concurrent.Executor { command -> mainHandler.post(command) }
-
-                Handler::class.java -> mainHandler
-                else -> return null
-            }
-            create.invoke(
-                global,
-                serviceContext,
-                null,
-                config,
-                null,
-                callbackTarget
-            ) as? VirtualDisplay
-        }.onFailure {
-            Log.d(TAG, "MyUserService DisplayManagerGlobal path unavailable", it)
-        }.getOrNull()
+        UserMyLogUtils.logI(TAG, "MyUserService destroy")
+        UserDisplayHelper.releaseAllDisplays()
     }
 }

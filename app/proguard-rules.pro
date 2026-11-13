@@ -153,6 +153,25 @@
 # 本地 ADB Host：虽然全部是直接引用，保留类名便于日志定位问题。
 -keep class com.sven.cardesk.adb.** { *; }
 
+# rikka.hidden.compat：系统服务 Binder 的创建逻辑依赖隐藏 API 存根，
+# 存根只以 compileOnly 参与编译，不能被打进 APK；compat 本身保留类名，
+# 避免 R8 依据存根实现做返回值替换（IActivityManager 等会变成 null）。
+-keep class rikka.hidden.compat.** { *; }
+-dontwarn android.app.IActivityManager
+-dontwarn android.app.IActivityManager$*
+-dontwarn android.app.IProcessObserver
+-dontwarn android.app.IProcessObserver$*
+-dontwarn android.app.ActivityManagerNative
+-dontwarn android.os.ServiceManager
+-dontwarn android.os.IUserManager**
+-dontwarn android.content.pm.IPackageManager
+-dontwarn android.content.pm.ILauncherApps
+-dontwarn android.permission.IPermissionManager**
+-dontwarn android.os.IDeviceIdleController**
+-dontwarn android.hardware.display.IDisplayManager**
+-dontwarn android.view.IWindowManager
+-dontwarn com.android.internal.app.IAppOpsService**
+
 -keep class com.sven.cardesk.ui.BootReceiver { *; }
 -keep class com.sven.cardesk.update.UpdateInstallReceiver { *; }
 -keep class com.sven.cardesk.media.MediaNotificationListenerService { *; }

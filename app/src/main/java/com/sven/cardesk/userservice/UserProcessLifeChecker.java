@@ -4,7 +4,6 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.IBinder;
 import android.os.RemoteException;
 
 import com.sven.cardesk.appservice.IMyAppService;
@@ -13,7 +12,6 @@ import com.sven.cardesk.superserver.SuperServerConstants;
 import org.json.JSONObject;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import rikka.hidden.compat.ActivityManagerApis;
 import rikka.hidden.compat.adapter.ProcessObserverAdapter;
 
 /**
@@ -71,18 +70,6 @@ public final class UserProcessLifeChecker {
     private static final ConcurrentHashMap<Integer, Set<Integer>> sUidPids =
             new ConcurrentHashMap<>();
 
-    /**
-     * 最近一次前台 Activity 所在进程：uid -> pid。
-     */
-    private static final ConcurrentHashMap<Integer, Integer> sUidActivityPids =
-            new ConcurrentHashMap<>();
-
-    /**
-     * 进程名：pid -> processName，用于区分主进程与 :service 子进程。
-     */
-    private static final ConcurrentHashMap<Integer, String> sPidProcessNames =
-            new ConcurrentHashMap<>();
-
     private UserProcessLifeChecker() {
     }
 
@@ -100,53 +87,63 @@ public final class UserProcessLifeChecker {
             // UserService 是从 APP APK 加载到 MySuperServer 进程的，
             // 该 classloader 下 compat 的 Services 可能拿不到 IActivityManager。
             // 走 ActivityManager.getService() 与 startActivity 使用同一套入口。
-            registerProcessObserver(sObserver);
+//            registerProcessObserver(sObserver);
+            ActivityManagerApis.registerProcessObserver(sObserver);
             UserMyLogUtils.logI(TAG + " UserProcessLifeChecker 已注册进程监听");
         } catch (Throwable throwable) {
             UserMyLogUtils.logE(TAG + " UserProcessLifeChecker 注册进程监听失败", throwable);
         }
     }
 
-    private static Object getActivityManager() throws Exception {
-        Object activityManager = Class.forName("android.app.ActivityManager")
-                .getMethod("getService")
-                .invoke(null);
-        if (activityManager != null) {
-            return activityManager;
-        }
-        Object binder = Class.forName("android.os.ServiceManager")
-                .getMethod("getService", String.class)
-                .invoke(null, "activity");
-        if (binder == null) {
-            return null;
-        }
-        return Class.forName("android.app.IActivityManager$Stub")
-                .getMethod("asInterface", IBinder.class)
-                .invoke(null, binder);
-    }
 
-    private static void registerProcessObserver(ProcessObserver observer) throws Exception {
-        Object activityManager = getActivityManager();
-        if (activityManager == null) {
-            throw new IllegalStateException("ActivityManager.getService() returned null");
-        }
-        Method method = Class.forName("android.app.IActivityManager")
-                .getMethod("registerProcessObserver",
-                        Class.forName("android.app.IProcessObserver"));
-        method.invoke(activityManager, observer);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<ActivityManager.RunningTaskInfo> getRunningTasks(int max)
-            throws Exception {
-        Object activityManager = getActivityManager();
-        if (activityManager == null) {
-            return null;
-        }
-        Method method = Class.forName("android.app.IActivityManager")
-                .getMethod("getTasks", int.class);
-        return (List<ActivityManager.RunningTaskInfo>) method.invoke(activityManager, max);
-    }
+//    private static Object sActivityManager;
+//
+//    private static Object getActivityManager() throws Exception {
+//        if (sActivityManager != null) {
+//            return sActivityManager;
+//        }
+//        Object activityManager = Class.forName("android.app.ActivityManager")
+//                .getMethod("getService")
+//                .invoke(null);
+//        if (activityManager != null) {
+//            sActivityManager = activityManager;
+//            return activityManager;
+//        }
+//        Object binder = Class.forName("android.os.ServiceManager")
+//                .getMethod("getService", String.class)
+//                .invoke(null, "activity");
+//        if (binder == null) {
+//            return null;
+//        }
+//        activityManager = Class.forName("android.app.IActivityManager$Stub")
+//                .getMethod("asInterface", IBinder.class)
+//                .invoke(null, binder);
+//        sActivityManager = activityManager;
+//        return activityManager;
+//    }
+//
+//    private static void registerProcessObserver(ProcessObserver observer) throws Exception {
+//        Object activityManager = getActivityManager();
+//        if (activityManager == null) {
+//            throw new IllegalStateException("ActivityManager.getService() returned null");
+//        }
+//        Method method = Class.forName("android.app.IActivityManager")
+//                .getMethod("registerProcessObserver",
+//                        Class.forName("android.app.IProcessObserver"));
+//        method.invoke(activityManager, observer);
+//    }
+//
+//    @SuppressWarnings("unchecked")
+//    private static List<ActivityManager.RunningTaskInfo> getRunningTasks(int max)
+//            throws Exception {
+//        Object activityManager = getActivityManager();
+//        if (activityManager == null) {
+//            return null;
+//        }
+//        Method method = Class.forName("android.app.IActivityManager")
+//                .getMethod("getTasks", int.class);
+//        return (List<ActivityManager.RunningTaskInfo>) method.invoke(activityManager, max);
+//    }
 
     /**
      * 注册窗口承载的第三方 APP。注册后开始监听该 uid 的进程死亡事件，
@@ -225,8 +222,7 @@ public final class UserProcessLifeChecker {
      */
     private static boolean isWindowTaskRunning(WindowApp info) {
         try {
-            List<ActivityManager.RunningTaskInfo> tasks =
-                    getRunningTasks(TASK_QUERY_MAX);
+            List<ActivityManager.RunningTaskInfo> tasks = ActivityManagerApis.getTasks(TASK_QUERY_MAX);
             if (tasks == null) {
                 return true;
             }
@@ -350,7 +346,6 @@ public final class UserProcessLifeChecker {
                 String processName
         ) throws RemoteException {
             recordUidPid(processUid, pid);
-            sPidProcessNames.put(pid, processName == null ? "" : processName);
             clearSleepNotifiedForUid(processUid);
             UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onProcessStarted pid=" + pid
                     + " uid=" + processUid + " process=" + processName);
@@ -361,7 +356,6 @@ public final class UserProcessLifeChecker {
                 throws RemoteException {
             if (foregroundActivities) {
                 recordUidPid(uid, pid);
-                sUidActivityPids.put(uid, pid);
                 clearSleepNotifiedForUid(uid);
             }
         }
@@ -377,8 +371,6 @@ public final class UserProcessLifeChecker {
         @Override
         public void onProcessDied(int pid, int uid) {
             removeUidPid(uid, pid);
-            sUidActivityPids.remove(uid, pid);
-            sPidProcessNames.remove(pid);
             // 进程死亡后延迟确认，
             // 避免把瞬时重启误判为休眠；确认后通过 IMyAppService 通知 APP。
             for (WindowApp info : sWindowApps.values()) {

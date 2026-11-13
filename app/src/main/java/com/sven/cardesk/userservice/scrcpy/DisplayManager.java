@@ -1,12 +1,21 @@
-package com.sven.cardesk.userservice;
+package com.sven.cardesk.userservice.scrcpy;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
+import android.app.ActivityOptions;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.hardware.display.VirtualDisplay;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.view.Display;
 import android.view.Surface;
+
+import com.sven.cardesk.userservice.MyDisplayInfo;
+import com.sven.cardesk.userservice.MyUserService;
+import com.sven.cardesk.userservice.UserMyLogUtils;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;

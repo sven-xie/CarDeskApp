@@ -73,7 +73,8 @@ android {
 dependencies {
     implementation("androidx.annotation:annotation:1.3.0")
     implementation("com.github.sven-xie.HiddenApi:compat:sven1109")
-    implementation("com.github.sven-xie.HiddenApi:stub:sven1109")
+    // 存根只参与编译；服务端运行时使用系统 boot classpath 里的真实类。
+    compileOnly("com.github.sven-xie.HiddenApi:stub:sven1109")
     implementation("dev.rikka.tools.refine:runtime:4.4.0")
 }
 

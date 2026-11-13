@@ -144,22 +144,16 @@ object UserServiceClient {
         width: Int,
         height: Int,
         dpi: Int,
-        surface: Surface,
-        flags: Int = com.sven.cardesk.superserver.DisplayFlagHelper.getDisplayFlagForRoot()
+        surface: Surface
     ): Int {
         val userService = bind(context) ?: return -1
-        return runCatching {
-            userService.createVirtualDisplayWithFlags(
-                name,
-                width,
-                height,
-                dpi,
-                surface,
-                flags
-            )
-        }.onFailure {
-            AppLog.logW("$TAG createVirtualDisplay error: ${it.message}")
-        }.getOrDefault(-1)
+        return userService.createVirtualDisplay(
+            name,
+            width,
+            height,
+            dpi,
+            surface
+        )
     }
 
     fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {

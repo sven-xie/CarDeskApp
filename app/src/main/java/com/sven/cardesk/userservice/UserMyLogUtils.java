@@ -6,6 +6,7 @@ import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 
@@ -55,9 +56,17 @@ public class UserMyLogUtils {
         }
     }
 
-    public static void i(String fmt, Object... args) {
+    public static void i(String tag, Object... args) {
         if (IS_DEBUG) {
-            i(String.format(Locale.ENGLISH, fmt, args));
+            StringBuilder sb = new StringBuilder();
+            if (tag != null && !tag.isEmpty()) sb.append(tag).append(": ");
+            if (args != null) {
+                for (int i = 0; i < args.length; i++) {
+                    if (i > 0) sb.append(" ");
+                    sb.append(args[i]);
+                }
+            }
+            i(sb.toString());
         }
     }
 
@@ -73,8 +82,16 @@ public class UserMyLogUtils {
         }
     }
 
-    public static void logI(String fmt, Object... args) {
-        logI(String.format(Locale.ENGLISH, fmt, args));
+    public static void logI(String tag, Object... args) {
+        StringBuilder sb = new StringBuilder();
+        if (tag != null && !tag.isEmpty()) sb.append(tag).append(": ");
+        if (args != null) {
+            for (int i = 0; i < args.length; i++) {
+                if (i > 0) sb.append(" ");
+                sb.append(args[i]);
+            }
+        }
+        logI(sb.toString());
     }
 
     public static void logI(String message) {
@@ -97,8 +114,8 @@ public class UserMyLogUtils {
         flush(sb);
     }
 
-    public static void logD(String fmt, Object... args) {
-        logD(String.format(Locale.ENGLISH, fmt, args));
+    public static void logD(String tag, Object... args) {
+        logD(tag + Arrays.toString(args));
     }
 
     public static void logW(String message, Throwable throwable) {

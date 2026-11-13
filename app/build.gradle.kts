@@ -213,7 +213,10 @@ dependencies {
     implementation("com.umeng.umsdk:asms:1.4.1")
     implementation("org.greenrobot:eventbus:3.3.1")
     implementation("com.github.sven-xie.HiddenApi:compat:sven1109")
-    implementation("com.github.sven-xie.HiddenApi:stub:sven1109")
+    // 隐藏 API 存根仅用于编译：绝不能打进 APK，否则 R8 会按存根空实现
+    // 优化 compat 库（例如把 IActivityManager$Stub.asInterface 的返回值
+    // 直接替换为 null），运行时就会拿到空的系统服务。
+    compileOnly("com.github.sven-xie.HiddenApi:stub:sven1109")
     // 华为 HMS ML Kit 在线语音识别（参考 CarPhoneExtention 的接入方式）
     implementation("com.huawei.hms:ml-computer-voice-asr:3.15.1.301") {
         exclude(group = "com.huawei.hms", module = "network-embedded")
