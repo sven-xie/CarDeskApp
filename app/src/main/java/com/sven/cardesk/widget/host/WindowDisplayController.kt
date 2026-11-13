@@ -22,9 +22,12 @@ import com.sven.cardesk.orderassistant.RobotOrderBridge
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
+import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.OrderWindowRenderer
 import com.sven.cardesk.widget.WindowGlRenderer
 import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -560,10 +563,18 @@ class WindowDisplayController(
     }
 
     private fun displayDensityDpi(widthPx: Int, heightPx: Int): Int {
-        val shortSide = minOf(widthPx, heightPx)
-        if (shortSide <= 0) return context.resources.displayMetrics.densityDpi
-        return (shortSide * 160f / TARGET_WINDOW_WIDTH_DP)
-            .roundToInt()
+        val min = min(widthPx, heightPx)
+        val max = max(widthPx, heightPx)
+        val screenH = DisplayUtils.getScreenHeight()
+        val screenW = DisplayUtils.getScreenWidth()
+        val targetHeight = screenH
+        val targetWidth = targetHeight * widthPx / heightPx
+        val scaleW = min.toFloat() / min(targetHeight, targetWidth)
+        val scaleH = max.toFloat() / max(targetWidth, targetHeight)
+        val scale = min(scaleW, scaleH)
+        val mRealPhoneDpi = context.resources.displayMetrics.densityDpi
+        val virtualDpi = (mRealPhoneDpi * scale).toInt()
+        return virtualDpi
             .coerceIn(MIN_WINDOW_DENSITY_DPI, MAX_WINDOW_DENSITY_DPI)
     }
 
