@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    悬浮球柔和投影：径向渐变从中心向外衰减，
+    比 View 的 elevation 阴影更稳定（悬浮窗没有父容器裁剪时也能正常绘制）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:centerColor="#33000000"
+        android:endColor="#00000000"
+        android:gradientRadius="50%p"
+        android:startColor="#59000000"
+        android:type="radial" />
+</shape>

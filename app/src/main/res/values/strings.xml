@@ -90,6 +90,7 @@
     <string name="dock_settings">设置</string>
     <string name="dock_logo">MyCarDesk</string>
     <string name="dock_home">返回平板桌面</string>
+    <string name="floating_bubble_desc">返回车小伴首页</string>
     <string name="dock_hide">隐藏操作栏</string>
     <string name="dock_menu">应用列表</string>
     <string name="dock_collapse">收起操作栏</string>

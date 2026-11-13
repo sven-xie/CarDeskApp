@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    APP 回到后台后在平板桌面显示的悬浮球。
+    外层预留投影空间，内层为磨玻璃圆形按钮 + APP Logo。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/floatingBubbleRoot"
+    android:layout_width="84dp"
+    android:layout_height="90dp"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <View
+        android:id="@+id/floatingBubbleShadow"
+        android:layout_width="78dp"
+        android:layout_height="78dp"
+        android:layout_gravity="center_horizontal|bottom"
+        android:background="@drawable/bg_floating_bubble_shadow" />
+
+    <FrameLayout
+        android:id="@+id/floatingBubbleButton"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_gravity="center_horizontal|top"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_floating_bubble_glass"
+        android:clickable="true"
+        android:contentDescription="@string/floating_bubble_desc"
+        android:focusable="true">
+
+        <ImageView
+            android:id="@+id/floatingBubbleLogo"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
+</FrameLayout>

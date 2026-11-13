@@ -9,6 +9,6 @@
         android:id="@+id/dockLogo"
         android:layout_width="54dp"
         android:layout_height="54dp"
-        android:contentDescription="@string/dock_logo"
+        android:contentDescription="@string/dock_home"
         android:src="@mipmap/ic_launcher" />
 </LinearLayout>

@@ -14,8 +14,11 @@ import java.util.Locale;
  * MySuperServer 进程日志工具。
  *
  * <p>日志同时输出到 logcat 和文件。默认目录：
- * {@code /storage/emulated/0/Documents/carDesk/log/super_yyyyMMdd.log}。
- * 可通过 {@link #setLogDir(String)} 覆盖（MySuperServer 启动参数 logDir=...）。</p>
+ * {@code /storage/emulated/0/Android/data/com.sven.cardesk/files/log/super_yyyyMMdd.log}。
+ * 该目录属于 APP 自身的外部文件目录，APP 上报日志时可以直接读取；
+ * 公共 Documents 目录下的文件由 shell / root 进程创建，受分区存储限制
+ * APP 可能看不到，因此只作为回退目录。可通过 {@link #setLogDir(String)}
+ * 覆盖（MySuperServer 启动参数 logDir=...）。</p>
  */
 public class MyLogUtils {
 
@@ -23,9 +26,9 @@ public class MyLogUtils {
     private static final boolean IS_DEBUG = true;
 
     private static final String DEFAULT_LOG_DIR =
-            "/storage/emulated/0/Documents/carDesk/log";
+            "/storage/emulated/0/Android/data/com.sven.cardesk/files/log";
     private static final String[] FALLBACK_LOG_DIRS = new String[]{
-            "/storage/emulated/0/Android/data/com.sven.cardesk/files/log",
+            "/storage/emulated/0/Documents/carDesk/log",
             "/data/local/tmp/carDesk/log"
     };
 
@@ -185,6 +188,7 @@ public class MyLogUtils {
                 return;
             }
             fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
+            makeReadable(logFile);
             currentLogFilePath = logFile.getAbsolutePath();
             currentLogDate = date;
             cleanupOldLogs(dir);
@@ -214,6 +218,7 @@ public class MyLogUtils {
                     continue;
                 }
                 fileOut = new PrintStream(new FileOutputStream(logFile, true), true);
+                makeReadable(logFile);
                 currentLogFilePath = logFile.getAbsolutePath();
                 currentLogDate = date;
                 cleanupOldLogs(dir);
@@ -224,6 +229,21 @@ public class MyLogUtils {
             }
         }
         return false;
+    }
+
+    /**
+     * 上报日志由 APP 进程读取文件完成，而 superServer 以 root / shell 身份运行，
+     * 其 umask 可能让日志只有服务端自己可读。这里创建后显式放开读权限，
+     * 保证反馈上报时 APP 能读取 superServer 生成的日志文件。
+     */
+    private static void makeReadable(File file) {
+        try {
+            // ownerOnly=false：所有用户可读。
+            //noinspection ResultOfMethodCallIgnored
+            file.setReadable(true, false);
+        } catch (Throwable ignore) {
+            // 权限调整失败不影响日志写入。
+        }
     }
 
     private static void cleanupOldLogs(File dir) {

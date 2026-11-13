@@ -33,7 +33,7 @@ internal object RootSuperServerManager {
     private const val RUN_SCRIPT = "$SERVER_DIR/run_superserver.sh"
     private const val CONFIG_FILE = "$SERVER_DIR/config.sh"
     private const val VERSION_FILE = "$SERVER_DIR/version"
-    private const val LOG_DIR = "/storage/emulated/0/Documents/carDesk/log"
+    private const val LOG_DIR = "/storage/emulated/0/Android/data/com.sven.cardesk/files/log"
     private const val BOOT_SCRIPT = "/data/adb/service.d/mycardesk-superserver.sh"
 
     private val lock = Any()
@@ -143,6 +143,12 @@ internal object RootSuperServerManager {
         if (!markVersion.success) {
             return false
         }
+        // 兼容旧版本服务端已生成的日志：放开目录与日志文件读权限，
+        // 让 APP 上报日志时能直接读取 superServer 的日志。
+        RootShell.exec(
+            "chmod 0775 $LOG_DIR 2>/dev/null; " +
+                    "chmod 0664 $LOG_DIR/super_*.log 2>/dev/null; true"
+        )
         AppLog.logI("$TAG MySuperServer root 部署完成：$version")
         return true
     }

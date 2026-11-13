@@ -159,7 +159,7 @@ class ActionBarUiManager(
         resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
         resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
         resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
-        resizeView(dockBindings.rightActions.dockHome, 44, 44, scale)
+        resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
 
         dockDividerList.forEach { divider ->
             (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
@@ -234,9 +234,10 @@ class ActionBarUiManager(
         dockBindings.controls.dockMenu.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
-        dockBindings.rightActions.dockHome.backgroundTintList =
+        dockBindings.rightActions.dockSettings.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
-        dockBindings.rightActions.dockHome.imageTintList = ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockSettings.imageTintList =
+            ColorStateList.valueOf(iconColor)
         renderTrafficLight(lastTrafficState)
     }
 
@@ -307,21 +308,22 @@ class ActionBarUiManager(
 
     private fun setupListeners() {
         dockBindings.actions.dockLogo.setOnClickListener {
+            AnalyticsTracker.track("dock_home_click")
+            AppLog.logI("ActionBarUiManager 点击 Dock Logo 返回平板桌面")
+            onReturnHome?.invoke()
+        }
+        dockBindings.controls.dockMenu.setOnClickListener {
+            onRequestAppDrawer?.invoke()
+        }
+        dockBindings.rightActions.dockSettings.setOnClickListener {
             AnalyticsTracker.track("settings_click")
-            AppLog.logI("ActionBarUiManager 点击 Dock Logo 打开设置页")
+            AppLog.logI("ActionBarUiManager 点击设置按钮打开设置页")
             activity.startActivity(
                 android.content.Intent(
                     activity,
                     com.sven.cardesk.ui.SettingsActivity::class.java
                 )
             )
-        }
-        dockBindings.controls.dockMenu.setOnClickListener {
-            onRequestAppDrawer?.invoke()
-        }
-        dockBindings.rightActions.dockHome.setOnClickListener {
-            AppLog.logI("ActionBarUiManager 点击小汽车按钮返回平板桌面")
-            onReturnHome?.invoke()
         }
         dockBindings.media.dockPrevious.setOnClickListener {
             AppLog.logI("ActionBarUiManager 媒体控制：上一首")
@@ -789,7 +791,7 @@ class ActionBarUiManager(
                 return
             }
             if (view == dockBindings.controls.dockMenu
-                || view == dockBindings.rightActions.dockHome
+                || view == dockBindings.rightActions.dockSettings
             ) {
                 view.background?.let {
                     val iconSize = min(params.width, params.height) / 4F

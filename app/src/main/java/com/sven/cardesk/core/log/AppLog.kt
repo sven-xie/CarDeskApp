@@ -14,6 +14,10 @@ object AppLog {
 
     private const val TAG = "xie"
     private const val KEEP_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
+
+    /** MySuperServer 服务端在 APP 外部文件目录不可写时的回退日志目录。 */
+    private const val FALLBACK_LOG_DIR = "/data/local/tmp/carDesk/log"
+
     private val lock = Any()
     private val fileDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private val lineDateFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.getDefault())
@@ -21,7 +25,17 @@ object AppLog {
     @Volatile
     private var logDir: File? = null
 
+    /** APP 外部文件目录等回退日志目录（MySuperServer 可能写在这里）。 */
+    @Volatile
+    private var extraLogDirs: List<File> = emptyList()
+
     fun init(context: Context) {
+        // 先记录附加目录：即使公共 Documents 目录创建失败，
+        // 也要能收集 superServer 写在 APP 外部文件目录里的日志。
+        extraLogDirs = buildList {
+            context.getExternalFilesDir(null)?.let { add(File(it, "log")) }
+            add(File(FALLBACK_LOG_DIR))
+        }
         val documentsDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
             "carDesk"
@@ -37,6 +51,11 @@ object AppLog {
         }
         logDir = myDir
         cleanOldLogs(myDir)
+        extraLogDirs.forEach { cleanOldLogs(it) }
+        logI(
+            "AppLog 日志目录：${myDir.absolutePath}；" +
+                    "附加目录：${extraLogDirs.joinToString { it.absolutePath }}"
+        )
     }
 
     fun i(message: String) {
@@ -72,14 +91,41 @@ object AppLog {
         write("EVENT", detail)
     }
 
-    fun logFiles(): List<File> {
-        val dir = logDir ?: return emptyList()
-        return dir.listFiles { file -> file.isFile && file.extension == "log" }
-            ?.sortedByDescending { it.lastModified() }
-            .orEmpty()
-    }
+    fun logFiles(): List<File> = collectLogFiles()
+
+    /** APP 自身写入的 app-yyyy-MM-dd.log。 */
+    fun appLogFiles(): List<File> = collectLogFiles().filterNot { it.name.startsWith("super") }
+
+    /** MySuperServer / UserService 写入的 super_yyyyMMdd.log 等日志。 */
+    fun superServerLogFiles(): List<File> =
+        collectLogFiles().filter { it.name.startsWith("super") }
 
     fun logDirectory(): File? = logDir
+
+    /**
+     * 收集主日志目录与回退目录下的全部 .log 文件。
+     *
+     * APP 自身日志写在公共 Documents 目录；superServer 日志默认写在 APP 外部
+     * files/log（分区存储下 APP 才能读取），历史版本可能写在公共 Documents
+     * 目录或 /data/local/tmp/carDesk/log。上报时必须统一扫描这些目录，
+     * 否则 superServer 的日志不会被打进日志压缩包。
+     */
+    private fun collectLogFiles(): List<File> {
+        val dirs = buildList {
+            logDir?.let(::add)
+            addAll(extraLogDirs)
+        }.distinctBy { it.absolutePath }
+        return dirs.asSequence()
+            .flatMap { dir ->
+                val files = runCatching {
+                    dir.listFiles { file -> file.isFile && file.name.endsWith(".log", true) }
+                }.getOrNull()
+                files?.asSequence().orEmpty()
+            }
+            .distinctBy { it.absolutePath }
+            .sortedByDescending { it.lastModified() }
+            .toList()
+    }
 
     private fun write(level: String, message: String) {
         when (level) {
