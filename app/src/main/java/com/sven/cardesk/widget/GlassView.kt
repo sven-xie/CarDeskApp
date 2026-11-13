@@ -33,11 +33,16 @@ class GlassView @JvmOverloads constructor(
 
     init {
         setWillNotDraw(false)
-        context.obtainStyledAttributes(attrs, R.styleable.GlassView).use { attributes ->
+        // TypedArray 在 Android 12（API 31）之前没有实现 AutoCloseable，
+        // 不能使用 Kotlin 的 use { }，否则旧系统会抛 ClassCastException。
+        val attributes = context.obtainStyledAttributes(attrs, R.styleable.GlassView)
+        try {
             cornerRadius = attributes.getDimension(
                 R.styleable.GlassView_glassCornerRadius,
                 0f
             )
+        } finally {
+            attributes.recycle()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val radius = DisplayUtils.dip2pxF(26f)
