@@ -23,6 +23,7 @@ object UserDisplayHelper {
     }
 
     fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
+        UserMyLogUtils.logI("MyUserService resizeVirtualDisplay displayId=$displayId;width=$width;height=$height;dpi=$dpi")
         val display = synchronized(displays) { displays[displayId] } ?: return
         runCatching { display.resize(width, height, dpi) }
             .onFailure {
@@ -35,6 +36,7 @@ object UserDisplayHelper {
     }
 
     fun setVirtualDisplaySurface(displayId: Int, surface: Surface?) {
+        UserMyLogUtils.logI("MyUserService setVirtualDisplaySurface displayId=$displayId")
         val display = synchronized(displays) { displays[displayId] } ?: return
         runCatching { display.surface = surface }
             .onFailure {
@@ -47,6 +49,7 @@ object UserDisplayHelper {
     }
 
     fun releaseVirtualDisplay(displayId: Int) {
+        UserMyLogUtils.logI("MyUserService releaseVirtualDisplay displayId=$displayId")
         val display = synchronized(displays) { displays.remove(displayId) } ?: return
         runCatching { display.release() }
             .onFailure {
@@ -74,7 +77,7 @@ object UserDisplayHelper {
             "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
                     "flags=0x${effectiveFlags.toString(16)}"
         )
-        val displayId = runCatching {
+        val display = runCatching {
             DisplayManager.getInstance().createNewVirtualDisplay(
                 context, name,
                 width,
@@ -82,18 +85,22 @@ object UserDisplayHelper {
                 dpi,
                 surface,
                 effectiveFlags
-            ).display.displayId
+            )
         }
             .onFailure {
                 UserMyLogUtils.logI(
                     "MyUserService createVirtualDisplayWithFlags error $it",
                     it
                 )
-            }.getOrDefault(-1)
+            }.getOrDefault(null)
 
-        if (displayId > 0) {
+        if (display != null) {
+            val displayId = display.display.displayId
+            synchronized(displays) {
+                displays[displayId] = display
+            }
             UserMyLogUtils.logI(
-                "createVirtualDisplayWithFlags111 name=$name ${width}x$height dpi=$dpi " +
+                "createVirtualDisplayWithFlags111 name=$name ${width}x$height dpi=$dpi displayId=$displayId" +
                         "flags=0x${effectiveFlags.toString(16)}"
             )
             return displayId
