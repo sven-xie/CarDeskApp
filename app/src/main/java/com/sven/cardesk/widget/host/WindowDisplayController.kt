@@ -22,12 +22,10 @@ import com.sven.cardesk.orderassistant.RobotOrderBridge
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
-import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.OrderWindowRenderer
 import com.sven.cardesk.widget.WindowGlRenderer
+import com.sven.cardesk.widget.WindowLayoutSpec
 import java.util.concurrent.Executors
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -434,7 +432,7 @@ class WindowDisplayController(
         displayHeight = height
         updateSurfaceBufferSize()
         renderer?.resize(width, height)
-        if (virtualDisplayDensity <= 0) virtualDisplayDensity = displayDensityDpi(width, height)
+        virtualDisplayDensity = displayDensityDpi(width, height)
         UserServiceClient.resizeVirtualDisplay(displayId, width, height, virtualDisplayDensity)
         callbacks.onDisplayResized(displayId, width, height)
         notifyDisplaySizeChanged(oldWidth, oldHeight, width, height)
@@ -562,20 +560,48 @@ class WindowDisplayController(
         return WindowGlRenderer()
     }
 
+    /**
+     * 虚拟屏密度（dpi）决定窗口内 APP 的物理字号。
+     *
+     * <p>以最窄窗口（[WindowLayoutSpec.MIN_WIDTH_RATIO] × 行高）保持
+     * [TARGET_WINDOW_WIDTH_DP] 手机逻辑宽度计算基础密度，保证窄窗口字号不变。
+     * 窗口宽度从最窄拖到最宽时，字号按宽度进度适度放大，最多放大
+     * [MAX_FONT_GROWTH_SCALE] 倍；剩余宽度用于增加 APP 逻辑宽度、展示更多内容。
+     * 这样既能让宽窗口的字号略大一些，又不会像之前那样跟着宽度成比例膨胀。</p>
+     *
+     * <p>横向窗口的宽度是按竖屏宽度倒置计算出来的，这里反向换算回竖屏宽度后再
+     * 计算字号比例，保证横竖屏切换前后的字号连续，不会突然跳变。</p>
+     */
     private fun displayDensityDpi(widthPx: Int, heightPx: Int): Int {
-        val min = min(widthPx, heightPx)
-        val max = max(widthPx, heightPx)
-        val screenH = DisplayUtils.getScreenHeight()
-        val screenW = DisplayUtils.getScreenWidth()
-        val targetHeight = screenH
-        val targetWidth = targetHeight * widthPx / heightPx
-        val scaleW = min.toFloat() / min(targetHeight, targetWidth)
-        val scaleH = max.toFloat() / max(targetWidth, targetHeight)
-        val scale = min(scaleW, scaleH)
-        val mRealPhoneDpi = context.resources.displayMetrics.densityDpi
-        val virtualDpi = (mRealPhoneDpi * scale).toInt()
-        return virtualDpi
-            .coerceIn(MIN_WINDOW_DENSITY_DPI, MAX_WINDOW_DENSITY_DPI)
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        if (heightPx <= 0) return densityDpi
+        val minWidthPx = heightPx * WindowLayoutSpec.MIN_WIDTH_RATIO
+        val maxWidthPx = heightPx * WindowLayoutSpec.MAX_WIDTH_RATIO
+        val baseDensityDpi = minWidthPx * 160f / TARGET_WINDOW_WIDTH_DP
+        // 横屏窗口宽度 = 行高² / 竖屏宽度，这里反推竖屏宽度，保证旋转前后字号连续。
+        val portraitWidthPx = if (widthPx <= heightPx) {
+            widthPx.toFloat()
+        } else {
+            heightPx.toFloat() * heightPx / widthPx
+        }
+        val growthProgress = if (maxWidthPx > minWidthPx) {
+            ((portraitWidthPx - minWidthPx) / (maxWidthPx - minWidthPx)).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val fontScale = 1f + growthProgress * (MAX_FONT_GROWTH_SCALE - 1f)
+        val displayDensityDpi = (baseDensityDpi * fontScale)
+            .roundToInt()
+            .coerceIn(
+                MIN_WINDOW_DENSITY_DPI,
+                MAX_WINDOW_DENSITY_DPI
+            )
+        AppLog.logI(
+            "AppWindowHostView displayDensityDpi=$displayDensityDpi " +
+                    "window=${widthPx}x$heightPx " +
+                    "font=${(fontScale * 100).roundToInt()}%"
+        )
+        return displayDensityDpi
     }
 
     fun updateSurfaceBufferSize() {
@@ -757,5 +783,8 @@ class WindowDisplayController(
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160
         const val MAX_WINDOW_DENSITY_DPI = 420
+
+        /** 窗口从最窄拖到最宽时，字号最多放大的倍数。 */
+        const val MAX_FONT_GROWTH_SCALE = 1.3f
     }
 }

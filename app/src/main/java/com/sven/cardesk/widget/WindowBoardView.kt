@@ -380,7 +380,7 @@ class WindowBoardView @JvmOverloads constructor(
         val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
         val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
         if (availableWidth <= 0f || availableHeight <= 0f) return
-        val defaultRatio = availableHeight * DEFAULT_WINDOW_RATIO / availableWidth
+        val defaultRatio = availableHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO / availableWidth
         ratios[ratios.lastIndex] = defaultRatio.coerceAtLeast(0.02f)
     }
 
@@ -701,10 +701,11 @@ class WindowBoardView @JvmOverloads constructor(
             val normalized = normalize(ratios, state.itemCount)
             val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val gap = dp(10)
-            val defaultWidth = (availableHeight * DEFAULT_WINDOW_RATIO).roundToInt()
+            val defaultWidth =
+                (availableHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO).roundToInt()
             val useDefaultWidths = uniform && !ratiosCustomized
-            val maxWindowWidth = (availableHeight * MAX_WINDOW_RATIO).toInt()
-            val minWindowWidth = (availableHeight * MIN_WINDOW_RATIO).toInt()
+            val maxWindowWidth = (availableHeight * WindowLayoutSpec.MAX_WIDTH_RATIO).toInt()
+            val minWindowWidth = (availableHeight * WindowLayoutSpec.MIN_WIDTH_RATIO).toInt()
             val widths = IntArray(state.itemCount)
             val starts = IntArray(state.itemCount)
             var cursor = 0
@@ -1072,8 +1073,8 @@ class WindowBoardView @JvmOverloads constructor(
                     val delta = if (orientationVertical) e.y - resizeStartY else e.x - resizeStartX
                     val start = resizeStartRatios[resizingIndex]
                     val viewHeight = (rv.height - rv.paddingTop - rv.paddingBottom).toFloat()
-                    val minRatio = (viewHeight * MIN_WINDOW_RATIO) / available
-                    val maxRatio = (viewHeight * MAX_WINDOW_RATIO) / available
+                    val minRatio = (viewHeight * WindowLayoutSpec.MIN_WIDTH_RATIO) / available
+                    val maxRatio = (viewHeight * WindowLayoutSpec.MAX_WIDTH_RATIO) / available
                     ratios[resizingIndex] = (start + delta / available)
                         .coerceIn(minRatio, maxRatio.coerceAtLeast(minRatio))
                     recycler.requestLayout()
@@ -1104,9 +1105,5 @@ class WindowBoardView @JvmOverloads constructor(
         const val PAGE_SNAP_DURATION_MS = 220L
         const val SHADOW_STEPS = 6
         const val SHADOW_ALPHA = 9
-
-        const val DEFAULT_WINDOW_RATIO = 0.45F;
-        const val MIN_WINDOW_RATIO = 0.42F;
-        const val MAX_WINDOW_RATIO = 0.99f;
     }
 }
