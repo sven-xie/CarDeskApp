@@ -160,6 +160,13 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_PRIVACY_AGREED, value).apply()
         }
 
+    /** 首次启动权限引导是否已经全部完成。 */
+    var permissionGuideCompleted: Boolean
+        get() = preferences.getBoolean(KEY_PERMISSION_GUIDE_COMPLETED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_PERMISSION_GUIDE_COMPLETED, value).apply()
+        }
+
     /** 红绿灯领航 native SDK 授权 key，来自服务端配置。 */
     var trafficLightKey: String
         get() = preferences.getString(KEY_TRAFFIC_LIGHT_KEY, "").orEmpty()
@@ -439,6 +446,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_FLOATING_BUBBLE_Y = "floating_bubble_y"
         private const val POSITION_UNSET = Int.MIN_VALUE
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
+        private const val KEY_PERMISSION_GUIDE_COMPLETED = "permission_guide_completed"
         private const val KEY_TRAFFIC_LIGHT_KEY = "traffic_light_key"
         private const val KEY_TRAFFIC_LIGHT_DEVICE_ID = "traffic_light_device_id"
         private const val KEY_TRAFFIC_LIGHT_EXPIRE_TIME = "traffic_light_expire_time"

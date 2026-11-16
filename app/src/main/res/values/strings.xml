@@ -47,6 +47,41 @@
     <string name="top_speed_unit">km/h</string>
     <string name="top_speed_description">当前车速 %1$d km/h</string>
 
+    <!-- 首次启动权限引导 -->
+    <string name="permission_guide_title">开启必要权限</string>
+    <string name="permission_guide_overview_intro">为了正常使用车小伴，需要开启以下权限：</string>
+    <string name="permission_guide_overview_footer">我们会逐项说明用途并引导你完成授权，已经开启的权限会自动跳过。</string>
+    <string name="permission_guide_start">开始授权</string>
+    <string name="permission_guide_later">稍后</string>
+    <string name="permission_guide_step_progress">第 %1$d / %2$d 步</string>
+    <string name="permission_guide_overview_progress">已开启 %1$d / %2$d 项</string>
+    <string name="permission_guide_authorize">去授权</string>
+    <string name="permission_guide_go_settings">去设置</string>
+    <string name="permission_guide_retry">重新授权</string>
+    <string name="permission_guide_request_hint">点击“去授权”后，请在系统弹窗中选择“允许”。</string>
+    <string name="permission_guide_retry_hint">点击“重新授权”后，请在系统弹窗中选择“允许”。</string>
+    <string name="permission_guide_special_hint">点击“去设置”后，请在系统页面打开对应开关，返回后会自动继续。</string>
+    <string name="permission_guide_settings_hint">点击“去设置”后，请在系统设置中允许该权限，返回后会自动继续。</string>
+    <string name="permission_guide_denied_runtime">尚未获得授权。该权限是相关功能正常运行所必需的，请点击“重新授权”。</string>
+    <string name="permission_guide_denied_permanent">尚未获得授权。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
+    <string name="permission_guide_denied_special">尚未开启。请点击“去设置”，在系统页面打开对应开关后返回。</string>
+    <string name="permission_guide_denied_again">仍未开启。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
+    <string name="permission_guide_complete_title">设置完成</string>
+    <string name="permission_guide_complete_message">所有必要权限已开启，现在可以开始使用车小伴了。</string>
+    <string name="permission_guide_finish">开始使用</string>
+    <string name="permission_location_title">位置信息</string>
+    <string name="permission_location_reason">用于获取当前位置，展示天气、当前车速和红绿灯领航信息。</string>
+    <string name="permission_microphone_title">麦克风</string>
+    <string name="permission_microphone_reason">用于语音助手唤醒、语音指令以及接单助手的尾号语音输入。</string>
+    <string name="permission_bluetooth_title">蓝牙</string>
+    <string name="permission_bluetooth_reason">用于在标题栏显示蓝牙连接状态，并支持快速跳转蓝牙设置。</string>
+    <string name="permission_phone_title">电话状态</string>
+    <string name="permission_phone_reason">用于在标题栏显示移动网络信号强度。</string>
+    <string name="permission_overlay_title">悬浮窗</string>
+    <string name="permission_overlay_reason">用于在其他应用上显示返回首页悬浮球和语音助手灵动岛。</string>
+    <string name="permission_notification_title">通知使用权</string>
+    <string name="permission_notification_reason">用于读取当前播放的音乐信息，并在底部操作栏显示和控制播放。</string>
+
     <string name="driving_distance_to_turn">距离:100米</string>
     <string name="driving_turn_left">左转</string>
     <string name="driving_turn_straight">直行</string>

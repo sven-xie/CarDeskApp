@@ -5,7 +5,6 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
@@ -19,7 +18,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.background.DesktopBackgroundController
-import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.core.weather.WeatherInfo
@@ -38,6 +36,7 @@ import com.sven.cardesk.ui.main.GpsStatus
 import com.sven.cardesk.ui.main.PerformanceStatus
 import com.sven.cardesk.ui.main.TopBarUiManager
 import com.sven.cardesk.ui.main.WindowUiManager
+import com.sven.cardesk.ui.permission.PermissionGuideController
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.voice.VoiceAssistantService
 import kotlinx.coroutines.launch
@@ -61,6 +60,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     private lateinit var actionBarUi: ActionBarUiManager
     private lateinit var appDrawerUi: AppDrawerController
     private lateinit var monitorManager: DesktopMonitorManager
+    private lateinit var permissionGuide: PermissionGuideController
 
     private val mainEventHelper by lazy { MainEventHelper() }
 
@@ -102,6 +102,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         actionBarUi = ActionBarUiManager(this, binding, preferences, glassController)
         appDrawerUi = AppDrawerController(this, binding, windowUi)
         monitorManager = DesktopMonitorManager(this, this)
+        permissionGuide = PermissionGuideController(this, preferences) {
+            onPermissionsChanged()
+        }
 
         wireModules()
         setupBackNavigation()
@@ -118,7 +121,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         topBarUi.renderTrafficLight(TrafficLightUiState())
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
-        requestRuntimePermissions()
+        binding.mainRoot.post { permissionGuide.startIfNeeded() }
         AppLog.logI("MainActivity 界面初始化完成，窗口数=${preferences.windowCount}")
 
         // 启动检查更新：通过 cardesk/car/getConfigByKey 读取 my_car_config.update。
@@ -133,6 +136,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         if (!privacyReady) return
         allowTemporaryLeave = false
         AppLog.logI("MainActivity onResume 恢复前台")
+        permissionGuide.onResume()
         val backgroundKey = "${preferences.backgroundUri}|${preferences.backgroundType}"
         val backgroundChanged = backgroundKey != lastBackgroundKey
         lastBackgroundKey = backgroundKey
@@ -283,27 +287,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         binding.mainRoot.post { glassController.refresh() }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_RUNTIME_PERMISSIONS) {
-            val granted = grantResults.count { it == PackageManager.PERMISSION_GRANTED }
-            AppLog.logI("MainActivity 权限请求完成：通过 $granted/${grantResults.size}")
-            if (preferences.voiceAssistantEnabled &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-            ) {
-                VoiceAssistantService.start(this)
-            }
-            monitorManager.refreshAll()
-        }
-    }
-
     // ------------------------------------------------------------ 定时任务回调
 
     override fun onClockChanged(time: String, date: String) {
@@ -397,46 +380,19 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
             .onFailure { AppLog.logW("MainActivity 打开平板桌面失败：${it.message}") }
     }
 
-    private fun requestRuntimePermissions() {
-        val permissions = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    private fun onPermissionsChanged() {
+        monitorManager.refreshAll()
+        if (preferences.voiceAssistantEnabled &&
             ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) != PackageManager.PERMISSION_GRANTED
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
         ) {
-            permissions += Manifest.permission.BLUETOOTH_CONNECT
-        }
-        if (!LocationProvider.hasPermission(this)) {
-            permissions += Manifest.permission.ACCESS_FINE_LOCATION
-            permissions += Manifest.permission.ACCESS_COARSE_LOCATION
-        }
-        if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.READ_PHONE_STATE
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissions += Manifest.permission.READ_PHONE_STATE
-        }
-        if ((preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput) ||
-            preferences.voiceAssistantEnabled
-        ) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.RECORD_AUDIO
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.RECORD_AUDIO
-            }
-        }
-        if (permissions.isNotEmpty()) {
-            requestPermissions(permissions.distinct().toTypedArray(), REQUEST_RUNTIME_PERMISSIONS)
+            VoiceAssistantService.start(this)
         }
     }
 
     private companion object {
-        const val REQUEST_RUNTIME_PERMISSIONS = 1001
         const val HOME_BLOCK_DELAY_MS = 150L
         const val LAUNCH_DISPLAY_ID_KEY = "android.activity.launchDisplayId"
     }
