@@ -277,7 +277,7 @@ class WindowUiManager(
         persistState()
         board.scrollToWindow(windowIndex)
         AppLog.logI("WindowUiManager 启动应用 ${app.packageName} 到窗口 ${windowIndex + 1}")
-        toast(activity.getString(R.string.apps_launched_window, windowIndex + 1, app.label))
+//        toast(activity.getString(R.string.apps_launched_window, windowIndex + 1, app.label))
         return true
     }
 
