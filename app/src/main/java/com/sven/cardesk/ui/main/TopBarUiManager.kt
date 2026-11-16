@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.sven.cardesk.R
+import com.sven.cardesk.core.trafficlight.TrafficLightSignal
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.core.weather.WeatherInfo
 import com.sven.cardesk.data.DesktopPreferences
@@ -187,6 +188,25 @@ class TopBarUiManager(
         lastTrafficState = state
         lastDistanceKm = state.distanceKm
         renderDistance(state.distanceKm)
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficLeftBg,
+            binding.topBar.topTrafficLeftCountdown,
+            state.left,
+            R.string.top_traffic_left
+        )
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficStraightBg,
+            binding.topBar.topTrafficStraightCountdown,
+            state.straight,
+            R.string.top_traffic_straight
+        )
+        renderTrafficLightSignal(
+            binding.topBar.topTrafficRightBg,
+            binding.topBar.topTrafficRightCountdown,
+            state.right,
+            R.string.top_traffic_right
+        )
+        renderTrafficLightDistance(state.distanceMeters)
     }
 
     fun renderSpeed(speedKmh: Float, distanceKm: Double) {
@@ -247,6 +267,82 @@ class TopBarUiManager(
         binding.topBar.topCruiseIcon.contentDescription =
             activity.getString(R.string.top_traffic_cruise) + " " +
                     activity.getString(R.string.top_traffic_distance_value, distance)
+    }
+
+    private fun renderTrafficLightDistance(distanceMeters: Int) {
+        val hasDistance = distanceMeters >= 0
+        binding.topBar.topTrafficDistance.text = if (hasDistance) {
+            activity.getString(R.string.top_traffic_light_distance_value, distanceMeters)
+        } else {
+            activity.getString(R.string.top_traffic_light_distance_no_data)
+        }
+        binding.topBar.topTrafficDistance.setTextColor(primaryColor())
+        binding.topBar.topTrafficDistance.contentDescription = if (hasDistance) {
+            activity.getString(R.string.top_traffic_light_distance_desc, distanceMeters)
+        } else {
+            activity.getString(R.string.top_traffic_light_distance_desc_no_data)
+        }
+    }
+
+    private fun renderTrafficLightSignal(
+        background: FrameLayout,
+        countdown: TextView,
+        signal: TrafficLightSignal,
+        labelRes: Int
+    ) {
+        val hasData = signal.state in 1..4
+        val stateColorRes = when (signal.state) {
+            1 -> R.color.accent_red
+            2 -> R.color.order_status_green
+            3, 4 -> R.color.accent_yellow
+            else -> null
+        }
+        val backgroundColor = if (stateColorRes != null) {
+            ContextCompat.getColor(activity, stateColorRes)
+        } else {
+            ColorUtils.setAlphaComponent(
+                ContextCompat.getColor(activity, R.color.text_tertiary),
+                0x66
+            )
+        }
+        background.backgroundTintList = ColorStateList.valueOf(backgroundColor)
+
+        val seconds = signal.remainingSeconds
+        countdown.text = if (hasData && seconds >= 0) {
+            seconds.toString()
+        } else {
+            activity.getString(R.string.top_traffic_no_data)
+        }
+        countdown.setTextColor(
+            if (stateColorRes != null) {
+                ContextCompat.getColor(activity, stateColorRes)
+            } else {
+                inactiveColor()
+            }
+        )
+
+        val stateName = activity.getString(
+            when (signal.state) {
+                1 -> R.string.top_traffic_state_red
+                2 -> R.string.top_traffic_state_green
+                3 -> R.string.top_traffic_state_yellow
+                4 -> R.string.top_traffic_state_flash_yellow
+                else -> R.string.top_traffic_state_unknown
+            }
+        )
+        background.contentDescription = if (hasData && seconds >= 0) {
+            activity.getString(
+                R.string.top_traffic_signal_desc,
+                activity.getString(labelRes),
+                stateName,
+                seconds
+            )
+        } else {
+            activity.getString(
+                R.string.top_traffic_signal_desc_no_data,
+                activity.getString(labelRes)
+            )
+        }
     }
 
     private fun updateConnection(
@@ -355,6 +451,7 @@ class TopBarUiManager(
         binding.topBar.memGauge.setTextColors(gaugePrimary, gaugeSecondary)
         binding.topBar.tempGauge.setTextColors(gaugePrimary, gaugeSecondary)
         binding.topBar.topDistanceDivider.setBackgroundColor(gaugeSecondary)
+        binding.topBar.topTrafficDivider.setBackgroundColor(gaugeSecondary)
         binding.topBar.topSpeedDivider.setBackgroundColor(gaugeSecondary)
         renderTrafficLight(lastTrafficState)
         renderSpeed(lastSpeedKmh, lastDistanceKm)
@@ -373,6 +470,16 @@ class TopBarUiManager(
         resizeView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
         resizeHeight(binding.topBar.topDistanceDivider, 12f, iconScale)
         resizeView(binding.topBar.topCruiseIcon, 18f, 18f, iconScale)
+        resizeHeight(binding.topBar.topTrafficDivider, 12f, iconScale)
+        resizeView(binding.topBar.topTrafficLeftBg, 26f, 26f, iconScale)
+        resizeView(binding.topBar.topTrafficLeftIcon, 21f, 21f, iconScale)
+        resizeView(binding.topBar.topTrafficLeftCountdown, 18f, 18f, iconScale)
+        resizeView(binding.topBar.topTrafficStraightBg, 26f, 26f, iconScale)
+        resizeView(binding.topBar.topTrafficStraightIcon, 21f, 21f, iconScale)
+        resizeView(binding.topBar.topTrafficStraightCountdown, 18f, 18f, iconScale)
+        resizeView(binding.topBar.topTrafficRightBg, 26f, 26f, iconScale)
+        resizeView(binding.topBar.topTrafficRightIcon, 21f, 21f, iconScale)
+        resizeView(binding.topBar.topTrafficRightCountdown, 18f, 18f, iconScale)
         resizeHeight(binding.topBar.topSpeedDivider, 12f, iconScale)
         resizeView(binding.topBar.topSpeedIcon, 20f, 20f, iconScale)
 
@@ -410,6 +517,10 @@ class TopBarUiManager(
         setTextSize(binding.topBar.topDate, 12f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
         setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
+        setTextSize(binding.topBar.topTrafficDistance, 16f, textScale)
+        setTextSize(binding.topBar.topTrafficLeftCountdown, 16f, textScale)
+        setTextSize(binding.topBar.topTrafficStraightCountdown, 16f, textScale)
+        setTextSize(binding.topBar.topTrafficRightCountdown, 16f, textScale)
         setTextSize(binding.topBar.topSpeedValue, 14f, textScale)
         setTextSize(binding.topBar.topSpeedUnit, 12f, textScale)
 

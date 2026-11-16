@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,8 +26,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.core.trafficlight.TrafficLightSignal
-import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.BaseBean
 import com.sven.cardesk.data.DesktopPreferences
@@ -37,7 +34,6 @@ import com.sven.cardesk.databinding.DockModuleActionsBinding
 import com.sven.cardesk.databinding.DockModuleControlsBinding
 import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModuleRightActionsBinding
-import com.sven.cardesk.databinding.DockModuleTrafficBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.LyricLine
@@ -53,8 +49,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 底部操作栏 UI 管理类：负责 Dock 模块装配、缩放、配色、快捷启动、
- * 媒体播放 / 歌词轮播以及红绿灯灯态展示。
+ * 底部操作栏 UI 管理类：负责 Dock 模块装配、缩放、配色、快捷启动以及媒体播放 / 歌词轮播。
  */
 class ActionBarUiManager(
     private val activity: AppCompatActivity,
@@ -67,7 +62,6 @@ class ActionBarUiManager(
         val actions: DockModuleActionsBinding,
         val controls: DockModuleControlsBinding,
         val media: DockModuleMediaBinding,
-        val traffic: DockModuleTrafficBinding,
         val rightActions: DockModuleRightActionsBinding,
     ) : BaseBean()
 
@@ -85,7 +79,6 @@ class ActionBarUiManager(
     private var dockScale = 1f
     private var dockTextPrimaryColor = Color.WHITE
     private var dockTextSecondaryColor = Color.WHITE
-    private var lastTrafficState = TrafficLightUiState()
     var commonApps: List<AppInfo> = emptyList()
         private set
 
@@ -154,12 +147,6 @@ class ActionBarUiManager(
         resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
         resizeView(dockBindings.media.dockNext, 40, 40, scale)
         resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftBg, 40, 40, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftIcon, 30, 30, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightBg, 40, 40, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightIcon, 30, 30, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightBg, 40, 40, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightIcon, 30, 30, scale)
         resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
 
         dockDividerList.forEach { divider ->
@@ -184,12 +171,6 @@ class ActionBarUiManager(
 
         setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
         setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficLeftCountdown, 32f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficStraightCountdown, 32f, scale)
-        setTextSize(dockBindings.traffic.dockTrafficRightCountdown, 32f, scale)
-        resizeView(dockBindings.traffic.dockTrafficLeftCountdown, 40, 34, scale)
-        resizeView(dockBindings.traffic.dockTrafficStraightCountdown, 40, 34, scale)
-        resizeView(dockBindings.traffic.dockTrafficRightCountdown, 40, 34, scale)
 
         applyStyle()
         val horizontalPadding = dp(10f * scale)
@@ -249,7 +230,6 @@ class ActionBarUiManager(
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockSettings.imageTintList =
             ColorStateList.valueOf(iconColor)
-        renderTrafficLight(lastTrafficState)
     }
 
     // ------------------------------------------------------------ Dock 模块
@@ -261,7 +241,6 @@ class ActionBarUiManager(
         val actions = DockModuleActionsBinding.inflate(activity.layoutInflater, bar, false)
         val controls = DockModuleControlsBinding.inflate(activity.layoutInflater, bar, false)
         val media = DockModuleMediaBinding.inflate(activity.layoutInflater, bar, false)
-        val traffic = DockModuleTrafficBinding.inflate(activity.layoutInflater, bar, false)
         val rightActions =
             DockModuleRightActionsBinding.inflate(activity.layoutInflater, bar, false)
         quickLaunchAdapter = QuickLaunchAdapter { app -> launchAppToTarget(app) }
@@ -284,15 +263,12 @@ class ActionBarUiManager(
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
         addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 5)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, traffic.root, marginStart = 10, marginEnd = 1)
-        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
         addModule(bar, rightActions.root, marginStart = 10, marginEnd = 12)
 
         dockBindings = DockBindings(
             actions = actions,
             controls = controls,
             media = media,
-            traffic = traffic,
             rightActions = rightActions,
         )
     }
@@ -491,96 +467,6 @@ class ActionBarUiManager(
             val params = LinearLayout.LayoutParams(0, dp(54), 1f)
             if (index < apps.lastIndex) params.marginEnd = gap
             binding.commonAppsContainer.addView(chip, params)
-        }
-    }
-
-    // ------------------------------------------------------------ 红绿灯
-
-    fun renderTrafficLight(state: TrafficLightUiState) {
-        lastTrafficState = state
-        if (!::dockBindings.isInitialized) return
-        renderTrafficLightSignal(
-            dockBindings.traffic.dockTrafficLeftBg,
-            dockBindings.traffic.dockTrafficLeftIcon,
-            dockBindings.traffic.dockTrafficLeftCountdown,
-            state.left,
-            R.string.top_traffic_left
-        )
-        renderTrafficLightSignal(
-            dockBindings.traffic.dockTrafficStraightBg,
-            dockBindings.traffic.dockTrafficStraightIcon,
-            dockBindings.traffic.dockTrafficStraightCountdown,
-            state.straight,
-            R.string.top_traffic_straight
-        )
-        renderTrafficLightSignal(
-            dockBindings.traffic.dockTrafficRightBg,
-            dockBindings.traffic.dockTrafficRightIcon,
-            dockBindings.traffic.dockTrafficRightCountdown,
-            state.right,
-            R.string.top_traffic_right
-        )
-    }
-
-    private fun renderTrafficLightSignal(
-        background: FrameLayout,
-        arrow: ImageView,
-        countdown: TextView,
-        signal: TrafficLightSignal,
-        labelRes: Int
-    ) {
-        val hasData = signal.state in 1..4
-        val stateColorRes = when (signal.state) {
-            1 -> R.color.accent_red
-            2 -> R.color.order_status_green
-            3, 4 -> R.color.accent_yellow
-            else -> null
-        }
-        val backgroundColor = if (stateColorRes != null) {
-            ContextCompat.getColor(activity, stateColorRes)
-        } else {
-            ColorUtils.setAlphaComponent(
-                ContextCompat.getColor(activity, R.color.text_tertiary),
-                0x66
-            )
-        }
-        background.backgroundTintList = ColorStateList.valueOf(backgroundColor)
-
-        val seconds = signal.remainingSeconds
-        countdown.text = if (hasData && seconds >= 0) {
-            seconds.toString()
-        } else {
-            activity.getString(R.string.top_traffic_no_data)
-        }
-        countdown.setTextColor(
-            if (stateColorRes != null) {
-                ContextCompat.getColor(activity, stateColorRes)
-            } else {
-                dockTextSecondaryColor
-            }
-        )
-
-        val stateName = activity.getString(
-            when (signal.state) {
-                1 -> R.string.top_traffic_state_red
-                2 -> R.string.top_traffic_state_green
-                3 -> R.string.top_traffic_state_yellow
-                4 -> R.string.top_traffic_state_flash_yellow
-                else -> R.string.top_traffic_state_unknown
-            }
-        )
-        background.contentDescription = if (hasData && seconds >= 0) {
-            activity.getString(
-                R.string.top_traffic_signal_desc,
-                activity.getString(labelRes),
-                stateName,
-                seconds
-            )
-        } else {
-            activity.getString(
-                R.string.top_traffic_signal_desc_no_data,
-                activity.getString(labelRes)
-            )
         }
     }
 
@@ -793,12 +679,6 @@ class ActionBarUiManager(
                     view.setPadding(0, 0, 0, 0)
                     view.scaleType = ImageView.ScaleType.FIT_XY
                 }
-                return
-            }
-            if (view == dockBindings.traffic.dockTrafficLeftIcon ||
-                view == dockBindings.traffic.dockTrafficStraightIcon ||
-                view == dockBindings.traffic.dockTrafficRightIcon
-            ) {
                 return
             }
             if (view == dockBindings.controls.dockMenu

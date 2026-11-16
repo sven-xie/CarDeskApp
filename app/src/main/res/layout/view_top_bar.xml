@@ -138,6 +138,121 @@
                 android:textSize="11sp" />
 
             <View
+                android:id="@+id/topTrafficDivider"
+                android:layout_width="1dp"
+                android:layout_height="12dp"
+                android:layout_marginHorizontal="6dp"
+                android:background="@color/divider" />
+
+            <TextView
+                android:id="@+id/topTrafficDistance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/top_traffic_light_distance_desc_no_data"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_traffic_light_distance_no_data"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/topTrafficLeftBg"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_traffic_signal_circle"
+                android:backgroundTint="@color/accent_gray">
+
+                <ImageView
+                    android:id="@+id/topTrafficLeftIcon"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/top_traffic_left"
+                    android:src="@drawable/ic_traffic_arrow_left"
+                    app:tint="@color/white" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/topTrafficLeftCountdown"
+                android:layout_width="18dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="1dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_traffic_no_data"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                tools:text="15" />
+
+            <FrameLayout
+                android:id="@+id/topTrafficStraightBg"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_traffic_signal_circle"
+                android:backgroundTint="@color/accent_gray">
+
+                <ImageView
+                    android:id="@+id/topTrafficStraightIcon"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/top_traffic_straight"
+                    android:src="@drawable/ic_traffic_arrow_straight"
+                    app:tint="@color/white" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/topTrafficStraightCountdown"
+                android:layout_width="18dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="1dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_traffic_no_data"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                tools:text="15" />
+
+            <FrameLayout
+                android:id="@+id/topTrafficRightBg"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_traffic_signal_circle"
+                android:backgroundTint="@color/accent_gray">
+
+                <ImageView
+                    android:id="@+id/topTrafficRightIcon"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/top_traffic_right"
+                    android:src="@drawable/ic_traffic_arrow_right"
+                    app:tint="@color/white" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/topTrafficRightCountdown"
+                android:layout_width="18dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="1dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_traffic_no_data"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                tools:text="15" />
+
+            <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />

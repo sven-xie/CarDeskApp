@@ -27,6 +27,10 @@
 
     <string name="top_traffic_cruise">巡航里程</string>
     <string name="top_traffic_distance_value">%1$skm</string>
+    <string name="top_traffic_light_distance_value">%1$d</string>
+    <string name="top_traffic_light_distance_no_data">--</string>
+    <string name="top_traffic_light_distance_desc">距离红绿灯 %1$d 米</string>
+    <string name="top_traffic_light_distance_desc_no_data">距离红绿灯暂无数据</string>
     <string name="top_traffic_no_data">--</string>
     <string name="top_traffic_left">左转红绿灯</string>
     <string name="top_traffic_straight">直行红绿灯</string>
@@ -286,7 +290,7 @@
     <string name="settings_bottom_bar_narrow">矮</string>
     <string name="settings_bottom_bar_wide">高</string>
     <string name="settings_top_bar">标题栏</string>
-    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、巡航里程、当前车速、CPU/内存/温度、网络与定位状态。</string>
+    <string name="settings_top_bar_summary">顶部状态栏显示时间、天气、巡航里程、距离红绿灯（米）、左转/直行/右转灯态、当前车速、CPU/内存/温度、网络与定位状态。</string>
     <string name="settings_top_bar_visible">显示标题栏</string>
     <string name="settings_top_bar_visible_summary">关闭后首页不显示顶部标题栏。</string>
     <string name="settings_top_bar_height">标题栏高度</string>

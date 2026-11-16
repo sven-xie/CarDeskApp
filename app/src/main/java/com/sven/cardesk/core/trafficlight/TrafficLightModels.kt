@@ -19,6 +19,8 @@ data class TrafficLightSignal(
 data class TrafficLightUiState(
     /** 本次红绿灯领航累计巡航里程，单位 km。 */
     val distanceKm: Double = 0.0,
+    /** 距离前方红绿灯的距离，单位米；-1 表示暂无数据。 */
+    val distanceMeters: Int = -1,
     val left: TrafficLightSignal = TrafficLightSignal(),
     val straight: TrafficLightSignal = TrafficLightSignal(),
     val right: TrafficLightSignal = TrafficLightSignal(),

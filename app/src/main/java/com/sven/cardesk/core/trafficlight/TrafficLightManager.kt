@@ -331,6 +331,7 @@ object TrafficLightManager {
                 active = false
             )
         val currentTimeMillis = System.currentTimeMillis()
+        var distanceMeters = -1
         var left = TrafficLightSignal()
         var straight = TrafficLightSignal()
         var right = TrafficLightSignal()
@@ -345,6 +346,7 @@ object TrafficLightManager {
                 ) {
                     continue
                 }
+                distanceMeters = crossTli.dist
                 for (phase in phases) {
                     val signal = TrafficLightSignal(
                         state = phase.curState,
@@ -364,6 +366,7 @@ object TrafficLightManager {
 
         return TrafficLightUiState(
             distanceKm = distanceCalculator.getDistanceKm(),
+            distanceMeters = distanceMeters,
             left = left,
             straight = straight,
             right = right,

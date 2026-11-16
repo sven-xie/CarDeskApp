@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
         topBarUi.applyConfig()
         actionBarUi.applyHeight()
-        actionBarUi.renderTrafficLight(TrafficLightUiState())
+        topBarUi.renderTrafficLight(TrafficLightUiState())
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
         requestRuntimePermissions()
@@ -324,7 +324,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
     override fun onTrafficLightChanged(state: TrafficLightUiState) {
         topBarUi.renderTrafficLight(state)
-        actionBarUi.renderTrafficLight(state)
     }
 
     override fun onSpeedChanged(speedKmh: Float, distanceKm: Double) {
