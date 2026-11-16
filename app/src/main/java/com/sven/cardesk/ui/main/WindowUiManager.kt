@@ -82,9 +82,11 @@ class WindowUiManager(
             persistState()
         }
         board.onRatiosChanged = { ratios, isFinal ->
+            val hasExplicitRatios = board.hasExplicitRatios()
             preferences.cardRatios = ratios
             preferences.windowRatiosCustomized = true
             if (isFinal) {
+                if (hasExplicitRatios) cacheWindowWidths(ratios)
                 quickLaunchAppsProvider?.invoke()?.let { updateQuickLaunchForEmptyWindows(it) }
             }
         }
@@ -252,12 +254,9 @@ class WindowUiManager(
             toast(activity.getString(R.string.window_waiting_server))
             return true
         }
-        val existingWindow = windowBindings.indexOfFirst {
-            it.appWindowHost.currentPackageName == app.packageName
-        }
+        val existingWindow = findOpenWindow(app.packageName)
         if (existingWindow >= 0) {
-            AppLog.logI("WindowUiManager 应用已在窗口 ${existingWindow + 1} 打开：${app.packageName}")
-            toast(activity.getString(R.string.apps_already_open, existingWindow + 1, app.label))
+            showAlreadyOpen(existingWindow, app)
             return false
         }
         AnalyticsTracker.track(
@@ -267,6 +266,9 @@ class WindowUiManager(
         if (windowIndex == board.windowCount - 1) {
             board.reserveQuickWindowSlot()
         }
+        cacheWindowWidth(windowIndex)
+        cacheWindowWidth(windowIndex)
+        prepareWindowWidth(windowIndex, app.packageName)
         windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
         board.ensureEmptyWindow()
         preferences.setWindowPackage(windowIndex, app.packageName)
@@ -280,18 +282,76 @@ class WindowUiManager(
     }
 
     fun launchApp(app: AppInfo): Boolean {
-        val windowIndex = targetWindowIndex.coerceIn(0, board.windowCount - 1)
-        return launchAppToWindow(windowIndex, app)
+        // 从 Dock 快捷启动 / 应用抽屉直接点击应用时，优先使用空闲窗口，
+        // 不能复用当前已有其他应用的窗口，否则会把原来窗口内的 APP 顶掉。
+        val existingWindow = findOpenWindow(app.packageName)
+        if (existingWindow >= 0) {
+            showAlreadyOpen(existingWindow, app)
+            return false
+        }
+        return launchAppToWindow(requestNextWindowIndex(), app)
     }
 
     fun requestNextWindowIndex(): Int {
         var emptyWindow = (0 until board.windowCount).firstOrNull {
-            preferences.windowPackage(it).isNullOrBlank()
+            windowPackageAt(it).isNullOrBlank()
         }
         if (emptyWindow == null) {
             emptyWindow = growWindowForNewApp()
         }
         return emptyWindow ?: targetWindowIndex
+    }
+
+    private fun windowPackageAt(index: Int): String? =
+        windowBindings.getOrNull(index)?.appWindowHost?.currentPackageName
+            ?: board.packageHintAt(index)
+            ?: preferences.windowPackage(index)
+
+    private fun findOpenWindow(packageName: String): Int =
+        windowBindings.indexOfFirst {
+            it.appWindowHost.currentPackageName == packageName
+        }
+
+    private fun showAlreadyOpen(windowIndex: Int, app: AppInfo) {
+        AppLog.logI("WindowUiManager 应用已在窗口 ${windowIndex + 1} 打开：${app.packageName}")
+        board.scrollToWindow(windowIndex)
+        toast(activity.getString(R.string.apps_already_open, windowIndex + 1, app.label))
+    }
+
+    /**
+     * 窗口宽度缓存只和 APP 包名绑定：窗口位置变化、关闭后重新打开、
+     * 甚至换到另一个窗口，都继续使用该 APP 上次的宽度。
+     */
+    private fun cacheWindowWidth(index: Int) {
+        if (!board.hasExplicitRatios()) return
+        val window = windowBindings.getOrNull(index) ?: return
+        val packageName = window.appWindowHost.currentPackageName ?: return
+        val ratio = board.windowRatioAt(index) ?: return
+        preferences.setWindowWidthRatio(packageName, ratio)
+    }
+
+    private fun prepareWindowWidth(index: Int, packageName: String) {
+        preferences.windowWidthRatio(packageName)?.let { ratio ->
+            board.setWindowRatio(index, ratio)
+            AppLog.logI(
+                "WindowUiManager 恢复应用窗口宽度 package=$packageName " +
+                        "window=${index + 1} ratio=$ratio"
+            )
+        }
+        if (board.hasExplicitRatios()) {
+            board.windowRatioAt(index)?.let { ratio ->
+                preferences.setWindowWidthRatio(packageName, ratio)
+            }
+        }
+    }
+
+    private fun cacheWindowWidths(ratios: FloatArray) {
+        windowBindings.forEachIndexed { index, window ->
+            val packageName = window.appWindowHost.currentPackageName
+            if (packageName.isNullOrBlank()) return@forEachIndexed
+            val ratio = ratios.getOrNull(index) ?: return@forEachIndexed
+            preferences.setWindowWidthRatio(packageName, ratio)
+        }
     }
 
     fun updateQuickLaunchForEmptyWindows(apps: List<AppInfo>) {
@@ -401,6 +461,7 @@ class WindowUiManager(
             "WindowUiManager 依次恢复窗口 ${position + 1}/${pending.size} " +
                     "index=$index package=$packageName"
         )
+        prepareWindowWidth(index, packageName)
         host.launchApp(packageName)
         setWindowIcon(window, packageName)
     }
@@ -521,7 +582,7 @@ class WindowUiManager(
         board.reserveQuickWindowSlot()
         persistState()
         return (0 until board.windowCount).firstOrNull {
-            preferences.windowPackage(it).isNullOrBlank()
+            windowPackageAt(it).isNullOrBlank()
         }
     }
 

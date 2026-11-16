@@ -262,6 +262,36 @@ class WindowBoardView @JvmOverloads constructor(
     val currentRatios: FloatArray
         get() = ratios.copyOf()
 
+    fun windowRatioAt(index: Int): Float? = ratios.getOrNull(index)
+
+    /**
+     * 当前 ratios 是否已经是“显式宽度”。未拖动过且各窗口比例相同时，
+     * 布局层会忽略 ratios 直接使用默认宽度，此时不能用 ratios 缓存 APP 宽度。
+     */
+    fun hasExplicitRatios(): Boolean {
+        if (ratiosCustomized) return true
+        if (ratios.isEmpty()) return false
+        val first = ratios.first()
+        return ratios.any { abs(it - first) >= 0.001f }
+    }
+
+    /**
+     * 把指定窗口调整为缓存的宽度比例。比例只描述窗口宽度，
+     * 与窗口位置、窗口 index 无关；调用方按 APP 包名取得缓存后传入。
+     */
+    fun setWindowRatio(index: Int, ratio: Float) {
+        if (index !in ratios.indices) return
+        val target = ratio.coerceAtLeast(0.02f)
+        if (abs(ratios[index] - target) < 0.0001f) return
+        val updated = ratios.copyOf()
+        updated[index] = target
+        ratios = updated
+        ratiosCustomized = true
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+        onRatiosChanged?.invoke(ratios.copyOf(), true)
+    }
+
     val currentFullscreenIndex: Int?
         get() = fullscreenIndex
 
@@ -536,6 +566,7 @@ class WindowBoardView @JvmOverloads constructor(
             val index = resizingIndex
             resizingIndex = -1
             setResizeHighlight(false)
+            ratiosCustomized = true
             applyRatios()
             items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
             onRatiosChanged?.invoke(ratios.copyOf(), true)

@@ -344,6 +344,28 @@ class DesktopPreferences(context: Context) {
             .apply()
     }
 
+    /**
+     * 每个 APP 单独记忆窗口宽度比例（宽度 / 窗口区域总宽度）。
+     * 只按包名保存，与窗口位置 index、displayId 无关。
+     */
+    fun windowWidthRatio(packageName: String): Float? {
+        if (packageName.isBlank()) return null
+        val value = preferences.getFloat(KEY_WINDOW_WIDTH_RATIO_PREFIX + packageName, -1f)
+        return value.takeIf { it > 0f }
+    }
+
+    fun setWindowWidthRatio(packageName: String, ratio: Float?) {
+        if (packageName.isBlank()) return
+        val key = KEY_WINDOW_WIDTH_RATIO_PREFIX + packageName
+        val editor = preferences.edit()
+        if (ratio == null || ratio <= 0f || !ratio.isFinite()) {
+            editor.remove(key)
+        } else {
+            editor.putFloat(key, ratio)
+        }
+        editor.apply()
+    }
+
     fun commonApp(index: Int): String? =
         preferences.getString(KEY_COMMON_APP_PREFIX + index, null)
 
@@ -449,6 +471,7 @@ class DesktopPreferences(context: Context) {
         const val DEFAULT_ORDER_ASSISTANT_WELCOME_TEXT =
             "欢迎您乘坐，为了您的安全，请系好安全带"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
+        private const val KEY_WINDOW_WIDTH_RATIO_PREFIX = "window_width_ratio_"
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"
         const val COMMON_APP_COUNT = 5
