@@ -167,7 +167,7 @@ public final class UserProcessLifeChecker {
         UserMyLogUtils.logI(TAG + " registerWindowApp package=" + packageName
                 + " displayId=" + displayId + " uid=" + uid);
         // 注册时应用可能已经因为资源紧张被回收，延迟确认一次。
-        checkWindowAppAlive(info, 1_200L);
+        checkWindowAppAlive(info, 5_000L);
     }
 
     public static void unregisterWindowApp(int displayId) {
@@ -182,12 +182,27 @@ public final class UserProcessLifeChecker {
         }
     }
 
+    private static final CheckRunnable checkRunnable = new CheckRunnable();
+
     private static void checkWindowAppAlive(final WindowApp info, long delayMs) {
         Handler handler = sHandler;
         if (handler == null) {
             return;
         }
-        handler.postDelayed(() -> {
+        sHandler.removeCallbacks(checkRunnable);
+        checkRunnable.setInfo(info);
+        handler.postDelayed(checkRunnable, delayMs);
+    }
+
+    private static class CheckRunnable implements Runnable {
+        private WindowApp info;
+
+        public void setInfo(WindowApp info) {
+            this.info = info;
+        }
+
+        @Override
+        public void run() {
             WindowApp current = sWindowApps.get(info.displayId);
             if (current == null || !current.packageName.equals(info.packageName)) {
                 // 窗口已经切换应用 / 关闭。
@@ -201,7 +216,7 @@ public final class UserProcessLifeChecker {
             UserMyLogUtils.logI(TAG + " checkWindowAppAlive package=" + current.packageName
                     + " 已死亡/休眠 displayId=" + current.displayId);
             notifyWindowAppSleeping(current);
-        }, delayMs);
+        }
     }
 
     /**
@@ -377,7 +392,7 @@ public final class UserProcessLifeChecker {
                 if (info.uid == uid || info.uid <= 0) {
                     UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onProcessDied pid=" + pid
                             + " uid=" + uid);
-                    checkWindowAppAlive(info, 1_000L);
+                    checkWindowAppAlive(info, 5_000L);
                 }
             }
         }
