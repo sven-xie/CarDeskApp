@@ -56,6 +56,9 @@ object OrderAssistantEngine : OrderAssistantHost {
     private val states = ConcurrentHashMap<OrderAssistantWindow, OrderWindowState>()
     private val stateLock = Any()
 
+    /** driverWindows 过滤原因记录，只在原因变化时打日志，便于定位“窗口明明打开了却为 0”。 */
+    private val driverWindowFilterReasons = ConcurrentHashMap<OrderAssistantWindow, String>()
+
     // 所有窗口共用一个 OCR 队列 + 一个 OCR 线程（参考 PhoneRobotOrderHelper）：
     // 入队只记录要识别哪个窗口，出队后先截图再 OCR，最后按 type 分发处理结果。
     private val ocrEventQueue: LinkedBlockingDeque<OcrEventEntry> = LinkedBlockingDeque()
@@ -224,7 +227,10 @@ object OrderAssistantEngine : OrderAssistantHost {
         for (window in windows) {
             val packageName = window.orderPackageName
             if (!enabled || packageName == null || !OrderTypes.isDriverApp(packageName)) {
-                window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, false, false)
+                window.showOrderAssistantStatus(OrderTypes.TYPE_NONE,
+                    disabled = false,
+                    enabled = false
+                )
                 continue
             }
             val state = synchronized(stateLock) { states[window] }
@@ -270,8 +276,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     }
 
     fun registerWindow(window: OrderAssistantWindow) {
-        if (!windows.contains(window)) windows.add(window)
-        AppLog.logI("OrderAssistantEngine 注册窗口 pkg=${window.orderPackageName}")
+        ensureWindowRegistered(window)
         synchronized(stateLock) {
             val packageName = window.orderPackageName
             if (packageName != null && OrderTypes.isDriverApp(packageName)) {
@@ -282,6 +287,20 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         attachRoiHashListener(window)
         if (running) refreshStatusBars()
+    }
+
+    /**
+     * 把窗口加入接单助手的窗口列表。
+     *
+     * [registerWindow] 只在 Activity 初始化 / onResume 时批量调用；运行期间新增的窗口
+     * （例如关闭旧窗口后重新添加、快捷启动窗口）只会触发 [onWindowAppChanged]。
+     * 如果这里不补充注册，它的 state 会存在且 isDriverApp=true，但 windows 列表里没有它，
+     * 导致 driverWindows() 返回 0。
+     */
+    private fun ensureWindowRegistered(window: OrderAssistantWindow) {
+        if (windows.addIfAbsent(window)) {
+            AppLog.logI("OrderAssistantEngine 补充注册窗口 pkg=${window.orderPackageName}")
+        }
     }
 
     private fun attachRoiHashListener(window: OrderAssistantWindow) {
@@ -297,6 +316,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     fun unregisterWindow(window: OrderAssistantWindow) {
         window.orderSetRoiHashListener(null)
         windows.remove(window)
+        driverWindowFilterReasons.remove(window)
         AppLog.logI("OrderAssistantEngine 注销窗口 pkg=${window.orderPackageName}")
         val removed = synchronized(stateLock) { states.remove(window) }
         removed?.let {
@@ -309,7 +329,18 @@ object OrderAssistantEngine : OrderAssistantHost {
         window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
     }
 
+    /**
+     * 用当前窗口板上的宿主列表同步接单助手窗口集合：新增宿主立即注册，
+     * 已从窗口板移除的宿主立即注销，避免窗口增减后 driverWindows() 使用旧列表。
+     */
+    fun syncWindows(current: List<OrderAssistantWindow>) {
+        val currentSet = HashSet(current)
+        windows.filter { it !in currentSet }.forEach { unregisterWindow(it) }
+        current.forEach { registerWindow(it) }
+    }
+
     fun onWindowAppChanged(window: OrderAssistantWindow) {
+        ensureWindowRegistered(window)
         AppLog.logI("OrderAssistantEngine 窗口应用切换 pkg=${window.orderPackageName}")
         val previous = synchronized(stateLock) {
             val old = states.remove(window)
@@ -340,6 +371,7 @@ object OrderAssistantEngine : OrderAssistantHost {
      */
     fun onWindowSizeChanged(window: OrderAssistantWindow) {
         if (USE_COPIED_PIPELINE) return
+        ensureWindowRegistered(window)
         val state = stateOf(window) ?: return
         if (!state.isDriverApp) return
         AppLog.logI(
@@ -959,11 +991,28 @@ object OrderAssistantEngine : OrderAssistantHost {
     }
 
     override fun driverWindows(): List<OrderAssistantWindow> {
-        return windows.filter { window ->
+        val result = ArrayList<OrderAssistantWindow>(windows.size)
+        for (window in windows) {
             val name = window.orderPackageName
-            name != null && OrderTypes.isDriverApp(name) &&
-                    window.orderWidth > 0 && window.orderHeight > 0
+            val width = window.orderWidth
+            val height = window.orderHeight
+            val reason = when {
+                name == null -> "pkg=null"
+                !OrderTypes.isDriverApp(name) -> "notDriverApp"
+                width <= 0 || height <= 0 -> "displayNotReady(${width}x$height)"
+                else -> null
+            }
+            if (reason == null) {
+                result.add(window)
+                driverWindowFilterReasons.remove(window)
+                continue
+            }
+            val previous = driverWindowFilterReasons.put(window, reason)
+            if (previous != reason) {
+                AppLog.logI("OrderAssistant driverWindows 跳过窗口 pkg=$name reason=$reason")
+            }
         }
+        return result
     }
 
     override fun isDisabled(window: OrderAssistantWindow): Boolean {

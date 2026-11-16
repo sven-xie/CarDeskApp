@@ -91,7 +91,12 @@ class WindowUiManager(
             }
         }
         board.onWindowsChanged = {
-            if (!restoringWindows) persistState()
+            if (!restoringWindows) {
+                persistState()
+                OrderAssistantEngine.syncWindows(
+                    windowBindings.map { it.appWindowHost }
+                )
+            }
         }
 
         binderConnected = MySuperServerClient.isConnected()
