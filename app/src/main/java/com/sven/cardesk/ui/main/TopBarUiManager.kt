@@ -41,6 +41,7 @@ class TopBarUiManager(
     private var topBarLeftLightBackground = false
     private var topBarRightLightBackground = false
     private var topBarPaletteApplied = false
+    private var lastAppliedHeightPx = -1
 
     private var lastConnectivity = ConnectivityStatus()
     private var lastGps = GpsStatus()
@@ -71,17 +72,25 @@ class TopBarUiManager(
         val visible = preferences.topBarVisible
         val heightDp = preferences.topBarHeightDp
         val root = binding.topBar.root
-        root.layoutParams = (root.layoutParams ?: return).apply {
-            height = dp(heightDp)
+        val targetHeight = dp(heightDp)
+        val targetVisibility = if (visible) View.VISIBLE else View.GONE
+        val layoutChanged = root.layoutParams?.height != targetHeight ||
+                root.visibility != targetVisibility
+        if (root.layoutParams?.height != targetHeight) {
+            root.layoutParams = (root.layoutParams ?: return).apply {
+                height = targetHeight
+            }
         }
-        root.visibility = if (visible) View.VISIBLE else View.GONE
+        root.visibility = targetVisibility
         binding.mainContent.setPadding(0, if (visible) 0 else dp(8), 0, 0)
         applyBackground()
         if (visible) {
             applyScale(heightDp)
         }
         applyStylePalette()
-        onLayoutChanged?.invoke()
+        if (layoutChanged) {
+            onLayoutChanged?.invoke()
+        }
     }
 
     fun renderClock(time: String, date: String) {
@@ -458,6 +467,9 @@ class TopBarUiManager(
     }
 
     private fun applyScale(heightDp: Int) {
+        val heightPx = dp(heightDp)
+        if (heightPx == lastAppliedHeightPx) return
+        lastAppliedHeightPx = heightPx
         val ratio = heightDp / 40f
         val iconScale = ratio.coerceIn(0.75f, 1.6f)
         val textScale = ratio.coerceIn(0.9f, 1.6f)

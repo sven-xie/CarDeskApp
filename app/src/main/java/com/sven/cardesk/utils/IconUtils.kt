@@ -8,19 +8,30 @@ import androidx.core.graphics.drawable.RoundedBitmapDrawable
 import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object IconUtils {
 
-    private const val ICON_SIZE = 192
+    /** 应用图标缓存与显示的基准尺寸；过大的图标会显著增加内存占用。 */
+    const val MAX_ICON_SIZE = 192
 
     /**
-     * 按系统返回的原始尺寸栅格化图标。应用列表缓存使用该方法，
-     * 使保存的图标保留原始图案、背景与比例。
+     * 按系统返回的原始尺寸栅格化图标，并限制最长边不超过 [MAX_ICON_SIZE]。
+     * 应用列表缓存使用该方法，避免 432px / 512px 的自适应图标占用大量内存。
      */
     fun originalBitmap(drawable: Drawable): Bitmap {
-        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_SIZE
-        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: ICON_SIZE
-        return drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: MAX_ICON_SIZE
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: MAX_ICON_SIZE
+        if (width <= MAX_ICON_SIZE && height <= MAX_ICON_SIZE) {
+            return drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        val scale = min(
+            MAX_ICON_SIZE.toFloat() / width,
+            MAX_ICON_SIZE.toFloat() / height
+        )
+        val targetWidth = (width * scale).roundToInt().coerceAtLeast(1)
+        val targetHeight = (height * scale).roundToInt().coerceAtLeast(1)
+        return drawable.toBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
     }
 
     /**
@@ -30,8 +41,8 @@ object IconUtils {
     fun roundedForDisplay(context: Context, drawable: Drawable): Drawable {
         if (drawable is RoundedBitmapDrawable) return drawable
         val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: run {
-            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: ICON_SIZE
-            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: ICON_SIZE
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: MAX_ICON_SIZE
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: MAX_ICON_SIZE
             drawable.toBitmap(width, height, Bitmap.Config.ARGB_8888)
         }
         return RoundedBitmapDrawableFactory.create(context.resources, bitmap).apply {
@@ -44,20 +55,30 @@ object IconUtils {
      * （例如 Dock 栏图标）；已安装应用图标保留原始图案。
      */
     fun rounded(context: Context, drawable: Drawable): Drawable {
-        val bitmap = drawable.toBitmap(ICON_SIZE, ICON_SIZE)
+        val bitmap = drawable.toBitmap(MAX_ICON_SIZE, MAX_ICON_SIZE)
         return RoundedBitmapDrawableFactory.create(context.resources, bitmap).apply {
-            cornerRadius = ICON_SIZE * 0.22f
+            cornerRadius = MAX_ICON_SIZE * 0.22f
         }
     }
 
     fun rounded(
         context: Context,
         drawable: Drawable,
-        cornerRadius: Float = ICON_SIZE * 0.22f
+        cornerRadius: Float = MAX_ICON_SIZE * 0.22f
     ): Drawable {
-        val bitmap = drawable.toBitmap(ICON_SIZE, ICON_SIZE)
+        val bitmap = drawable.toBitmap(MAX_ICON_SIZE, MAX_ICON_SIZE)
         return RoundedBitmapDrawableFactory.create(context.resources, bitmap).apply {
             this.cornerRadius = cornerRadius
         }
+    }
+
+    /** 把位图按比例缩小到最长边不超过 [maxSize]，不需要缩放时返回原对象。 */
+    fun scaleToMax(bitmap: Bitmap, maxSize: Int): Bitmap? {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= maxSize || longest <= 0) return bitmap
+        val scale = maxSize.toFloat() / longest
+        val width = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+        val height = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+        return runCatching { Bitmap.createScaledBitmap(bitmap, width, height, true) }.getOrNull()
     }
 }

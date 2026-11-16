@@ -58,20 +58,25 @@ class AppRepository private constructor(context: Context) {
     }
 
     suspend fun loadCachedApps(): List<AppInfo> = withContext(Dispatchers.IO) {
-        val cached = memoryCache ?: readCache().also { loaded ->
-            if (loaded.isNotEmpty()) memoryCache = loaded
+        refreshMutex.withLock {
+            val cached = memoryCache ?: readCache().also { loaded ->
+                if (loaded.isNotEmpty()) memoryCache = loaded
+            }
+            if (cached.isEmpty()) {
+                AppLog.logW("AppRepository 缓存为空，等待重新扫描")
+            } else {
+                AppLog.logI("AppRepository 缓存加载完成：${cached.size} 个应用")
+            }
+            cached
         }
-        if (cached.isEmpty()) {
-            AppLog.logW("AppRepository 缓存为空，等待重新扫描")
-        } else {
-            AppLog.logI("AppRepository 缓存加载完成：${cached.size} 个应用")
-        }
-        cached
     }
 
     suspend fun refreshIfStale(): List<AppInfo> = withContext(Dispatchers.IO) {
         refreshMutex.withLock {
-            val cached = memoryCache ?: readCache()
+            val cached = memoryCache ?: readCache().also { loaded ->
+                // 先放入内存缓存，扫描时 loadOrCreateIcon 才能复用已解码的图标。
+                if (loaded.isNotEmpty()) memoryCache = loaded
+            }
             if (cached.isNotEmpty() &&
                 SystemClock.elapsedRealtime() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS
             ) {
@@ -92,6 +97,8 @@ class AppRepository private constructor(context: Context) {
         cacheDir.mkdirs()
         iconDir.mkdirs()
         val previous = readCacheEntries().associateBy { it.packageName }
+        // 冷启动时已从磁盘解码过一轮图标，扫描时直接复用，避免同一批图标在内存里存在两份。
+        val reusableIcons = memoryCache.orEmpty().associateBy { it.packageName }
         val updateTimes = HashMap<String, Long>()
         val apps = LinkedHashMap<String, AppInfo>()
 
@@ -119,6 +126,7 @@ class AppRepository private constructor(context: Context) {
                     packageName,
                     previousEntry,
                     resolvedUpdateTime,
+                    reusableIcons[packageName]?.icon,
                     iconProvider
                 ),
                 isSystem = isSystem,
@@ -219,10 +227,17 @@ class AppRepository private constructor(context: Context) {
         packageName: String,
         previous: CachedAppEntry?,
         lastUpdateTime: Long,
+        cachedIcon: Drawable?,
         iconProvider: () -> Drawable
     ): Drawable {
         val file = iconFile(packageName)
-        if (previous != null && previous.lastUpdateTime == lastUpdateTime && file.exists()) {
+        if (previous != null && previous.lastUpdateTime == lastUpdateTime) {
+            cachedIcon?.let {
+                if (!file.exists() && it is BitmapDrawable) {
+                    runCatching { saveIcon(it.bitmap, file) }
+                }
+                return it
+            }
             loadIcon(file)?.let { return it }
         }
         val raw = runCatching { iconProvider() }.getOrDefault(ColorDrawable(0))
@@ -293,8 +308,41 @@ class AppRepository private constructor(context: Context) {
 
     private fun loadIcon(file: File): Drawable? {
         if (!file.exists()) return null
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sampleSize = calculateInSampleSize(
+            bounds.outWidth,
+            bounds.outHeight,
+            IconUtils.MAX_ICON_SIZE
+        )
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+        if (bitmap.width > IconUtils.MAX_ICON_SIZE || bitmap.height > IconUtils.MAX_ICON_SIZE) {
+            val scaled = IconUtils.scaleToMax(bitmap, IconUtils.MAX_ICON_SIZE) ?: bitmap
+            if (scaled !== bitmap) {
+                bitmap.recycle()
+                bitmap = scaled
+            }
+        }
         return BitmapDrawable(appContext.resources, bitmap)
+    }
+
+    private fun calculateInSampleSize(
+        width: Int,
+        height: Int,
+        targetSize: Int
+    ): Int {
+        var sample = 1
+        var halfWidth = width / 2
+        var halfHeight = height / 2
+        while (halfWidth / sample > targetSize || halfHeight / sample > targetSize) {
+            sample *= 2
+        }
+        return sample
     }
 
     private fun cleanupIcons(keepPackages: Set<String>) {
@@ -332,7 +380,7 @@ class AppRepository private constructor(context: Context) {
         private const val CACHE_DIR = "app_cache"
         private const val ICON_DIR = "icons"
         private const val CACHE_FILE = "apps.json"
-        private const val CACHE_VERSION = 3
+        private const val CACHE_VERSION = 4
         private const val MIN_REFRESH_INTERVAL_MS = 30_000L
 
         @Volatile

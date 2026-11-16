@@ -54,6 +54,10 @@ object TrafficLightManager {
     @Volatile
     private var listener: ((TrafficLightUiState) -> Unit)? = null
 
+    /** 上一次已分发到 UI 的状态，用于过滤 500ms 轮询产生的重复回调。 */
+    @Volatile
+    private var lastPublishedState: TrafficLightUiState? = null
+
     private var sessionJob: Job? = null
     private var pollThread: Thread? = null
     private var pollHandler: Handler? = null
@@ -70,6 +74,7 @@ object TrafficLightManager {
         listener = onState
         this.pollHandler = pollHandler
         started = true
+        lastPublishedState = null
         publish(lastState)
 
         if (initialized) {
@@ -88,6 +93,7 @@ object TrafficLightManager {
     fun stop() {
         started = false
         listener = null
+        lastPublishedState = null
         sessionJob?.cancel()
         sessionJob = null
         stopPolling()
@@ -375,6 +381,8 @@ object TrafficLightManager {
     }
 
     private fun publish(state: TrafficLightUiState) {
+        if (state == lastPublishedState) return
+        lastPublishedState = state
         mainHandler.post {
             if (!started) return@post
             listener?.invoke(state)

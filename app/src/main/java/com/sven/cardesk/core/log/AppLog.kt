@@ -2,10 +2,13 @@ package com.sven.cardesk.core.log
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.util.Log
 import com.sven.cardesk.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 
@@ -14,7 +17,20 @@ object AppLog {
     private const val TAG = "xie"
     private const val KEEP_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
 
+    /** 待写入日志上限，避免异常刷屏时无限占用内存。 */
+    private const val MAX_PENDING_LINES = 2_000
+
+    private data class LogEntry(val level: String, val message: String)
+
     private val lock = Any()
+    private val pendingLock = Any()
+    private val pendingLines = ArrayDeque<LogEntry>()
+    private var writerThread: HandlerThread? = null
+    @Volatile
+    private var writerHandler: Handler? = null
+    private var flushScheduled = false
+
+    /** 只在日志写入线程中使用，避免多线程格式化开销与线程安全问题。 */
     private val fileDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private val lineDateFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.getDefault())
 
@@ -102,18 +118,80 @@ object AppLog {
             .toList()
     }
 
+    /**
+     * 日志写入改为后台串行队列：调用线程只负责入队，文件 IO 与时间格式化全部在
+     * AppLogWriter 线程完成，避免主线程因日志刷屏产生卡顿。
+     */
     private fun write(level: String, message: String) {
         when (level) {
             "E" -> Log.e(TAG, message)
             "W" -> Log.w(TAG, message)
             else -> Log.i(TAG, message)
         }
-        val dir = logDir ?: return
-        synchronized(lock) {
-            runCatching {
-                val file = File(dir, "app-${fileDateFormat.format(Date())}.log")
-                file.appendText("${lineDateFormat.format(Date())} $level $message\n")
+        if (logDir == null) return
+        val handler = ensureWriter() ?: return
+        synchronized(pendingLock) {
+            if (pendingLines.size >= MAX_PENDING_LINES) {
+                pendingLines.pollFirst()
             }
+            pendingLines.addLast(LogEntry(level, message))
+            if (flushScheduled) return
+            flushScheduled = true
+        }
+        handler.post { drainPending() }
+    }
+
+    private fun ensureWriter(): Handler? {
+        synchronized(pendingLock) {
+            writerHandler?.let { return it }
+            val thread = HandlerThread("AppLogWriter").apply { start() }
+            writerThread = thread
+            return Handler(thread.looper).also { writerHandler = it }
+        }
+    }
+
+    private fun drainPending() {
+        val batch = StringBuilder()
+        val dir = logDir
+        var date = ""
+        synchronized(pendingLock) {
+            if (pendingLines.isEmpty()) {
+                flushScheduled = false
+                return
+            }
+            val now = Date()
+            date = fileDateFormat.format(now)
+            while (pendingLines.isNotEmpty()) {
+                val entry = pendingLines.pollFirst() ?: break
+                batch.append(lineDateFormat.format(now))
+                    .append(' ')
+                    .append(entry.level)
+                    .append(' ')
+                    .append(entry.message)
+                    .append('\n')
+                // 单批限制大小，避免异常刷屏时一次写盘过久。
+                if (batch.length > 64 * 1024) break
+            }
+            flushScheduled = false
+        }
+        if (dir != null && batch.isNotEmpty()) {
+            synchronized(lock) {
+                runCatching {
+                    File(dir, "app-$date.log").appendText(batch.toString())
+                }
+            }
+        }
+        // 本批次达到大小上限或期间又有新日志入队时，继续下一批。
+        val scheduleNext = synchronized(pendingLock) {
+            if (pendingLines.isNotEmpty() && !flushScheduled) {
+                flushScheduled = true
+                true
+            } else {
+                false
+            }
+        }
+        if (scheduleNext) {
+            writerHandler?.post { drainPending() }
         }
     }
 

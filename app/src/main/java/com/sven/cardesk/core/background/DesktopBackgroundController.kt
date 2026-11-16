@@ -76,10 +76,25 @@ class DesktopBackgroundController(
         try {
             val drawable: Drawable = ImageDecoder.decodeDrawable(
                 ImageDecoder.createSource(context.contentResolver, uri)
-            ) { decoder, _, _ ->
+            ) { decoder, info, _ ->
                 // GlassView 会把背景捕获成软件 Bitmap，
                 // 硬件 Bitmap 无法绘制到该 Canvas 上。
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                // 背景最终铺满全屏，按屏幕尺寸解码，避免 4K 图片占用几十 MB 内存。
+                val sourceSize = info.size
+                if (sourceSize.width > 0 && sourceSize.height > 0) {
+                    val metrics = context.resources.displayMetrics
+                    val scale = maxOf(
+                        metrics.widthPixels.toFloat() / sourceSize.width,
+                        metrics.heightPixels.toFloat() / sourceSize.height
+                    )
+                    if (scale < 1f) {
+                        decoder.setTargetSize(
+                            (sourceSize.width * scale).toInt().coerceAtLeast(1),
+                            (sourceSize.height * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
             }
             imageUriKey = key
             imageDrawable = drawable

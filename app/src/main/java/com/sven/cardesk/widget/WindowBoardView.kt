@@ -460,7 +460,12 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     fun setRatios(values: FloatArray, notify: Boolean = false) {
-        ratios = normalize(values, items.size)
+        val normalized = normalize(values, items.size)
+        if (ratios.contentEquals(normalized)) {
+            if (notify) onRatiosChanged?.invoke(ratios.copyOf(), true)
+            return
+        }
+        ratios = normalized
         recycler.requestLayout()
         if (notify) onRatiosChanged?.invoke(ratios.copyOf(), true)
     }

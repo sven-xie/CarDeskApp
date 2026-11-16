@@ -30,8 +30,10 @@ class GlassBackdropController(
 
     private val refreshRunnable = Runnable { performRefresh() }
 
-    fun setWindowGlasses(glasses: List<GlassView>) {
+    fun setWindowGlasses(glasses: List<GlassView>): Boolean {
+        if (windowGlasses == glasses) return false
         windowGlasses = glasses
+        return true
     }
 
     fun setDockGlass(glass: GlassView) {
@@ -60,11 +62,19 @@ class GlassBackdropController(
         val height = root.height
         if (width <= 0 || height <= 0) return
 
+        // 磨砂玻璃会做高斯模糊，底图无需全分辨率；半分辨率可显著降低
+        // 全屏 Bitmap 的内存占用与视频背景刷新时的分配 / 绘制开销。
+        val bitmapWidth = (width * BACKDROP_SCALE).toInt().coerceAtLeast(1)
+        val bitmapHeight = (height * BACKDROP_SCALE).toInt().coerceAtLeast(1)
         val bitmap = runCatching {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
         }.getOrNull() ?: return
 
         val canvas = Canvas(bitmap)
+        canvas.scale(
+            bitmapWidth.toFloat() / width,
+            bitmapHeight.toFloat() / height
+        )
         root.background?.let { background ->
             background.setBounds(0, 0, width, height)
             background.draw(canvas)
@@ -73,7 +83,7 @@ class GlassBackdropController(
             binding.backgroundImage.draw(canvas)
         }
         if (binding.backgroundVideo.visibility == View.VISIBLE) {
-            binding.backgroundVideo.snapshot()?.let { frame ->
+            binding.backgroundVideo.snapshot(bitmapWidth, bitmapHeight)?.let { frame ->
                 drawCover(canvas, frame, width, height)
             }
         }
@@ -107,5 +117,9 @@ class GlassBackdropController(
             postTranslate(dx, dy)
         }
         canvas.drawBitmap(bitmap, matrix, glassBitmapPaint)
+    }
+
+    private companion object {
+        const val BACKDROP_SCALE = 0.5f
     }
 }

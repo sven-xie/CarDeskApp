@@ -64,6 +64,9 @@ class DesktopMonitorManager(
         fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
         fun onLyricTick() = Unit
         fun onVideoBackgroundTick() = Unit
+
+        /** 没有播放中的媒体时无需每 250ms 唤醒主线程刷新歌词。 */
+        fun shouldTickLyrics(): Boolean = true
     }
 
     private val appContext = context.applicationContext
@@ -103,14 +106,24 @@ class DesktopMonitorManager(
     private var lastWeather: WeatherInfo? = null
     private var weatherLoading = false
     private var lastGps: GpsStatus? = null
+    private var lastClock: Pair<String, String>? = null
+    private var lastConnectivity: ConnectivityStatus? = null
+    private var lastPerformanceStatus: PerformanceStatus? = null
+    private var lastBattery: BatteryStatus? = null
     private var gnssCallback: GnssStatus.Callback? = null
     private var weatherTask: Runnable? = null
+    private var lastSpeedKmh = Float.NaN
+    private var lastSpeedDistanceKm = Double.NaN
 
     private val speedListener = object : MySpeedMonitor.Listener {
         override fun onSpeedChanged(speedKmh: Float, distanceKm: Double) {
+            val distance = TrafficLightManager.getDistanceKm()
+            if (speedKmh == lastSpeedKmh && distance == lastSpeedDistanceKm) return
+            lastSpeedKmh = speedKmh
+            lastSpeedDistanceKm = distance
             workerHandler.post {
                 notifyListener {
-                    onSpeedChanged(speedKmh, TrafficLightManager.getDistanceKm())
+                    onSpeedChanged(speedKmh, distance)
                 }
             }
         }
@@ -127,7 +140,9 @@ class DesktopMonitorManager(
     private val lyricTask = object : Runnable {
         override fun run() {
             if (!running) return
-            notifyListener { onLyricTick() }
+            if (listener.shouldTickLyrics()) {
+                notifyListener { onLyricTick() }
+            }
             workerHandler.postDelayed(this, LYRIC_SYNC_INTERVAL_MS)
         }
     }
@@ -211,24 +226,40 @@ class DesktopMonitorManager(
     // ------------------------------------------------------------ 状态 / 性能 / 电量
 
     private fun refreshStatus() {
+        // 标题栏隐藏时这些数据没有展示位置，停止采样可减少 CPU 与系统服务调用。
+        if (!preferences.topBarVisible) return
         val now = Date()
         val time = clockFormat.format(now)
         val date = dateFormat.format(now)
         val connectivity = readConnectivity()
         val performance = performanceMonitor.sample()
         val battery = readBattery()
+        val performanceStatus = PerformanceStatus(
+            cpuPercent = performance.cpuPercent,
+            memoryPercent = performance.memoryPercent,
+            temperatureC = performance.temperatureC?.roundToInt()?.coerceIn(0, 100)
+        )
+
+        val clock = time to date
+        val clockChanged = clock != lastClock
+        val connectivityChanged = connectivity != lastConnectivity
+        val performanceChanged = performanceStatus != lastPerformanceStatus
+        val batteryChanged = battery != lastBattery
+        if (!clockChanged && !connectivityChanged &&
+            !performanceChanged && !batteryChanged
+        ) {
+            return
+        }
+        lastClock = clock
+        lastConnectivity = connectivity
+        lastPerformanceStatus = performanceStatus
+        lastBattery = battery
 
         notifyListener {
-            onClockChanged(time, date)
-            onConnectivityChanged(connectivity)
-            onPerformanceChanged(
-                PerformanceStatus(
-                    cpuPercent = performance.cpuPercent,
-                    memoryPercent = performance.memoryPercent,
-                    temperatureC = performance.temperatureC?.roundToInt()?.coerceIn(0, 100)
-                )
-            )
-            onBatteryChanged(battery)
+            if (clockChanged) onClockChanged(time, date)
+            if (connectivityChanged) onConnectivityChanged(connectivity)
+            if (performanceChanged) onPerformanceChanged(performanceStatus)
+            if (batteryChanged) onBatteryChanged(battery)
         }
     }
 
@@ -325,21 +356,19 @@ class DesktopMonitorManager(
     }
 
     private fun readBattery(): BatteryStatus {
-        val batteryIntent = runCatching {
-            appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        }.getOrNull()
         var level = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
         if (level !in 0..100) {
+            val batteryIntent = runCatching {
+                appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull()
             val rawLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
             level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
         }
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val charging = batteryManager?.isCharging == true ||
-                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        val status = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL ||
-                plugged != 0
+                (status < 0 && batteryManager?.isCharging == true)
         return BatteryStatus(level.coerceIn(0, 100), charging)
     }
 

@@ -1,5 +1,6 @@
 package com.sven.cardesk.ui.main
 
+import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
@@ -33,6 +34,7 @@ class AppDrawerController(
     private var allApps: List<AppInfo> = emptyList()
     private var appsLoadJob: Job? = null
     private var appsRefreshJob: Job? = null
+    private var lastAppsLoadAt = 0L
 
     val apps: List<AppInfo>
         get() = allApps
@@ -119,12 +121,18 @@ class AppDrawerController(
 
     fun loadAppsIfNeeded() {
         if (appsLoadJob?.isActive == true) return
+        if (allApps.isNotEmpty() &&
+            SystemClock.elapsedRealtime() - lastAppsLoadAt < APP_REFRESH_INTERVAL_MS
+        ) {
+            return
+        }
         appsLoadJob = activity.lifecycleScope.launch {
             val cached = allApps.ifEmpty { appRepository.loadCachedApps() }
             if (cached.isNotEmpty()) applyApps(cached)
             val refreshed = appRepository.refreshIfStale()
             AppLog.logI("AppDrawerController 首屏应用加载完成：缓存 ${cached.size} 个，刷新后 ${refreshed.size} 个")
             applyApps(refreshed)
+            lastAppsLoadAt = SystemClock.elapsedRealtime()
         }
     }
 
@@ -190,5 +198,9 @@ class AppDrawerController(
 
     private fun toast(message: String) {
         ToastUtils.show(activity, message)
+    }
+
+    private companion object {
+        const val APP_REFRESH_INTERVAL_MS = 30_000L
     }
 }

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -65,6 +66,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
 
     /** 内部页面 / 系统设置跳转时允许 MainActivity 暂时离开前台。 */
     private var allowTemporaryLeave = false
+
+    /** 上次应用背景的标识，用于避免每次返回首页都重建全屏磨砂底图。 */
+    private var lastBackgroundKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,11 +133,16 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         if (!privacyReady) return
         allowTemporaryLeave = false
         AppLog.logI("MainActivity onResume 恢复前台")
+        val backgroundKey = "${preferences.backgroundUri}|${preferences.backgroundType}"
+        val backgroundChanged = backgroundKey != lastBackgroundKey
+        lastBackgroundKey = backgroundKey
         backgroundController.apply(preferences)
         topBarUi.applyConfig()
-        // 背景复用缓存后布局已就绪，等下一帧统一刷新一次磨砂底图即可，
-        // 避免返回首页时重复创建全屏 Bitmap。
-        binding.mainRoot.post { glassController.refresh() }
+        // 背景与布局未变化时复用现有磨砂底图，避免每次返回首页都创建全屏 Bitmap；
+        // 视频背景会周期性变化，仍需立即刷新一次。
+        if (backgroundChanged || binding.backgroundVideo.visibility == View.VISIBLE) {
+            binding.mainRoot.post { glassController.refresh() }
+        }
         binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
 
         windowUi.onResume()
@@ -269,7 +278,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         binding.dock.root.post {
             actionBarUi.applyHeight()
             topBarUi.applyConfig()
-            actionBarUi.applyScale()
         }
         binding.windowBoard.refreshSizes()
         binding.mainRoot.post { glassController.refresh() }
@@ -333,6 +341,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     override fun onLyricTick() {
         actionBarUi.onLyricTick()
     }
+
+    override fun shouldTickLyrics(): Boolean = actionBarUi.isMediaPlaying()
 
     override fun onVideoBackgroundTick() {
         glassController.refresh()

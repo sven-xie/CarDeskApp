@@ -77,8 +77,10 @@ class ActionBarUiManager(
     private lateinit var quickLaunchAdapter: QuickLaunchAdapter
     private val dockDividerList = mutableListOf<View>()
     private var dockScale = 1f
+    private var lastAppliedHeightPx = -1
     private var dockTextPrimaryColor = Color.WHITE
     private var dockTextSecondaryColor = Color.WHITE
+    private var lastDockApps: List<AppInfo>? = null
     var commonApps: List<AppInfo> = emptyList()
         private set
 
@@ -87,6 +89,7 @@ class ActionBarUiManager(
         mediaState = state
         renderMediaState()
     }
+    @Volatile
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var lyricLineIndex = -1
     private var lyricSongKey: String? = null
@@ -128,10 +131,14 @@ class ActionBarUiManager(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 targetHeight
             )
-        params.width = ViewGroup.LayoutParams.MATCH_PARENT
-        params.height = targetHeight
-        root.layoutParams = params
-        root.requestLayout()
+        if (params.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            params.height != targetHeight
+        ) {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT
+            params.height = targetHeight
+            root.layoutParams = params
+            root.requestLayout()
+        }
         root.post { applyScale() }
     }
 
@@ -140,42 +147,46 @@ class ActionBarUiManager(
         val heightPx = dp(preferences.bottomBarHeightDp)
         val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
         dockScale = scale
+        val scaleChanged = heightPx != lastAppliedHeightPx
+        lastAppliedHeightPx = heightPx
 
-        resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
-        resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
-        resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
-        resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
-        resizeView(dockBindings.media.dockNext, 40, 40, scale)
-        resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
-        resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
+        if (scaleChanged) {
+            resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
+            resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
+            resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
+            resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
+            resizeView(dockBindings.media.dockNext, 40, 40, scale)
+            resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
+            resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
 
-        dockDividerList.forEach { divider ->
-            (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
-                params.height = dp((20f * scale).roundToInt())
-                divider.layoutParams = params
+            dockDividerList.forEach { divider ->
+                (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+                    params.height = dp((20f * scale).roundToInt())
+                    divider.layoutParams = params
+                }
             }
-        }
 
-        for (child in binding.dock.dockBar.children) {
-            val params = child.layoutParams
-            if (params is LinearLayout.LayoutParams) {
-                val marginStart = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) as? Int
-                    ?: continue
-                val marginEnd = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_END) as? Int
-                    ?: continue
-                params.marginStart = dp((marginStart * scale).roundToInt())
-                params.marginEnd = dp((marginEnd * scale).roundToInt())
-                child.layoutParams = params
+            for (child in binding.dock.dockBar.children) {
+                val params = child.layoutParams
+                if (params is LinearLayout.LayoutParams) {
+                    val marginStart = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) as? Int
+                        ?: continue
+                    val marginEnd = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_END) as? Int
+                        ?: continue
+                    params.marginStart = dp((marginStart * scale).roundToInt())
+                    params.marginEnd = dp((marginEnd * scale).roundToInt())
+                    child.layoutParams = params
+                }
             }
-        }
 
-        setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
-        setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
+            setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
+            setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
+            val horizontalPadding = dp(10f * scale)
+            binding.dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        }
 
         applyStyle()
-        val horizontalPadding = dp(10f * scale)
-        binding.dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
-        if (::dockCommonApps.isInitialized) {
+        if (scaleChanged && ::dockCommonApps.isInitialized) {
             dockCommonApps.post { renderDockCommonApps(allAppsProvider?.invoke().orEmpty()) }
         }
     }
@@ -345,11 +356,20 @@ class ActionBarUiManager(
         val allApps = allAppsProvider?.invoke().orEmpty()
         val openPackages = openPackagesProvider?.invoke().orEmpty()
         val apps = commonAppCandidates(allApps, openPackages)
+        val packages = apps.map { it.packageName }
+        val appsChanged = packages != commonApps.map { it.packageName } ||
+                binding.commonAppsContainer.childCount != apps.size
         commonApps = apps
-        renderCommonAppChips(apps)
-        onCommonAppsChanged?.invoke(apps)
+        if (appsChanged) {
+            renderCommonAppChips(apps)
+            onCommonAppsChanged?.invoke(apps)
+        }
         if (::dockCommonApps.isInitialized) {
-            dockCommonApps.post { renderDockCommonApps(allApps) }
+            val allAppsChanged = allApps !== lastDockApps
+            lastDockApps = allApps
+            if (appsChanged || allAppsChanged) {
+                dockCommonApps.post { renderDockCommonApps(allApps) }
+            }
         }
     }
 
@@ -565,6 +585,9 @@ class ActionBarUiManager(
     fun onLyricTick() {
         updateLyricLine()
     }
+
+    /** 是否有正在播放的媒体；用于避免暂停时仍每 250ms 刷新歌词。 */
+    fun isMediaPlaying(): Boolean = mediaState?.isPlaying == true
 
     /**
      * 根据媒体会话的播放进度定位歌词行，暂停时停留在当前行，

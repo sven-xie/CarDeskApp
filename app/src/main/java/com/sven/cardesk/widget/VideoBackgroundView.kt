@@ -69,8 +69,16 @@ class VideoBackgroundView @JvmOverloads constructor(
         visibility = if (uri == null) GONE else VISIBLE
     }
 
-    fun snapshot(): android.graphics.Bitmap? =
-        runCatching { textureView.bitmap }.getOrNull()
+    fun snapshot(
+        targetWidth: Int = 0,
+        targetHeight: Int = 0
+    ): android.graphics.Bitmap? = runCatching {
+        if (targetWidth > 0 && targetHeight > 0) {
+            textureView.getBitmap(targetWidth, targetHeight)
+        } else {
+            textureView.bitmap
+        }
+    }.getOrNull()
 
     fun stop() {
         releasePlayer()

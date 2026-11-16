@@ -368,8 +368,10 @@ class WindowUiManager(
         (0 until preferences.windowCount).map { preferences.windowPackage(it) }
 
     private fun updateGlassViews() {
-        glass.setWindowGlasses(windowBindings.map { it.windowGlass })
-        glass.refresh()
+        val glasses = windowBindings.map { it.windowGlass }
+        if (glass.setWindowGlasses(glasses)) {
+            glass.refresh()
+        }
     }
 
     /**

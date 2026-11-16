@@ -79,6 +79,14 @@ class GlassView @JvmOverloads constructor(
             canvas.clipPath(clipPath)
         }
         paint.alpha = 255
+        // 底图可能按半分辨率生成，绘制时按根视图尺寸放大到全屏坐标。
+        val root = rootView
+        if (root.width > 0 && root.height > 0) {
+            canvas.scale(
+                root.width.toFloat() / bitmap.width,
+                root.height.toFloat() / bitmap.height
+            )
+        }
         canvas.drawBitmap(bitmap, 0f, 0f, paint)
         canvas.restore()
 
