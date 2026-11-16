@@ -131,6 +131,14 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         UserMyLogUtils.logI(
             "MyUserService startActivity displayId=$displayId intent=${intent.component?.packageName}"
         )
+        val isSuccess = UserDisplayHelper.startActivity(context, intent, displayId)
+
+        UserMyLogUtils.logI(
+            "MyUserService startActivity isSuccess=$isSuccess"
+        )
+        if (isSuccess) {
+            return true
+        }
         return try {
             ActivityManager.startApp(context, intent.component?.packageName ?: "", displayId, false)
             true

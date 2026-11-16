@@ -1,10 +1,13 @@
 package com.sven.cardesk.userservice
 
+import android.app.ActivityOptions
 import android.content.Context
+import android.content.Intent
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import android.view.Surface
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.scrcpy.DisplayManager
@@ -216,5 +219,66 @@ object UserDisplayHelper {
         }.onFailure {
             UserMyLogUtils.logI(TAG, "MyUserService DisplayManagerGlobal path unavailable", it)
         }.getOrNull()
+    }
+
+
+    fun startActivity(context: Context?, intent: Intent, displayId: Int): Boolean {
+        context ?: return false
+        UserMyLogUtils.logI(TAG, "startActivity displayId=$displayId intent=$intent")
+        return try {
+            val activityManager = Class.forName("android.app.ActivityManager")
+                .getMethod("getService")
+                .invoke(null) ?: return false
+            val iApplicationThread = Class.forName("android.app.IApplicationThread")
+            val profilerInfo = Class.forName("android.app.ProfilerInfo")
+            val method = activityManager.javaClass.getMethod(
+                "startActivityAsUser",
+                iApplicationThread,
+                String::class.java,
+                Intent::class.java,
+                String::class.java,
+                android.os.IBinder::class.java,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                profilerInfo,
+                android.os.Bundle::class.java,
+                Int::class.javaPrimitiveType
+            )
+            val options = ActivityOptions.makeBasic()
+                .setLaunchDisplayId(displayId)
+                .toBundle()
+
+            val callingPackages = arrayOf<String?>(
+                "com.android.shell",
+                null,
+                context.packageName
+            )
+            for (callingPackage in callingPackages) {
+                val result = runCatching {
+                    method.invoke(
+                        activityManager,
+                        null,
+                        callingPackage,
+                        intent,
+                        null,
+                        null,
+                        null,
+                        0,
+                        0,
+                        null,
+                        options,
+                        -2
+                    ) as? Int
+                }.getOrNull()
+                if (result != null && result >= 0) {
+                    return true
+                }
+            }
+            false
+        } catch (throwable: Throwable) {
+            UserMyLogUtils.logI(TAG, "startActivity error", throwable)
+            false
+        }
     }
 }
