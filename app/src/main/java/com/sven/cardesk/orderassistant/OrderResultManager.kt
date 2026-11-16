@@ -503,6 +503,7 @@ internal class OrderResultManager(
         }
 
         if (shouldStopOthers) {
+            AppLog.logI("OrderAssistantEngine 新订单来了 pkg=$packageName，关闭其他平台听单")
             stopOtherListening(packageName)
         }
     }
@@ -624,8 +625,8 @@ internal class OrderResultManager(
                 }
             }
         }
-        scheduleManageRetries(sourcePackage, OrderTypes.TYPE_LISTENING, stop = true)
         AppLog.logI("OrderAssistant stop other listening count=${others.size}")
+        scheduleManageRetries(sourcePackage, OrderTypes.TYPE_LISTENING, stop = true)
     }
 
     private fun startOtherListening(endedPackage: String) {
@@ -645,8 +646,8 @@ internal class OrderResultManager(
                 }
             }
         }
-        scheduleManageRetries(endedPackage, OrderTypes.TYPE_NEED_START_LISTEN, stop = false)
         AppLog.logI("OrderAssistant start other listening count=${others.size}")
+        scheduleManageRetries(endedPackage, OrderTypes.TYPE_NEED_START_LISTEN, stop = false)
     }
 
     private fun requestManageExpectation(
@@ -655,6 +656,7 @@ internal class OrderResultManager(
         expectClickType: Int,
         fromType: Int = OrderTypes.FROM_CHECK_AGAIN,
     ) {
+        AppLog.logI("OrderAssistant requestManageExpectation expectClickType=$expectClickType")
         synchronized(state) {
             state.expectClickType = expectClickType
             state.expectAt = System.currentTimeMillis()
@@ -692,6 +694,7 @@ internal class OrderResultManager(
                 // CHECK_AGAIN 截帧并点击。
                 if (type != OrderTypes.TYPE_NEED_START_LISTEN) {
                     // 目标是变成收车，当前状态不是收车，当前再去截图OCR，如果发现还是出车状态，自动再次点击收车；
+                    AppLog.logI("OrderAssistant checkAndChangeAgainOrderStatus to stop order sourcePackage=$sourcePackage;")
                     requestManageExpectation(window, state, OrderTypes.TYPE_LISTENING)
                 }
             } else {
@@ -700,6 +703,7 @@ internal class OrderResultManager(
                 if (pkg.startsWith(OrderTypes.PACKAGE_UCAR) &&
                     type == OrderTypes.TYPE_NEED_START_LISTEN
                 ) {
+                    AppLog.logI("OrderAssistant checkAndChangeAgainOrderStatus to start order sourcePackage=$sourcePackage;")
                     requestManageExpectation(window, state, OrderTypes.TYPE_NEED_START_LISTEN)
                 }
             }

@@ -215,6 +215,7 @@ object MyMediaTTSHelper {
         currentType = item.type
         currentVolume = item.volume
         val rawResId = rawResFor(item.type, item.text)
+        AppLog.logW("MyMediaTTSHelper playItem type=${item.type};text=${item.text}")
         if (rawResId != 0) {
             playAudio(item.type, rawResId, null, item.type == TYPE_NEW_ORDER)
             return
