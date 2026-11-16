@@ -37,6 +37,7 @@ public class DisplayFlagHelper {
         if (Build.VERSION.SDK_INT >= 33) {
             flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
                     | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
                     | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
             if (Build.VERSION.SDK_INT >= 34) {
                 flags |= VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
@@ -62,6 +63,7 @@ public class DisplayFlagHelper {
         if (Build.VERSION.SDK_INT >= 33) {
             flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
                     | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
                     | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
             if (Build.VERSION.SDK_INT >= 34) {
                 flags |= VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
