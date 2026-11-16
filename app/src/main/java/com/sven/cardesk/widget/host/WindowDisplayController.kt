@@ -112,6 +112,16 @@ class WindowDisplayController(
     @Volatile
     private var orderHashListener: ((OrderOcrHelper.RoiHashResult) -> Unit)? = null
 
+    /** 启动流程使用：虚拟屏输出出现新帧后回调一次。 */
+    @Volatile
+    private var firstFrameListener: (() -> Unit)? = null
+
+    @Volatile
+    private var frameSeenSinceReset = false
+
+    @Volatile
+    private var surfaceRecreateRetryCount = 0
+
     @Volatile
     private var hashRoiLeft = 0f
 
@@ -158,7 +168,9 @@ class WindowDisplayController(
                     return true
                 }
 
-                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+                    notifyFrame()
+                }
             }
     }
 
@@ -244,12 +256,53 @@ class WindowDisplayController(
         )
     }
 
+    /**
+     * 开始一次“等待首帧”的启动校验。
+     *
+     * 必须在 startActivity 前调用 [resetFrameSignal]，把之前虚拟屏的黑帧 / 启动占位帧
+     * 排除掉；startActivity 成功后调用本方法，下一帧到达即视为页面已开始输出。
+     */
+    fun resetFrameSignal() {
+        firstFrameListener = null
+        frameSeenSinceReset = false
+        // 重新武装渲染器的首帧回调。WindowGlRenderer 的 firstFrameReported 只在
+        // 设置监听时重置；如果不重新设置，虚拟屏创建阶段的黑帧会把标志位用掉，
+        // 应用真正出画面时反而收不到回调。
+        renderer?.setFirstFrameListener { notifyFrame() }
+    }
+
+    fun expectFirstFrame(listener: (() -> Unit)?) {
+        if (listener == null) {
+            firstFrameListener = null
+            renderer?.setFirstFrameListener(null)
+            return
+        }
+        firstFrameListener = listener
+        renderer?.setFirstFrameListener { notifyFrame() }
+        if (frameSeenSinceReset) {
+            dispatchFirstFrame()
+        }
+    }
+
+    private fun notifyFrame() {
+        frameSeenSinceReset = true
+        if (firstFrameListener != null) {
+            dispatchFirstFrame()
+        }
+    }
+
+    private fun dispatchFirstFrame() {
+        val callback = firstFrameListener ?: return
+        firstFrameListener = null
+        renderer?.setFirstFrameListener(null)
+        mainHandler.post { callback.invoke() }
+    }
+
     private fun handleSurfaceAvailable(
         surfaceTexture: SurfaceTexture,
         width: Int,
         height: Int
-    ) {
-        hostWidth = width
+    ) {        hostWidth = width
         hostHeight = height
         val newSurface = Surface(surfaceTexture)
         val activeDisplayId = virtualDisplayDisplayId
@@ -311,6 +364,7 @@ class WindowDisplayController(
         // SurfaceTexture，GL 线程将其渲染到 TextureView 并计算 roiHash。
         val activeRenderer = renderer ?: createRenderer().also { renderer = it }
         activeRenderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
+        activeRenderer.setFirstFrameListener { notifyFrame() }
         val currentListener = orderHashListener
         val glInputSurface = activeRenderer.start(
             displaySurface,
@@ -401,9 +455,29 @@ class WindowDisplayController(
         // 创建期间窗口可能已经 detach / 重新绑定，释放服务端刚创建的分屏。
         if (!hostView.isAttachedToWindow || outputSurface !== displaySurface) {
             UserServiceClient.releaseVirtualDisplay(createdDisplayId)
+            // Surface 在创建过程中被重建时，旧 display 已经不能继续使用。
+            // 只要窗口仍然挂载且应用仍被请求，就自动用新的 Surface 再创建一次；
+            // 否则会停留在“虚拟屏已释放、也没有新创建任务”的空白状态。
+            if (hostView.isAttachedToWindow && outputSurface != null &&
+                isAppRequested() && !isResizeDeferred && !isServerRestartPending()
+            ) {
+                if (surfaceRecreateRetryCount < MAX_SURFACE_RECREATE_RETRY) {
+                    surfaceRecreateRetryCount++
+                    AppLog.logW(
+                        "AppWindowHostView 虚拟屏创建期间 Surface 已重建，" +
+                                "自动重建第 ${surfaceRecreateRetryCount} 次"
+                    )
+                    mainHandler.post { createVirtualDisplay() }
+                } else {
+                    surfaceRecreateRetryCount = 0
+                    AppLog.logW("AppWindowHostView Surface 反复重建，放弃创建虚拟屏")
+                    callbacks.onDisplayCreateFailed()
+                }
+            }
             return
         }
 
+        surfaceRecreateRetryCount = 0
         virtualDisplayDisplayId = createdDisplayId
         updateSurfaceBufferSize()
         val currentWidth = if (hostWidth > 0) hostWidth else hostView.width
@@ -476,6 +550,7 @@ class WindowDisplayController(
         val listener = orderHashListener?.let { callback -> toGlListener(callback) }
         val newRenderer = createRenderer()
         newRenderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
+        newRenderer.setFirstFrameListener { notifyFrame() }
         val glInputSurface = runCatching {
             newRenderer.start(newSurface, width, height, listener)
         }.onFailure {
@@ -522,6 +597,8 @@ class WindowDisplayController(
         virtualDisplayDensity = 0
         displayWidth = 0
         displayHeight = 0
+        firstFrameListener = null
+        frameSeenSinceReset = false
         cancelOrientationCheck()
         updateSurfaceBufferSize()
         callbacks.onDisplayReleased(releaseDisplayId)
@@ -542,6 +619,8 @@ class WindowDisplayController(
         displayWidth = 0
         displayHeight = 0
         virtualDisplayDensity = 0
+        firstFrameListener = null
+        frameSeenSinceReset = false
         cancelOrientationCheck()
         updateSurfaceBufferSize()
     }
@@ -783,6 +862,9 @@ class WindowDisplayController(
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160
         const val MAX_WINDOW_DENSITY_DPI = 420
+
+        /** 创建虚拟屏期间 TextureView Surface 被重建时，最多自动重建几次。 */
+        const val MAX_SURFACE_RECREATE_RETRY = 2
 
         /** 窗口从最窄拖到最宽时，字号最多放大的倍数。 */
         const val MAX_FONT_GROWTH_SCALE = 1.3f

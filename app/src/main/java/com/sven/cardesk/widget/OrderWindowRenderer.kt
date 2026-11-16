@@ -15,6 +15,9 @@ interface OrderWindowRenderer {
 
     fun setListener(value: WindowGlRenderer.Listener?)
 
+    /** 第一帧渲染完成后回调；用于启动流程确认页面真正显示。 */
+    fun setFirstFrameListener(listener: (() -> Unit)?)
+
     fun setRoi(left: Float, top: Float, right: Float, bottom: Float)
 
     /**

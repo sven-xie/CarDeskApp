@@ -272,7 +272,6 @@ class WindowUiManager(
             board.reserveQuickWindowSlot()
         }
         cacheWindowWidth(windowIndex)
-        cacheWindowWidth(windowIndex)
         prepareWindowWidth(windowIndex, app.packageName)
         windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
         board.ensureEmptyWindow()

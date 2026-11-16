@@ -61,6 +61,14 @@ class WindowGlRenderer : OrderWindowRenderer {
     @Volatile
     private var listener: Listener? = null
 
+    @Volatile
+    private var firstFrameListener: (() -> Unit)? = null
+
+    @Volatile
+    private var firstFrameReported = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var handlerThread: HandlerThread? = null
     private var handler: Handler? = null
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -132,6 +140,13 @@ class WindowGlRenderer : OrderWindowRenderer {
 
     override fun setListener(value: Listener?) {
         listener = value
+    }
+
+    override fun setFirstFrameListener(listener: (() -> Unit)?) {
+        firstFrameListener = listener
+        if (listener != null) {
+            firstFrameReported = false
+        }
     }
 
     override fun setRoi(left: Float, top: Float, right: Float, bottom: Float) {
@@ -218,6 +233,7 @@ class WindowGlRenderer : OrderWindowRenderer {
             releaseGl()
             return null
         }
+        firstFrameReported = false
         running = true
         Log.i(TAG, "GL renderer started ${width}x${height}")
         return inputSurface
@@ -601,6 +617,12 @@ class WindowGlRenderer : OrderWindowRenderer {
             hasFrame = true
             drawDisplay()
             EGL14.eglSwapBuffers(display, surface)
+            if (!firstFrameReported) {
+                firstFrameReported = true
+                firstFrameListener?.let { callback ->
+                    mainHandler.post { callback.invoke() }
+                }
+            }
             val now = SystemClock.uptimeMillis()
             if (now - lastHashAt >= HASH_INTERVAL_MS) {
                 lastHashAt = now

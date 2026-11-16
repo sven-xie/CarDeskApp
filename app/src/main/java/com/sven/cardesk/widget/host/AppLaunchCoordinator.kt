@@ -51,6 +51,11 @@ class AppLaunchCoordinator(
     /** 启动代际：异步 UserService 回调只处理最新一次启动。 */
     private var launchGeneration = 0
 
+    private var waitingFirstFrame = false
+    private var firstFrameTimeout: Runnable? = null
+    private var firstFrameRetryCount = 0
+    private var displayCreateRetryCount = 0
+
     private var requestedPackage: String? = null
     private var requestedLabel: String? = null
     private var currentPackage: String? = null
@@ -98,6 +103,7 @@ class AppLaunchCoordinator(
 
     fun clearApp() {
         launchGeneration++
+        cancelFirstFrameWait()
         pendingServerRestart = false
         AppLog.logI("AppWindowHostView 解绑应用 $currentPackageName")
         hideLaunchLoading()
@@ -150,6 +156,7 @@ class AppLaunchCoordinator(
         }
         pendingServerRestart = true
         launchGeneration++
+        cancelFirstFrameWait()
         AppLog.logW(
             "AppWindowHostView MySuperServer 断开，暂停窗口 " +
                     "${requestedLabel ?: requestedPackage}"
@@ -176,11 +183,28 @@ class AppLaunchCoordinator(
     // ------------------------------------------------------------------ 虚拟屏回调
 
     fun onDisplayCreated() {
+        displayCreateRetryCount = 0
         launchRequestedApp()
     }
 
     fun onDisplayCreateFailed() {
         val packageName = requestedPackage ?: return
+        if (displayCreateRetryCount < MAX_DISPLAY_CREATE_RETRY) {
+            displayCreateRetryCount++
+            AppLog.logW(
+                "AppWindowHostView 创建虚拟屏失败，自动重试 package=$packageName " +
+                        "retry=$displayCreateRetryCount"
+            )
+            display.releaseVirtualDisplay()
+            currentPackage = null
+            mainHandler.postDelayed({
+                if (requestedPackage == packageName && !pendingServerRestart) {
+                    startLaunch(packageName, requestedLabel, isRetry = true)
+                }
+            }, DISPLAY_CREATE_RETRY_DELAY_MS)
+            return
+        }
+        displayCreateRetryCount = 0
         AppLog.logW("AppWindowHostView 创建虚拟屏失败，直接提示打开失败 package=$packageName")
         failLaunch(packageName)
     }
@@ -198,7 +222,16 @@ class AppLaunchCoordinator(
 
     // ------------------------------------------------------------------ 启动流程
 
-    private fun startLaunch(packageName: String, label: String?) {
+    private fun startLaunch(
+        packageName: String,
+        label: String?,
+        isRetry: Boolean = false
+    ) {
+        cancelFirstFrameWait()
+        if (!isRetry) {
+            firstFrameRetryCount = 0
+            displayCreateRetryCount = 0
+        }
         pendingServerRestart = false
         launchGeneration++
         launchSettled = false
@@ -250,6 +283,7 @@ class AppLaunchCoordinator(
         updateResizeableFlag(launchIntent)
 
         val generation = launchGeneration
+        display.resetFrameSignal()
         launchExecutor.execute {
             // UserService 运行在 shell/root 进程，可直接在指定 display 上启动 Activity。
             val started = UserServiceClient.startActivity(context, launchIntent, displayId)
@@ -285,20 +319,76 @@ class AppLaunchCoordinator(
     private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
         currentPackage = packageName
         // 把窗口承载的第三方 APP 登记到服务端，供进程休眠检测使用。
-
         UserServiceClient.registerWindowApp(packageName, displayId)
         content.showAppContent()
         callbacks.onAppChanged(label)
-        hideLaunchLoading()
-        notifyLaunchSettled()
         AppLog.logI(
             "AppWindowHostView UserService 启动成功 package=$packageName " +
-                    "displayId=$displayId"
+                    "displayId=$displayId，等待首帧"
         )
+        waitForFirstFrame(packageName, label, displayId)
+    }
+
+    /**
+     * startActivity 返回成功只代表系统接受了启动请求，并不保证页面已经输出。
+     * 首个输出帧到达后才算窗口真正可用；超时则自动释放虚拟屏并重新打开一次。
+     */
+    private fun waitForFirstFrame(
+        packageName: String,
+        label: String,
+        displayId: Int
+    ) {
+        cancelFirstFrameWait()
+        waitingFirstFrame = true
+        val timeout = Runnable {
+            if (!waitingFirstFrame) return@Runnable
+            waitingFirstFrame = false
+            firstFrameTimeout = null
+            AppLog.logW(
+                "AppWindowHostView 等待首帧超时 package=$packageName displayId=$displayId " +
+                        "retry=$firstFrameRetryCount"
+            )
+            display.expectFirstFrame(null)
+            if (firstFrameRetryCount < MAX_FIRST_FRAME_RETRY &&
+                display.virtualDisplayDisplayId == displayId
+            ) {
+                firstFrameRetryCount++
+                AppLog.logW("AppWindowHostView 自动关闭并重新打开窗口 package=$packageName")
+                display.releaseVirtualDisplay()
+                currentPackage = null
+                content.showLaunchLoading(SystemClock.elapsedRealtime())
+                startLaunch(packageName, label, isRetry = true)
+            } else {
+                failLaunch(packageName)
+            }
+        }
+        firstFrameTimeout = timeout
+        mainHandler.postDelayed(timeout, FIRST_FRAME_TIMEOUT_MS)
+        display.expectFirstFrame {
+            if (!waitingFirstFrame || display.virtualDisplayDisplayId != displayId) {
+                return@expectFirstFrame
+            }
+            waitingFirstFrame = false
+            firstFrameTimeout?.let { mainHandler.removeCallbacks(it) }
+            firstFrameTimeout = null
+            hideLaunchLoading()
+            notifyLaunchSettled()
+            AppLog.logI(
+                "AppWindowHostView 首帧已显示 package=$packageName displayId=$displayId"
+            )
+        }
+    }
+
+    private fun cancelFirstFrameWait() {
+        waitingFirstFrame = false
+        firstFrameTimeout?.let { mainHandler.removeCallbacks(it) }
+        firstFrameTimeout = null
+        display.expectFirstFrame(null)
     }
 
     /** 虚拟屏创建失败 / startActivity 失败：直接显示打开失败，不再重试。 */
     private fun failLaunch(packageName: String?) {
+        cancelFirstFrameWait()
         AppLog.logW("AppWindowHostView 打开 APP 失败 package=$packageName")
         val label = requestedLabel
         hideLaunchLoading()
@@ -352,5 +442,15 @@ class AppLaunchCoordinator(
     private companion object {
         const val TAG = "AppWindowHost"
         const val FLAG_RESIZEABLE_FOR_SCREENS = 0x00001000
+
+        /** startActivity 成功后等待首个输出帧的上限。 */
+        const val FIRST_FRAME_TIMEOUT_MS = 5_000L
+
+        /** 首帧超时后自动“关闭再打开”的最大次数。 */
+        const val MAX_FIRST_FRAME_RETRY = 1
+
+        /** 虚拟屏创建失败后的自动重试次数与间隔。 */
+        const val MAX_DISPLAY_CREATE_RETRY = 1
+        const val DISPLAY_CREATE_RETRY_DELAY_MS = 500L
     }
 }
