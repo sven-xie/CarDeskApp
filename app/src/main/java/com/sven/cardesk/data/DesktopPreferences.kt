@@ -264,7 +264,7 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, value).apply()
         }
 
-    /** 语音助手（“你好小伴”语音唤醒）。 */
+    /** 语音助手（“小伴小伴”语音唤醒）。 */
     var voiceAssistantEnabled: Boolean
         get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_ENABLED, true)
         set(value) {
@@ -278,7 +278,7 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, value).apply()
         }
 
-    /** 自定义唤醒词；默认“你好小伴”。保存时已去除空格和标点。 */
+    /** 自定义唤醒词；默认“小伴小伴”。保存时已去除空格和标点。 */
     var voiceAssistantWakeWord: String
         get() = preferences.getString(KEY_VOICE_ASSISTANT_WAKE_WORD, "")
             ?.takeIf { it.isNotBlank() }
@@ -461,7 +461,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY =
             "voice_assistant_wake_sensitivity"
 
-        const val DEFAULT_VOICE_ASSISTANT_WAKE_WORD = "你好小伴"
+        const val DEFAULT_VOICE_ASSISTANT_WAKE_WORD = "小伴小伴"
         const val DEFAULT_VOICE_ASSISTANT_SENSITIVITY = 3
         const val MIN_VOICE_ASSISTANT_SENSITIVITY = 1
         const val MAX_VOICE_ASSISTANT_SENSITIVITY = 5

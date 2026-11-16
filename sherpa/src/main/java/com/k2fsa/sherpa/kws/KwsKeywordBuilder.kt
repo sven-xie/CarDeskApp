@@ -11,14 +11,14 @@ import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
  * 把中文唤醒词转换成 sherpa-onnx KWS 需要的拼音 token。
  *
  * 例如：
- * `你好小伴` -> `n ǐ h ǎo x iǎo b àn @你好小伴`
+ * `小伴小伴` -> `x iǎo b àn x iǎo b àn @小伴小伴`
  *
  * token 必须存在于 `kws/tokens.txt`，否则返回 null，由调用方提示用户。
  */
 object KwsKeywordBuilder {
 
-    const val DEFAULT_WAKE_WORD = "你好小伴"
-    const val DEFAULT_KEYWORDS = "n ǐ h ǎo x iǎo b àn @你好小伴\n"
+    const val DEFAULT_WAKE_WORD = "小伴小伴"
+    const val DEFAULT_KEYWORDS = "x iǎo b àn x iǎo b àn @小伴小伴\n"
 
     private val INITIALS = listOf(
         "zh", "ch", "sh",

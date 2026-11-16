@@ -9,7 +9,7 @@ package com.sven.cardesk.voice
 object VoiceAssistantConfig {
 
     /** 默认唤醒词；匹配时会对同音字做归一化处理。 */
-    const val WAKE_PHRASE = "你好小伴"
+    const val WAKE_PHRASE = "小伴小伴"
 
     /** 唤醒灵敏度：1（稳健）～ 5（灵敏），默认 3。 */
     const val DEFAULT_WAKE_SENSITIVITY = 3

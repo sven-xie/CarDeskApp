@@ -446,11 +446,11 @@
     <string name="settings_voice_assistant_enable">语音唤醒</string>
     <string name="settings_voice_assistant_enable_summary">使用本地离线模型持续监听，不依赖网络和系统语音服务</string>
     <string name="settings_voice_assistant_wake_word">唤醒词</string>
-    <string name="settings_voice_assistant_wake_word_value">你好小伴</string>
+    <string name="settings_voice_assistant_wake_word_value">小伴小伴</string>
     <string name="settings_voice_assistant_wake_word_hint">本地离线识别，支持同音字；嘈杂环境下建议靠近车机说话</string>
     <string name="settings_voice_assistant_wake_word_edit">修改</string>
     <string name="settings_voice_assistant_wake_word_dialog_title">自定义唤醒词</string>
-    <string name="settings_voice_assistant_wake_word_input_hint">请输入唤醒词，例如：你好小伴</string>
+    <string name="settings_voice_assistant_wake_word_input_hint">请输入唤醒词，例如：小伴小伴</string>
     <string name="settings_voice_assistant_wake_word_invalid">唤醒词需要 2-12 个字符</string>
     <string name="settings_voice_assistant_wake_word_unsupported">当前唤醒词暂不支持，请使用常用中文短词</string>
     <string name="settings_voice_assistant_wake_word_saved">唤醒词已更新</string>
@@ -476,7 +476,7 @@
     <string name="voice_assistant_title_no_speech">没有听清</string>
     <string name="voice_assistant_title_thinking">正在思考中...</string>
     <string name="voice_assistant_title_unavailable">语音服务不可用</string>
-    <string name="voice_assistant_hint_result">说“你好小伴”可以再次唤醒</string>
+    <string name="voice_assistant_hint_result">说“小伴小伴”可以再次唤醒</string>
     <string name="voice_assistant_hint_no_speech">请再说一次，或重新唤醒</string>
     <string name="voice_assistant_hint_error">请检查网络后重试</string>
     <string name="voice_assistant_badge_awake">已唤醒</string>

@@ -40,7 +40,7 @@ sherpa/
 当前唤醒词统一在运行时通过 `KeywordSpotter.createStream(keywords)` 传入，格式：
 
 ```text
-n ǐ h ǎo x iǎo b àn @你好小伴
+x iǎo b àn x iǎo b àn @小伴小伴
 ```
 
 `@` 后面是返回给调用方的关键词文本。默认唤醒词的 token 字符串定义在
