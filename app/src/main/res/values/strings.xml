@@ -51,6 +51,13 @@
     <string name="permission_guide_title">开启必要权限</string>
     <string name="permission_guide_overview_intro">为了正常使用车小伴，需要开启以下权限：</string>
     <string name="permission_guide_overview_footer">我们会逐项说明用途并引导你完成授权，已经开启的权限会自动跳过。</string>
+    <string name="permission_guide_login_after_permissions">权限设置完成后，可以选择微信扫码登录账号，也可以稍后在设置页登录。</string>
+    <string name="permission_guide_login_title">登录账号</string>
+    <string name="permission_guide_login_reason">使用微信扫码登录车小伴账号，可同步会员信息、桌面配置和快捷启动应用。</string>
+    <string name="permission_guide_login_hint">点击“微信扫码登录”后，请使用微信扫描页面上的二维码完成登录；也可以选择稍后在设置页登录。</string>
+    <string name="permission_guide_login_action">微信扫码登录</string>
+    <string name="permission_guide_login_later">稍后登录</string>
+    <string name="permission_guide_login_denied">尚未登录。登录后才能同步会员和桌面配置，请点击“微信扫码登录”，或选择稍后登录。</string>
     <string name="permission_guide_start">开始授权</string>
     <string name="permission_guide_later">稍后</string>
     <string name="permission_guide_step_progress">第 %1$d / %2$d 步</string>
@@ -67,7 +74,8 @@
     <string name="permission_guide_denied_special">尚未开启。请点击“去设置”，在系统页面打开对应开关后返回。</string>
     <string name="permission_guide_denied_again">仍未开启。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
     <string name="permission_guide_complete_title">设置完成</string>
-    <string name="permission_guide_complete_message">所有必要权限已开启，现在可以开始使用车小伴了。</string>
+    <string name="permission_guide_complete_message">必要权限已开启，账号已登录，现在可以开始使用车小伴了。</string>
+    <string name="permission_guide_complete_progress">全部完成</string>
     <string name="permission_guide_finish">开始使用</string>
     <string name="permission_location_title">位置信息</string>
     <string name="permission_location_reason">用于获取当前位置，展示天气、当前车速和红绿灯领航信息。</string>

@@ -23,7 +23,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.huawei.hms.network.embedded.ac
 import com.sven.cardesk.R
+import com.sven.cardesk.account.LoginQrActivity
+import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
@@ -31,6 +34,7 @@ import com.sven.cardesk.databinding.DialogPermissionGuideBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.MediaNotificationAccess
+import com.sven.cardesk.utils.ToastUtils
 
 /**
  * 首次启动的权限引导。
@@ -67,9 +71,20 @@ class PermissionGuideController(
         activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             onPermissionRequestResult()
         }
+    private val qrLoginLauncher: ActivityResultLauncher<Intent> =
+        activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (LoginStore.isLoggedIn(activity)) {
+                AppLog.logI("PermissionGuide 微信扫码登录成功")
+                showCompletedDialog()
+            } else {
+                AppLog.logW("PermissionGuide 微信扫码登录未完成")
+                showLoginPrompt(denied = true)
+            }
+        }
 
     private var allSpecs: List<PermissionSpec> = emptyList()
     private var pendingSpecs: List<PermissionSpec> = emptyList()
+    private var totalSteps = 0
     private var stepIndex = 0
     private var pendingSpecKey: String? = null
     private var awaitingSettingsKey: String? = null
@@ -80,14 +95,32 @@ class PermissionGuideController(
     fun startIfNeeded() {
         if (started) return
         started = true
-        if (preferences.permissionGuideCompleted) return
 
         allSpecs = buildRequiredSpecs()
         pendingSpecs = allSpecs.filterNot { it.isGranted() }
+        val completed = preferences.permissionGuideCompleted
+        if (completed && pendingSpecs.isEmpty()) {
+            if (!LoginStore.isLoggedIn(activity)) {
+                showLoginPrompt(denied = false)
+            }
+            return
+        }
+        if (completed && pendingSpecs.isNotEmpty()) {
+            // 必要权限被关闭后重新进入强制引导，不能因为首次设置完成就跳过。
+            AppLog.logW("PermissionGuide 检测到必要权限被关闭，重新强制引导")
+            preferences.permissionGuideCompleted = false
+        }
+
+        totalSteps = pendingSpecs.size
         if (pendingSpecs.isEmpty()) {
+            // 权限已经全部开启：结束强制引导，再单独询问是否登录账号。
             preferences.permissionGuideCompleted = true
             onPermissionsChanged()
-            showCompletedDialog()
+            if (LoginStore.isLoggedIn(activity)) {
+                showCompletedDialog()
+            } else {
+                showLoginPrompt(denied = false)
+            }
             return
         }
         showOverviewDialog()
@@ -186,8 +219,10 @@ class PermissionGuideController(
         val token = nextToken("permission_overview")
         val config = AppDialogConfig(
             title = activity.getString(R.string.permission_guide_title),
-            message = buildOverviewMessage(pendingSpecs),
-            cancelText = activity.getString(R.string.permission_guide_later),
+            message = buildOverviewMessage(
+                pendingSpecs,
+                !LoginStore.isLoggedIn(activity)
+            ),
             confirmText = activity.getString(R.string.permission_guide_start),
             widthDp = DIALOG_WIDTH_DP,
             dismissOnTouchOutside = false,
@@ -211,7 +246,6 @@ class PermissionGuideController(
                 )
                 binding.root
             },
-            onCancel = { AppLog.logI("PermissionGuide 用户稍后设置权限") },
             onConfirm = {
                 stepIndex = 0
                 mainHandler.post { advanceToNextStep() }
@@ -221,7 +255,7 @@ class PermissionGuideController(
 
     private fun showStepDialog(spec: PermissionSpec) {
         if (stepIndex >= pendingSpecs.size) {
-            completeGuide()
+            finishPermissionsAndShowLogin()
             return
         }
         val token = nextToken("permission_step_${spec.key}")
@@ -236,7 +270,6 @@ class PermissionGuideController(
         val config = AppDialogConfig(
             title = activity.getString(spec.titleRes),
             message = message,
-            cancelText = activity.getString(R.string.permission_guide_later),
             confirmText = activity.getString(
                 if (spec.isSpecial) R.string.permission_guide_go_settings
                 else R.string.permission_guide_authorize
@@ -253,17 +286,16 @@ class PermissionGuideController(
                 val binding = DialogPermissionGuideBinding.inflate(inflater, parent, false)
                 bindProgress(
                     binding,
-                    total = pendingSpecs.size,
-                    active = (stepIndex + 1).coerceAtMost(pendingSpecs.size),
+                    total = totalSteps,
+                    active = (stepIndex + 1).coerceAtMost(totalSteps),
                     label = activity.getString(
                         R.string.permission_guide_step_progress,
                         stepIndex + 1,
-                        pendingSpecs.size
+                        totalSteps
                     )
                 )
                 binding.root
             },
-            onCancel = { AppLog.logI("PermissionGuide 用户稍后设置 ${spec.key}") },
             onConfirm = {
                 AppLog.logI("PermissionGuide 请求权限 ${spec.key}")
                 requestPermission(spec)
@@ -300,7 +332,6 @@ class PermissionGuideController(
         val config = AppDialogConfig(
             title = activity.getString(spec.titleRes),
             message = message,
-            cancelText = activity.getString(R.string.permission_guide_later),
             confirmText = activity.getString(
                 if (permanent) R.string.permission_guide_go_settings
                 else R.string.permission_guide_retry
@@ -317,17 +348,16 @@ class PermissionGuideController(
                 val binding = DialogPermissionGuideBinding.inflate(inflater, parent, false)
                 bindProgress(
                     binding,
-                    total = pendingSpecs.size,
-                    active = (stepIndex + 1).coerceAtMost(pendingSpecs.size),
+                    total = totalSteps,
+                    active = (stepIndex + 1).coerceAtMost(totalSteps),
                     label = activity.getString(
                         R.string.permission_guide_step_progress,
                         stepIndex + 1,
-                        pendingSpecs.size
+                        totalSteps
                     )
                 )
                 binding.root
             },
-            onCancel = { AppLog.logI("PermissionGuide 用户稍后设置 ${spec.key}") },
             onConfirm = {
                 if (permanent) {
                     openSettings(spec)
@@ -340,6 +370,7 @@ class PermissionGuideController(
 
     private fun showCompletedDialog() {
         val token = nextToken("permission_complete")
+        val total = maxOf(totalSteps, allSpecs.size)
         val config = AppDialogConfig(
             title = activity.getString(R.string.permission_guide_complete_title),
             message = activity.getString(R.string.permission_guide_complete_message),
@@ -356,13 +387,9 @@ class PermissionGuideController(
                 val binding = DialogPermissionGuideBinding.inflate(inflater, parent, false)
                 bindProgress(
                     binding,
-                    total = allSpecs.size,
-                    active = allSpecs.size,
-                    label = activity.getString(
-                        R.string.permission_guide_overview_progress,
-                        allSpecs.size,
-                        allSpecs.size
-                    )
+                    total = total,
+                    active = total,
+                    label = activity.getString(R.string.permission_guide_complete_progress)
                 )
                 binding.root
             }
@@ -405,17 +432,74 @@ class PermissionGuideController(
             stepIndex++
         }
         if (stepIndex >= pendingSpecs.size) {
-            completeGuide()
+            finishPermissionsAndShowLogin()
         } else {
             showStepDialog(pendingSpecs[stepIndex])
         }
     }
 
-    private fun completeGuide() {
-        preferences.permissionGuideCompleted = true
-        AppLog.logI("PermissionGuide 所有必要权限已通过")
-        onPermissionsChanged()
-        showCompletedDialog()
+    /** 必要权限全部通过后结束强制引导；登录作为独立可选提示。 */
+    private fun finishPermissionsAndShowLogin() {
+        if (!preferences.permissionGuideCompleted) {
+            preferences.permissionGuideCompleted = true
+            AppLog.logI("PermissionGuide 所有必要权限已通过")
+            onPermissionsChanged()
+        }
+        if (LoginStore.isLoggedIn(activity)) {
+            showCompletedDialog()
+        } else {
+            showLoginPrompt(denied = false)
+        }
+    }
+
+    /** 最后一步登录提示：可以微信扫码登录，也可以稍后在设置页登录。 */
+    private fun showLoginPrompt(denied: Boolean) {
+        if (LoginStore.isLoggedIn(activity)) {
+            showCompletedDialog()
+            return
+        }
+        val message = SpannableStringBuilder(
+            activity.getString(R.string.permission_guide_login_reason)
+        ).append("\n\n")
+        if (denied) {
+            val errorStart = message.length
+            message.append(activity.getString(R.string.permission_guide_login_denied))
+            message.setSpan(
+                ForegroundColorSpan(ContextCompat.getColor(activity, R.color.accent_red)),
+                errorStart,
+                message.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            message.append("\n")
+        }
+        message.append(activity.getString(R.string.permission_guide_login_hint))
+
+        val token = nextToken("permission_login")
+        val config = AppDialogConfig(
+            title = activity.getString(R.string.permission_guide_login_title),
+            message = message,
+            cancelText = activity.getString(R.string.permission_guide_login_later),
+            confirmText = activity.getString(R.string.permission_guide_login_action),
+            widthDp = DIALOG_WIDTH_DP,
+            dismissOnTouchOutside = false,
+            dismissOnBack = false,
+            token = token
+        )
+        AppDialogManager.showConfirm(
+            activity,
+            config,
+            onCancel = {
+                ToastUtils.show(
+                    activity,
+                    "登录路径：首页右下角设置 - 设置页面 - 账号",
+                    durationMs = 5000
+                );
+            },
+            onConfirm = {
+                AppLog.logI("PermissionGuide 打开微信扫码登录")
+                qrLoginLauncher.launch(Intent(activity, LoginQrActivity::class.java))
+            }
+        )
     }
 
     private fun openSettings(spec: PermissionSpec) {
@@ -446,7 +530,10 @@ class PermissionGuideController(
 
     // ---------------------------------------------------------------- 文案 / 进度
 
-    private fun buildOverviewMessage(specs: List<PermissionSpec>): CharSequence {
+    private fun buildOverviewMessage(
+        specs: List<PermissionSpec>,
+        loginOptional: Boolean
+    ): CharSequence {
         val builder = SpannableStringBuilder()
             .append(activity.getString(R.string.permission_guide_overview_intro))
             .append("\n\n")
@@ -465,6 +552,10 @@ class PermissionGuideController(
         }
         builder.append("\n")
             .append(activity.getString(R.string.permission_guide_overview_footer))
+        if (loginOptional) {
+            builder.append("\n")
+                .append(activity.getString(R.string.permission_guide_login_after_permissions))
+        }
         return builder
     }
 

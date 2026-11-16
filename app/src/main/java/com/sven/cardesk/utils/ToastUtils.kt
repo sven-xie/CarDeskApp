@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
+import com.sven.cardesk.data.BaseBean
 import kotlin.math.roundToInt
 
 /**
@@ -21,13 +22,13 @@ import kotlin.math.roundToInt
  *   因此同一提示不会堆叠，也不会排在自己后面等待。
  */
 object ToastUtils {
-
     private const val DURATION_MS = 2000L
+    private const val DURATION_MS_LONG = 5000L
     private const val TOP_OFFSET_DP = 72f
     private const val TEXT_SIZE_SP = 18f
 
     private val handler = Handler(Looper.getMainLooper())
-    private val queue = ArrayDeque<String>()
+    private val queue = ArrayDeque<ToastItem>()
 
     private var appContext: Context? = null
     private var currentToast: Toast? = null
@@ -39,20 +40,22 @@ object ToastUtils {
     }
 
     @JvmStatic
-    fun show(context: Context, message: CharSequence) {
+    fun show(context: Context, message: CharSequence, durationMs: Long = DURATION_MS) {
         val text = message.toString()
         if (text.isBlank()) return
         val applicationContext = context.applicationContext
         handler.post {
             appContext = applicationContext
-            queue.removeAll { it == text }
+            queue.removeAll { it.text == text }
             if (text == currentMessage) {
                 cancelCurrent()
-                showNow(applicationContext, text)
+                showNow(applicationContext, ToastItem(text, durationMs))
                 return@post
             }
-            queue.addLast(text)
-            if (currentToast == null) showNext()
+            queue.addLast(ToastItem(text, durationMs))
+            if (currentToast == null) {
+                showNext()
+            }
         }
     }
 
@@ -73,7 +76,9 @@ object ToastUtils {
     }
 
     @Suppress("DEPRECATION")
-    private fun showNow(context: Context, message: String) {
+    private fun showNow(context: Context, toastItem: ToastItem) {
+        val message = toastItem.text
+        val durationMs = toastItem.durationMs
         handler.removeCallbacks(advanceRunnable)
         currentMessage = message
         currentToast = Toast(context).apply {
@@ -83,10 +88,10 @@ object ToastUtils {
                 0,
                 dp(context, TOP_OFFSET_DP).roundToInt()
             )
-            setView(buildView(context, message))
+            view = buildView(context, message)
         }
         currentToast?.show()
-        handler.postDelayed(advanceRunnable, DURATION_MS)
+        handler.postDelayed(advanceRunnable, durationMs)
     }
 
     private fun cancelCurrent() {
@@ -118,4 +123,9 @@ object ToastUtils {
 
     private fun dp(context: Context, value: Float): Float =
         value * context.resources.displayMetrics.density
+
+
+    private class ToastItem(val text: String, val durationMs: Long) : BaseBean() {
+
+    }
 }
