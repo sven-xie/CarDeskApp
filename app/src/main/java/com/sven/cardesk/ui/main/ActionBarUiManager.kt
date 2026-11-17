@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -71,6 +72,7 @@ class ActionBarUiManager(
     var onRequestAppDrawer: (() -> Unit)? = null
     var onLaunchApp: ((AppInfo) -> Unit)? = null
     var onReturnHome: (() -> Unit)? = null
+    var onOrderAssistantSettings: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
@@ -89,6 +91,7 @@ class ActionBarUiManager(
         mediaState = state
         renderMediaState()
     }
+
     @Volatile
     private var mediaState: MediaSessionMonitor.MediaState? = null
     private var lyricLineIndex = -1
@@ -157,7 +160,10 @@ class ActionBarUiManager(
             resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
             resizeView(dockBindings.media.dockNext, 40, 40, scale)
             resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
+            resizeView(dockBindings.rightActions.dockOrderAssistant, 44, 44, scale)
             resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
+
+            marginView(dockBindings.rightActions.dockOrderAssistant, 0, 10, scale)
 
             dockDividerList.forEach { divider ->
                 (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
@@ -241,6 +247,10 @@ class ActionBarUiManager(
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockSettings.imageTintList =
             ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockOrderAssistant.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockOrderAssistant.imageTintList =
+            ColorStateList.valueOf(iconColor)
     }
 
     // ------------------------------------------------------------ Dock 模块
@@ -312,6 +322,11 @@ class ActionBarUiManager(
         }
         dockBindings.controls.dockMenu.setOnClickListener {
             onRequestAppDrawer?.invoke()
+        }
+        dockBindings.rightActions.dockOrderAssistant.setOnClickListener {
+            AnalyticsTracker.track("order_assistant_settings_click")
+            AppLog.logI("ActionBarUiManager 点击接单助手设置按钮")
+            onOrderAssistantSettings?.invoke()
         }
         dockBindings.rightActions.dockSettings.setOnClickListener {
             AnalyticsTracker.track("settings_click")
@@ -706,6 +721,7 @@ class ActionBarUiManager(
             }
             if (view == dockBindings.controls.dockMenu
                 || view == dockBindings.rightActions.dockSettings
+                || view == dockBindings.rightActions.dockOrderAssistant
             ) {
                 view.background?.let {
                     val iconSize = min(params.width, params.height) / 4F
@@ -725,6 +741,34 @@ class ActionBarUiManager(
 
     private fun setTextSize(view: TextView, baseSp: Float, scale: Float) {
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+    }
+
+    private fun marginView(view: View, start: Int, end: Int, scale: Float) {
+        val startMargin = dp((start * scale).roundToInt())
+        val endMargin = dp((end * scale).roundToInt())
+        val params = view.layoutParams
+        when (params) {
+            is LinearLayout.LayoutParams -> {
+                if (startMargin > 0) {
+                    params.marginStart = startMargin
+                }
+                if (endMargin > 0) {
+                    params.marginEnd = endMargin
+                }
+            }
+
+            is FrameLayout.LayoutParams -> {
+                if (startMargin > 0) {
+                    params.marginStart = startMargin
+                }
+                if (endMargin > 0) {
+                    params.marginEnd = endMargin
+                }
+            }
+
+            else -> {}
+        }
+        dockBindings.rightActions.dockOrderAssistant.layoutParams = params
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())

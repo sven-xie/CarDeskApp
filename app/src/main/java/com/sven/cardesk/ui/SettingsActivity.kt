@@ -106,8 +106,12 @@ class SettingsActivity : AppCompatActivity() {
         // 因此先构造 Helper，布局绑定等到 ViewStub 装配完成后再取。
         appearanceHelper = AppearanceSettingsHelper(this) { appearanceSectionBinding }
         voiceAssistantHelper = VoiceAssistantSettingsHelper(this) { voiceSectionBinding }
-        orderAssistantHelper =
-            OrderAssistantSettingsHelper(this, { orderSectionBinding }, appListHelper)
+        orderAssistantHelper = OrderAssistantSettingsHelper(
+            this,
+            preferences,
+            { if (::orderSectionBinding.isInitialized) orderSectionBinding else null },
+            appListHelper
+        )
 
         appListHelper.load()
         scheduleDeferredSectionInflation()

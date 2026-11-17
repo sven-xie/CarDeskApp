@@ -1,9 +1,9 @@
 package com.sven.cardesk.ui.settings
 
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
-import com.sven.cardesk.ui.SettingsActivity
 import kotlinx.coroutines.launch
 
 /**
@@ -11,8 +11,9 @@ import kotlinx.coroutines.launch
  *
  * 快捷应用与订单助手都需要完整的应用列表，这里统一负责缓存加载、
  * 过期刷新以及刷新后的 UI 通知，避免两个 Helper 各自维护一份状态。
+ * 该 Helper 也用于桌面上的接单助手快捷设置弹窗，因此只依赖通用 Activity。
  */
-class SettingsAppListHelper(private val activity: SettingsActivity) {
+class SettingsAppListHelper(private val activity: AppCompatActivity) {
 
     private val repository by lazy { AppRepository.get(activity) }
     private val listeners = mutableListOf<() -> Unit>()

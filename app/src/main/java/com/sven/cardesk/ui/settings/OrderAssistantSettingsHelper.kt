@@ -9,46 +9,61 @@ import android.view.View
 import android.widget.EditText
 import android.widget.RadioGroup
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
+import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionOrderAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderTypes
-import com.sven.cardesk.ui.SettingsActivity
+import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.MultiAppPickerDialog
 import kotlinx.coroutines.launch
 
 /**
- * 订单助手设置分组。
+ * 接单助手设置分组。
  *
  * 负责各类开关、顶部提示样式、欢迎语、屏蔽应用、无障碍服务状态与帮助入口。
+ * 该 Helper 同时被设置页和桌面底部操作栏的快捷设置弹窗复用：
+ * - 设置页通过 `settings_section_order_assistant.xml` 绑定；
+ * - 桌面弹窗直接复用同一份布局和 Binding，保证两处 UI 与逻辑完全一致。
+ *
+ * 为避免在弹窗反复打开时重复注册监听，[setup] 会重新绑定当前视图，
+ * 但应用列表监听只注册一次；视图销毁后 [updateUi] 会自动跳过。
  */
 class OrderAssistantSettingsHelper(
-    activity: SettingsActivity,
-    bindingProvider: () -> SettingsSectionOrderAssistantBinding,
+    private val activity: AppCompatActivity,
+    private val preferences: DesktopPreferences,
+    private val bindingProvider: () -> SettingsSectionOrderAssistantBinding?,
     private val appList: SettingsAppListHelper
-) : SettingsSectionHelper(activity) {
+) {
 
-    private val binding: SettingsSectionOrderAssistantBinding by lazy(bindingProvider)
+    private var observingAppList = false
+    private var pendingMicrophoneResult: ((Boolean) -> Unit)? = null
 
     private val requestMicrophone =
         activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                preferences.orderAssistantVoiceInput = binding.orderAssistantVoiceSwitch.isChecked
-            } else {
-                preferences.orderAssistantVoiceInput = false
-                binding.orderAssistantVoiceSwitch.isChecked = false
-                toast(activity.getString(R.string.order_assistant_mic_denied))
-            }
-            updateUi()
+            pendingMicrophoneResult?.invoke(granted)
+            pendingMicrophoneResult = null
         }
 
+    /**
+     * 绑定当前视图并注册交互监听。
+     *
+     * 设置页只调用一次；桌面快捷设置弹窗每次打开时调用，绑定到新 inflate 的视图。
+     */
     fun setup() {
+        if (!observingAppList) {
+            observingAppList = true
+            appList.observe { updateUi() }
+        }
+        val binding = bindingProvider() ?: return
+
         binding.orderAssistantSwitch.isChecked = preferences.orderAssistantEnabled
         binding.orderAssistantAutoManageSwitch.isChecked =
             preferences.orderAssistantAutoManage
@@ -60,18 +75,14 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantMediaKeySwitch.isChecked =
             preferences.orderAssistantMediaKeyCompat
 
-        if (BuildConfig.DEBUG) {
-            binding.newOrderWarnContainer.visibility = View.VISIBLE
-        } else {
-            binding.newOrderWarnContainer.visibility = View.GONE
-        }
-
+        binding.newOrderWarnContainer.visibility =
+            if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
 
         binding.orderAssistantSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.orderAssistantEnabled = checked
             if (checked) {
                 if (preferences.orderAssistantVoiceInput && !hasMicrophonePermission()) {
-                    requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                    requestMicrophonePermission()
                 }
                 OrderAccessibilityHelper.ensureEnabled(activity)
                 toast(activity.getString(R.string.order_assistant_enabled_toast))
@@ -91,7 +102,7 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantVoiceSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked) {
                 if (!hasMicrophonePermission()) {
-                    requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                    requestMicrophonePermission()
                 } else {
                     preferences.orderAssistantVoiceInput = true
                     updateUi()
@@ -133,7 +144,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantHelp.setOnClickListener { showHelp() }
 
         updateUi()
-        appList.observe { updateUi() }
     }
 
     fun onResume() {
@@ -141,6 +151,7 @@ class OrderAssistantSettingsHelper(
     }
 
     private fun updateUi() {
+        val binding = bindingProvider() ?: return
         val enabled = preferences.orderAssistantEnabled
         val accessibilityEnabled = OrderAccessibilityHelper.isEnabled(activity)
         binding.orderAssistantAutoManageSwitch.isEnabled = enabled
@@ -283,9 +294,27 @@ class OrderAssistantSettingsHelper(
         )
     }
 
+    private fun requestMicrophonePermission() {
+        pendingMicrophoneResult = { granted ->
+            if (granted) {
+                preferences.orderAssistantVoiceInput = true
+            } else {
+                preferences.orderAssistantVoiceInput = false
+                bindingProvider()?.orderAssistantVoiceSwitch?.isChecked = false
+                toast(activity.getString(R.string.order_assistant_mic_denied))
+            }
+            updateUi()
+        }
+        requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
     private fun hasMicrophonePermission(): Boolean =
         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
+
+    private fun toast(message: String) {
+        ToastUtils.show(activity, message)
+    }
 
     private companion object {
         const val SWITCH_REFRESH_DELAY_MS = 500L

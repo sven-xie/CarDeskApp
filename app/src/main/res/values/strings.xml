@@ -135,6 +135,7 @@
     <string name="map_road_name_secondary">吕岭路</string>
 
     <string name="dock_settings">设置</string>
+    <string name="dock_order_assistant_settings">接单助手设置</string>
     <string name="dock_logo">MyCarDesk</string>
     <string name="dock_home">返回平板桌面</string>
     <string name="floating_bubble_desc">返回车小伴首页</string>

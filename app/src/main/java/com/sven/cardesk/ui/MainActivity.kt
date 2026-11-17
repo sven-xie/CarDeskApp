@@ -37,6 +37,7 @@ import com.sven.cardesk.ui.main.PerformanceStatus
 import com.sven.cardesk.ui.main.TopBarUiManager
 import com.sven.cardesk.ui.main.WindowUiManager
 import com.sven.cardesk.ui.permission.PermissionGuideController
+import com.sven.cardesk.ui.settings.OrderAssistantQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.voice.VoiceAssistantService
 import kotlinx.coroutines.launch
@@ -61,6 +62,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     private lateinit var appDrawerUi: AppDrawerController
     private lateinit var monitorManager: DesktopMonitorManager
     private lateinit var permissionGuide: PermissionGuideController
+    private lateinit var orderAssistantQuickSettings: OrderAssistantQuickSettingsDialog
 
     private val mainEventHelper by lazy { MainEventHelper() }
 
@@ -89,6 +91,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         setContentView(binding.root)
 
         preferences = DesktopPreferences(this)
+        orderAssistantQuickSettings = OrderAssistantQuickSettingsDialog(this, preferences)
         backgroundController = DesktopBackgroundController(
             this,
             binding.backgroundImage,
@@ -150,6 +153,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
 
         windowUi.onResume()
+        orderAssistantQuickSettings.onResume()
         OrderAssistantEngine.start(this)
         if (preferences.voiceAssistantEnabled) {
             VoiceAssistantService.start(this)
@@ -355,6 +359,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         actionBarUi.onRequestAppDrawer = { appDrawerUi.openForNextWindow() }
         actionBarUi.onLaunchApp = { app -> appDrawerUi.launchApp(app) }
         actionBarUi.onReturnHome = { openSystemHome() }
+        actionBarUi.onOrderAssistantSettings = { orderAssistantQuickSettings.show() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
     }
