@@ -9,24 +9,30 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import com.sven.cardesk.R
+import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
-import com.sven.cardesk.ui.SettingsActivity
+import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
 
 /**
  * 语音助手设置分组：开关、自定义唤醒词、唤醒灵敏度、唤醒应答与悬浮窗权限。
+ *
+ * 该 Helper 同时被设置页和桌面底部操作栏的快捷设置弹窗复用：
+ * - 设置页通过 `settings_section_voice_assistant.xml` 绑定；
+ * - 桌面弹窗直接复用同一份布局和 Binding，保证两处 UI 与逻辑完全一致。
+ * 视图销毁后各更新方法会自动跳过，弹窗关闭后不会持有失效的 Binding。
  */
 class VoiceAssistantSettingsHelper(
-    activity: SettingsActivity,
-    bindingProvider: () -> SettingsSectionVoiceAssistantBinding
-) : SettingsSectionHelper(activity) {
-
-    private val binding: SettingsSectionVoiceAssistantBinding by lazy(bindingProvider)
+    private val activity: AppCompatActivity,
+    private val preferences: DesktopPreferences,
+    private val bindingProvider: () -> SettingsSectionVoiceAssistantBinding?
+) {
 
     private val requestMicrophone = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -35,12 +41,18 @@ class VoiceAssistantSettingsHelper(
             VoiceAssistantService.start(activity)
         } else {
             preferences.voiceAssistantEnabled = false
-            binding.voiceAssistantSwitch.isChecked = false
+            bindingProvider()?.voiceAssistantSwitch?.isChecked = false
             toast(activity.getString(R.string.settings_voice_assistant_mic_missing))
         }
     }
 
+    /**
+     * 绑定当前视图并注册交互监听。
+     *
+     * 设置页只调用一次；桌面快捷设置弹窗每次打开时调用，绑定到新 inflate 的视图。
+     */
     fun setup() {
+        val binding = bindingProvider() ?: return
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         binding.voiceAssistantTtsSwitch.isChecked = preferences.voiceAssistantTtsReply
 
@@ -63,12 +75,13 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantOverlayButton.setOnClickListener {
             openOverlayPermission()
         }
-        setupSensitivity()
+        setupSensitivity(binding)
         updateWakeWordUi()
         updateOverlayUi()
     }
 
     fun onResume() {
+        val binding = bindingProvider() ?: return
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         binding.voiceAssistantTtsSwitch.isChecked = preferences.voiceAssistantTtsReply
         updateWakeWordUi()
@@ -132,12 +145,12 @@ class VoiceAssistantSettingsHelper(
     }
 
     private fun updateWakeWordUi() {
-        binding.voiceAssistantWakeWordValue.text = preferences.voiceAssistantWakeWord
+        bindingProvider()?.voiceAssistantWakeWordValue?.text = preferences.voiceAssistantWakeWord
     }
 
     // ---------------------------------------------------------------- 灵敏度
 
-    private fun setupSensitivity() {
+    private fun setupSensitivity(binding: SettingsSectionVoiceAssistantBinding) {
         binding.voiceAssistantSensitivitySeek.apply {
             min = VoiceAssistantConfig.MIN_WAKE_SENSITIVITY
             max = VoiceAssistantConfig.MAX_WAKE_SENSITIVITY
@@ -168,7 +181,7 @@ class VoiceAssistantSettingsHelper(
     }
 
     private fun updateSensitivityLabel(level: Int) {
-        binding.voiceAssistantSensitivityValue.text =
+        bindingProvider()?.voiceAssistantSensitivityValue?.text =
             activity.getString(R.string.settings_voice_assistant_sensitivity_value, level)
     }
 
@@ -183,6 +196,7 @@ class VoiceAssistantSettingsHelper(
     }
 
     private fun updateOverlayUi() {
+        val binding = bindingProvider() ?: return
         val granted = Settings.canDrawOverlays(activity)
         binding.voiceAssistantOverlayStatus.setText(
             if (granted) R.string.settings_voice_assistant_overlay_granted
@@ -205,6 +219,10 @@ class VoiceAssistantSettingsHelper(
                     toast(activity.getString(R.string.settings_voice_assistant_overlay_denied))
                 }
             }
+    }
+
+    private fun toast(message: String) {
+        ToastUtils.show(activity, message)
     }
 
     private companion object {

@@ -73,6 +73,7 @@ class ActionBarUiManager(
     var onLaunchApp: ((AppInfo) -> Unit)? = null
     var onReturnHome: (() -> Unit)? = null
     var onOrderAssistantSettings: (() -> Unit)? = null
+    var onVoiceAssistantSettings: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
@@ -161,9 +162,11 @@ class ActionBarUiManager(
             resizeView(dockBindings.media.dockNext, 40, 40, scale)
             resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 44, 44, scale)
+            resizeView(dockBindings.rightActions.dockVoiceAssistant, 44, 44, scale)
             resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
 
             marginView(dockBindings.rightActions.dockOrderAssistant, 0, 10, scale)
+            marginView(dockBindings.rightActions.dockVoiceAssistant, 0, 10, scale)
 
             dockDividerList.forEach { divider ->
                 (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
@@ -251,6 +254,10 @@ class ActionBarUiManager(
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockOrderAssistant.imageTintList =
             ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockVoiceAssistant.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockVoiceAssistant.imageTintList =
+            ColorStateList.valueOf(iconColor)
     }
 
     // ------------------------------------------------------------ Dock 模块
@@ -327,6 +334,11 @@ class ActionBarUiManager(
             AnalyticsTracker.track("order_assistant_settings_click")
             AppLog.logI("ActionBarUiManager 点击接单助手设置按钮")
             onOrderAssistantSettings?.invoke()
+        }
+        dockBindings.rightActions.dockVoiceAssistant.setOnClickListener {
+            AnalyticsTracker.track("voice_assistant_settings_click")
+            AppLog.logI("ActionBarUiManager 点击语音助手设置按钮")
+            onVoiceAssistantSettings?.invoke()
         }
         dockBindings.rightActions.dockSettings.setOnClickListener {
             AnalyticsTracker.track("settings_click")
@@ -722,6 +734,7 @@ class ActionBarUiManager(
             if (view == dockBindings.controls.dockMenu
                 || view == dockBindings.rightActions.dockSettings
                 || view == dockBindings.rightActions.dockOrderAssistant
+                || view == dockBindings.rightActions.dockVoiceAssistant
             ) {
                 view.background?.let {
                     val iconSize = min(params.width, params.height) / 4F

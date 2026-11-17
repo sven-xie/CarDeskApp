@@ -105,7 +105,11 @@ class SettingsActivity : AppCompatActivity() {
         // 外观 / 语音 / 接单助手需要在 onStart 之前注册 ActivityResult，
         // 因此先构造 Helper，布局绑定等到 ViewStub 装配完成后再取。
         appearanceHelper = AppearanceSettingsHelper(this) { appearanceSectionBinding }
-        voiceAssistantHelper = VoiceAssistantSettingsHelper(this) { voiceSectionBinding }
+        voiceAssistantHelper = VoiceAssistantSettingsHelper(
+            this,
+            preferences,
+            { if (::voiceSectionBinding.isInitialized) voiceSectionBinding else null }
+        )
         orderAssistantHelper = OrderAssistantSettingsHelper(
             this,
             preferences,
