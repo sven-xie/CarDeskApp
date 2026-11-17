@@ -481,7 +481,7 @@ internal class OrderResultManager(
 
         if (newOrder) {
             AppLog.logI("OrderAssistantEngine 检测到新订单 pkg=$packageName，暂停其他平台听单")
-            window.showOrderAssistantTip("接单助手 · 新订单，已暂停其他平台听单", true)
+            window.showOrderAssistantTip("接单助手 · 新订单，暂停其他平台听单", true)
             playNewOrderTtsIfNeeded(window)
         }
 
@@ -811,13 +811,10 @@ internal class OrderResultManager(
     }
 
     private fun playNewOrderTtsIfNeeded(window: OrderAssistantWindow) {
-        if (!OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) return
         val now = System.currentTimeMillis()
         if (now - lastNewOrderTtsAt < NEW_ORDER_TTS_COOLDOWN_MS) return
         lastNewOrderTtsAt = now
-        MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
-        OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = false
-        EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
+        EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(2))
     }
 
     private companion object {

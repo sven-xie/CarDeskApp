@@ -5,11 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.text.InputType
+import android.view.View
 import android.widget.EditText
 import android.widget.RadioGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.SettingsSectionOrderAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
@@ -57,6 +59,13 @@ class OrderAssistantSettingsHelper(
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
         binding.orderAssistantMediaKeySwitch.isChecked =
             preferences.orderAssistantMediaKeyCompat
+
+        if (BuildConfig.DEBUG) {
+            binding.newOrderWarnContainer.visibility = View.VISIBLE
+        } else {
+            binding.newOrderWarnContainer.visibility = View.GONE
+        }
+
 
         binding.orderAssistantSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.orderAssistantEnabled = checked

@@ -37,14 +37,11 @@ object MySpeedMonitor : LocationListener {
     private const val UPDATE_INTERVAL_MS = 1_000L
     private const val PARKED_SPEED_THRESHOLD_KMH = 1.0f
     private const val MOVING_SPEED_THRESHOLD_KMH = 3.0f
-    private const val PARKED_DURATION_MS = 5 * 60 * 1_000L
+    private const val PARKED_DURATION_MS = 3 * 60 * 1_000L
 
     /** 车速 / 停车状态监听。 */
     interface Listener {
-        fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
-
-        /** 停车达到阈值并已自动开启来单语音提示。 */
-        fun onParkedTimeout() = Unit
+        fun onSpeedChanged(speedKmh: Float) = Unit
     }
 
     private val listeners = CopyOnWriteArrayList<Listener>()
@@ -138,8 +135,7 @@ object MySpeedMonitor : LocationListener {
         // GPS 速度单位是 m/s，转换为 km/h。
         val speedKmh = (location.speed * 3.6f).coerceAtLeast(0f)
         TrafficLightManager.onLocationChangedInternal(location)
-        val distanceKm = TrafficLightManager.getDistanceKm()
-        handleSpeed(speedKmh, distanceKm)
+        handleSpeed(speedKmh)
     }
 
     @Deprecated("Deprecated in Java", ReplaceWith("Unit"))
@@ -158,10 +154,10 @@ object MySpeedMonitor : LocationListener {
 
     // ---------------------------------------------------------------- 停车检测
 
-    private fun handleSpeed(speedKmh: Float, distanceKm: Double) {
+    private fun handleSpeed(speedKmh: Float) {
         val now = SystemClock.elapsedRealtime()
         currentSpeedKmh = speedKmh
-        listeners.forEach { it.onSpeedChanged(speedKmh, distanceKm) }
+        listeners.forEach { it.onSpeedChanged(speedKmh) }
 
         if (parkedSince == 0L) {
             if (speedKmh <= PARKED_SPEED_THRESHOLD_KMH) {
@@ -174,8 +170,11 @@ object MySpeedMonitor : LocationListener {
 
         // 已进入停车状态时使用更高的行驶阈值，避免 GPS 偶尔抖动导致 5 分钟计时被重置。
         if (speedKmh > MOVING_SPEED_THRESHOLD_KMH) {
-            resetParking()
             AppLog.logI("$TAG 车辆开始行驶 speed=${"%.2f".format(speedKmh)}km/h")
+            if (parkedNotified) {
+                EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(-1))
+            }
+            resetParking()
             return
         }
 
@@ -187,21 +186,7 @@ object MySpeedMonitor : LocationListener {
         if (!parkedNotified && now - parkedSince >= parkTime) {
             parkedNotified = true
             AppLog.logI("$TAG 停车已满 5 分钟，自动开启来单语音提示")
-            enableNewOrderTts()
-            listeners.forEach { it.onParkedTimeout() }
-        }
-    }
-
-    private fun enableNewOrderTts() {
-        val context = appContext ?: return
-        mainHandler.post {
-            if (OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) {
-                AppLog.logI("$TAG 来单语音提示已开启，无需重复开启")
-                return@post
-            }
-            OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = true
             EventBus.getDefault().post(OrderAssistantNewOrderWarnEvent(1))
-            AppLog.logI("$TAG 已自动打开 orderAssistantNewOrderTts")
         }
     }
 

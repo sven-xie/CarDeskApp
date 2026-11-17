@@ -116,9 +116,11 @@ class DesktopMonitorManager(
     private var lastSpeedDistanceKm = Double.NaN
 
     private val speedListener = object : MySpeedMonitor.Listener {
-        override fun onSpeedChanged(speedKmh: Float, distanceKm: Double) {
+        override fun onSpeedChanged(speedKmh: Float) {
             val distance = TrafficLightManager.getDistanceKm()
-            if (speedKmh == lastSpeedKmh && distance == lastSpeedDistanceKm) return
+            if (speedKmh == lastSpeedKmh && distance == lastSpeedDistanceKm) {
+                return
+            }
             lastSpeedKmh = speedKmh
             lastSpeedDistanceKm = distance
             workerHandler.post {

@@ -36,6 +36,9 @@ class MainEventHelper {
         when (status) {
 
             1 -> {
+                if (OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) {
+                    return
+                }
                 AppDialogManager.showConfirm(
                     activity,
                     AppDialogConfig(
@@ -55,6 +58,11 @@ class MainEventHelper {
             }
 
             2 -> {
+                if (!OrderAccessibilityHelper.orderAssistantNewOrderWarnTips) {
+                    return
+                }
+                MyMediaTTSHelper.play(MyMediaTTSHelper.TYPE_NEW_ORDER)
+                OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = false
                 AppDialogManager.dismiss("OrderAssistantNewOrderWarn_scan_dialog")
                 AppDialogManager.showConfirm(
                     activity,
@@ -74,6 +82,8 @@ class MainEventHelper {
             else -> {
                 AppDialogManager.dismiss("OrderAssistantNewOrderWarn_scan_dialog")
                 AppDialogManager.dismiss("OrderAssistantNewOrderWarn_warn_dialog")
+                OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = false
+                MyMediaTTSHelper.stop()
             }
         }
     }
