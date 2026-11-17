@@ -1,0 +1,439 @@
+package com.sven.cardesk.voice
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.location.CityResolver
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.theme.ThemeController
+import com.sven.cardesk.core.transport.TransportArrivalData
+import com.sven.cardesk.core.transport.TransportArrivalRepository
+import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
+
+/** 语音快捷指令执行结果。 */
+data class VoiceQuickCommandResult(
+    val reply: String,
+    /** 关闭语音助手时，等 TTS 播报完再停止服务，避免打断“已关闭”。 */
+    val stopVoiceAssistant: Boolean = false,
+    val transport: TransportArrivalData? = null,
+    val transportCity: String? = null,
+    val transportType: String? = null,
+    val transportError: String? = null,
+)
+
+/**
+ * 桌面 UI 与语音快捷指令之间的桥。
+ *
+ * 语音助手运行在 Service 中，打开 / 关闭窗口应用需要桌面侧的应用列表与窗口管理器，
+ * MainActivity 注册这些能力；没有桌面实例时返回友好提示而不是崩溃。
+ */
+object VoiceQuickCommandUiBridge {
+
+    interface Handler {
+        suspend fun openApp(query: String): String
+        suspend fun closeApp(query: String): String
+    }
+
+    @Volatile
+    var handler: Handler? = null
+}
+
+/**
+ * 语音助手快捷指令管理器。
+ *
+ * 识别文本先经过这里：命中快捷指令时直接执行本地动作（音乐、音量、窗口、主题、
+ * 开关、接单助手动作、航班 / 列车到站），不再请求大模型；未命中才交给 AI 对话。
+ */
+class VoiceQuickCommandManager(
+    private val context: Context,
+    private val scope: CoroutineScope
+) {
+
+    private val preferences = DesktopPreferences(context)
+    private val audioManager by lazy { context.getSystemService(AudioManager::class.java) }
+
+    /**
+     * 尝试处理一条识别文本。
+     *
+     * @return true 表示已命中快捷指令，[callback] 会在动作完成后回调结果；
+     *         false 表示不是快捷指令，应继续走大模型。
+     */
+    fun handle(text: String, callback: (VoiceQuickCommandResult) -> Unit): Boolean {
+        val normalized = normalize(text)
+        if (normalized.isBlank()) return false
+
+        // 航班 / 列车信息是异步接口，命中后立即返回。
+        if (isTransportCommand(normalized, "航班")) {
+            fetchTransport(TransportArrivalRepository.TYPE_FLIGHT, callback)
+            return true
+        }
+        if (isTransportCommand(normalized, "列车") || isTransportCommand(normalized, "火车")) {
+            fetchTransport(TransportArrivalRepository.TYPE_TRAIN, callback)
+            return true
+        }
+
+        // 接单助手动作。
+        val orderReply = handleOrderAssistantAction(normalized)
+        if (orderReply != null) {
+            callback(VoiceQuickCommandResult(orderReply))
+            return true
+        }
+
+        // 音乐播放控制。
+        handleMusic(normalized)?.let {
+            callback(VoiceQuickCommandResult(it))
+            return true
+        }
+
+        // 音量控制。
+        handleVolume(normalized)?.let {
+            callback(VoiceQuickCommandResult(it))
+            return true
+        }
+
+        // 主题切换。
+        handleTheme(normalized)?.let {
+            callback(VoiceQuickCommandResult(it))
+            return true
+        }
+
+        // 开关类指令（必须放在“打开 XX 应用”之前）。
+        handleSwitch(normalized)?.let { result ->
+            callback(result)
+            return true
+        }
+
+        // 窗口应用打开 / 关闭。
+        if (handleAppCommand(normalized, callback)) return true
+
+        return false
+    }
+
+    // ---------------------------------------------------------------- 音乐 / 音量 / 主题
+
+    private fun handleMusic(text: String): String? = when {
+        text.contains("上一曲") || text.contains("上一首") -> {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "已切换到上一曲"
+        }
+
+        text.contains("下一曲") || text.contains("下一首") -> {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            "已切换到下一曲"
+        }
+
+        text == "暂停" || text.contains("暂停播放") || text.contains("暂停音乐") -> {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            "已暂停播放"
+        }
+
+        text == "播放" || text.contains("继续播放") || text.contains("播放音乐") -> {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            "已继续播放"
+        }
+
+        else -> null
+    }
+
+    private fun handleVolume(text: String): String? {
+        val up = text.contains("大声") || text.contains("调大音量") ||
+                text.contains("调高音量") || text.contains("音量大") ||
+                text.contains("音量高") || text.contains("声音大")
+        val down = text.contains("小声") || text.contains("调小音量") ||
+                text.contains("调低音量") || text.contains("音量小") ||
+                text.contains("音量低") || text.contains("声音小")
+        if (!up && !down && !text.contains("音量") && !text.contains("声音")) return null
+
+        val manager = audioManager ?: return "当前设备不支持音量控制"
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        if (up) {
+            manager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_RAISE,
+                AudioManager.FLAG_SHOW_UI
+            )
+        } else if (down) {
+            manager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_LOWER,
+                AudioManager.FLAG_SHOW_UI
+            )
+        } else {
+            val percent = parseVolumePercent(text)
+                ?: return "请告诉我音量要调到多少"
+            val target = (max * percent / 100f).roundToInt().coerceIn(0, max)
+            manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+            return "音量已调到${percent}%"
+        }
+        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val percent = (current * 100f / max).roundToInt()
+        return if (up) "音量已调高到${percent}%" else "音量已调低到${percent}%"
+    }
+
+    private fun parseVolumePercent(text: String): Int? {
+        Regex("(\\d{1,3})").find(text)?.value?.toIntOrNull()?.let {
+            return it.coerceIn(0, 100)
+        }
+        if (text.contains("一百")) return 100
+        val digits = mapOf(
+            '零' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
+            '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9
+        )
+        val tenIndex = text.indexOf('十')
+        if (tenIndex >= 0) {
+            val tens = if (tenIndex == 0) {
+                1
+            } else {
+                digits[text[tenIndex - 1]] ?: return null
+            }
+            val ones = if (tenIndex + 1 < text.length) {
+                digits[text[tenIndex + 1]] ?: 0
+            } else {
+                0
+            }
+            return (tens * 10 + ones).coerceIn(0, 100)
+        }
+        val numbers = text.mapNotNull { digits[it] }
+        return numbers.joinToString("").toIntOrNull()?.coerceIn(0, 100)
+    }
+
+    private fun handleTheme(text: String): String? = when {
+        text.contains("白天") || text.contains("日间") || text.contains("浅色") -> {
+            ThemeController.setDarkTheme(context, false)
+            "已切换到白天模式"
+        }
+
+        text.contains("夜晚") || text.contains("夜间") || text.contains("深色") -> {
+            ThemeController.setDarkTheme(context, true)
+            "已切换到夜晚模式"
+        }
+
+        else -> null
+    }
+
+    // ---------------------------------------------------------------- 开关
+
+    private fun handleSwitch(text: String): VoiceQuickCommandResult? {
+        val enablePrefixes = listOf("打开", "开启", "开")
+        val disablePrefixes = listOf("关闭", "关掉", "关")
+        val enable = enablePrefixes.firstOrNull { text.startsWith(it) }
+        val disable = disablePrefixes.firstOrNull { text.startsWith(it) }
+        val prefix = enable ?: disable ?: return null
+        val target = text.removePrefix(prefix).lowercase()
+        val on = enable != null
+
+        return when (target) {
+            "接单助手" -> {
+                preferences.orderAssistantEnabled = on
+                if (on) {
+                    OrderAccessibilityHelper.ensureEnabled(context)
+                    OrderAssistantEngine.refreshConfig()
+                } else {
+                    OrderAssistantEngine.onAssistantDisabled()
+                }
+                VoiceQuickCommandResult(
+                    if (on) "接单助手已开启" else "接单助手已关闭"
+                )
+            }
+
+            "语音助手" -> {
+                preferences.voiceAssistantEnabled = on
+                if (on) {
+                    VoiceAssistantService.start(context)
+                    VoiceQuickCommandResult("语音助手已开启")
+                } else {
+                    VoiceQuickCommandResult(
+                        "语音助手已关闭",
+                        stopVoiceAssistant = true
+                    )
+                }
+            }
+
+            "蓝牙" -> VoiceQuickCommandResult(setBluetooth(on))
+
+            "wifi", "wi-fi", "无线网络", "无线网" -> VoiceQuickCommandResult(setWifi(on))
+
+            else -> null
+        }
+    }
+
+    private fun setBluetooth(enable: Boolean): String {
+        val adapter = runCatching {
+            context.getSystemService(BluetoothManager::class.java)?.adapter
+        }.getOrNull() ?: BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null) return "当前设备不支持蓝牙"
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            val enabled = runCatching {
+                @Suppress("DEPRECATION")
+                if (enable) adapter.enable() else adapter.disable()
+            }.getOrDefault(false)
+            if (enabled) return if (enable) "正在打开蓝牙" else "正在关闭蓝牙"
+        }
+        openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+        return if (enable) "请在设置中打开蓝牙" else "请在设置中关闭蓝牙"
+    }
+
+    private fun setWifi(enable: Boolean): String {
+        val manager = context.applicationContext.getSystemService(WifiManager::class.java)
+        if (manager == null) {
+            openSystemSettings(Settings.ACTION_WIFI_SETTINGS)
+            return "请在设置中打开 WiFi"
+        }
+        @Suppress("DEPRECATION")
+        val enabled = runCatching {
+            manager.setWifiEnabled(enable)
+        }.getOrDefault(false)
+        if (enabled) return if (enable) "正在打开 WiFi" else "正在关闭 WiFi"
+        openSystemSettings(Settings.ACTION_WIFI_SETTINGS)
+        return if (enable) "请在设置中打开 WiFi" else "请在设置中关闭 WiFi"
+    }
+
+    private fun openSystemSettings(action: String) {
+        runCatching {
+            context.startActivity(
+                Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            AppLog.logW("VoiceQuickCommandManager 打开系统设置失败：${it.message}")
+        }
+    }
+
+    // ---------------------------------------------------------------- 窗口应用
+
+    private fun handleAppCommand(
+        text: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ): Boolean {
+        val openPrefix = listOf("打开", "开启", "启动").firstOrNull {
+            text.startsWith(it)
+        }
+        val closePrefix = listOf("关闭", "退出", "关掉").firstOrNull {
+            text.startsWith(it)
+        }
+        val prefix = openPrefix ?: closePrefix ?: return false
+        val open = openPrefix != null
+        val query = text.removePrefix(prefix)
+            .removeSuffix("应用")
+            .removeSuffix("app")
+            .removeSuffix("APP")
+            .trim()
+        if (query.isBlank()) return false
+
+        val handler = VoiceQuickCommandUiBridge.handler
+        if (handler == null) {
+            callback(VoiceQuickCommandResult("桌面未就绪，请先打开车小伴"))
+            return true
+        }
+        scope.launch {
+            val reply = runCatching {
+                if (open) handler.openApp(query) else handler.closeApp(query)
+            }.getOrElse {
+                AppLog.logW("VoiceQuickCommandManager 窗口操作失败：${it.message}")
+                if (open) "打开${query}失败" else "关闭${query}失败"
+            }
+            callback(VoiceQuickCommandResult(reply))
+        }
+        return true
+    }
+
+    // ---------------------------------------------------------------- 接单助手动作
+
+    private fun handleOrderAssistantAction(text: String): String? = when (text) {
+        "开始听单", "开始听", "开始单" -> OrderAssistantEngine.executeVoiceCommand("开始听单")
+        "停止听单", "停止听", "停止单" -> OrderAssistantEngine.executeVoiceCommand("停止听单")
+        "确认行程", "确认订单" -> OrderAssistantEngine.executeVoiceCommand("确认行程")
+        "结束行程", "结束订单" -> OrderAssistantEngine.executeVoiceCommand("结束行程")
+        else -> null
+    }
+
+    // ---------------------------------------------------------------- 航班 / 列车
+
+    private fun fetchTransport(
+        type: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ) {
+        scope.launch {
+            val city = CityResolver.resolveCity(context)
+            val result = withTimeoutOrNull(TRANSPORT_TIMEOUT_MS) {
+                TransportArrivalRepository.fetch(context, city, type)
+            }
+            val data = result?.getOrNull()
+            val isFlight = type == TransportArrivalRepository.TYPE_FLIGHT
+            if (data != null) {
+                callback(
+                    VoiceQuickCommandResult(
+                        reply = if (isFlight) {
+                            "已找到${city}最新的航班到站信息"
+                        } else {
+                            "已找到${city}最新的列车到站信息"
+                        },
+                        transport = data.copy(type = type),
+                        transportCity = city,
+                        transportType = type
+                    )
+                )
+            } else {
+                callback(
+                    VoiceQuickCommandResult(
+                        reply = if (isFlight) {
+                            "暂时无法获取航班到站信息，请稍后再试"
+                        } else {
+                            "暂时无法获取列车到站信息，请稍后再试"
+                        },
+                        transportCity = city,
+                        transportType = type,
+                        transportError = result?.exceptionOrNull()?.message
+                            ?: "请求超时，请检查网络后重试"
+                    )
+                )
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 工具
+
+    private fun dispatchMediaKey(keyCode: Int): Boolean {
+        val manager = audioManager ?: return false
+        manager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        manager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        return true
+    }
+
+    private fun normalize(text: String): String = text
+        .trim()
+        .replace(Regex("[\\s，。！？、,.!?；;：:\"'“”‘’（）()]"), "")
+        .replace(Regex("^(请|麻烦|帮我|帮忙|给我)+"), "")
+        .replace(Regex("(一下|吧)$"), "")
+
+    /** 只匹配“航班信息 / 查航班 / 航班到站”等明确指令，避免误伤“打开航班管家”等应用名。 */
+    private fun isTransportCommand(text: String, keyword: String): Boolean =
+        text == keyword ||
+                text == "${keyword}信息" ||
+                text == "查${keyword}" ||
+                text.contains("${keyword}到站") ||
+                text.contains("${keyword}动态")
+
+    private companion object {
+        const val TRANSPORT_TIMEOUT_MS = 20_000L
+    }
+}

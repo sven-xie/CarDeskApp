@@ -521,6 +521,31 @@ internal class OrderResultManager(
         )
     }
 
+    /**
+     * 语音快捷指令：点击指定状态窗口的主按钮。
+     *
+     * 停止听单 / 开始听单 / 结束行程等动作复用自动化的 [clickPoint]，
+     * 保证滑动按钮、二次确认与后续 OCR 校验行为一致。
+     *
+     * @return 发起点击的窗口数量。
+     */
+    fun clickMainButtonForTypes(types: Set<Int>): Int {
+        if (!host.isAssistantActive()) return 0
+        var count = 0
+        for (window in host.driverWindows()) {
+            if (host.isDisabled(window)) continue
+            val state = host.stateOf(window) ?: continue
+            val type = synchronized(state) { state.type }
+            if (type !in types) continue
+            val rect = synchronized(state) { Rect(state.mainRect) }
+            if (rect.width() <= 0 || rect.height() <= 0) continue
+            clickPoint(window, state, rect, typeOverride = type)
+            count++
+        }
+        AppLog.logI("OrderAssistant 语音快捷动作 types=$types count=$count")
+        return count
+    }
+
     /** 媒体键双击确认当前订单。 */
     fun autoConfirmCurrentOrder() {
         if (!host.isAssistantActive()) return

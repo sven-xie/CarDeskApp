@@ -21,6 +21,8 @@ import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.core.weather.WeatherInfo
+import com.sven.cardesk.data.AppInfo
+import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -41,7 +43,10 @@ import com.sven.cardesk.ui.settings.OrderAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.VoiceAssistantQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.voice.VoiceQuickCommandUiBridge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 桌面主界面。
@@ -50,7 +55,8 @@ import kotlinx.coroutines.launch
  * 具体 UI 逻辑分别由标题栏 / 窗口 / 操作栏三个管理类处理，
  * 所有定时检测统一由 [DesktopMonitorManager] 在单一线程中调度。
  */
-class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
+class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
+    VoiceQuickCommandUiBridge.Handler {
 
     private var privacyReady = false
     private lateinit var binding: ActivityMainBinding
@@ -262,6 +268,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
     override fun onDestroy() {
         super.onDestroy()
         AppUpdatePrompt.onActivityDestroyed(this)
+        if (VoiceQuickCommandUiBridge.handler === this) {
+            VoiceQuickCommandUiBridge.handler = null
+        }
         if (!privacyReady) return
         OrderAssistantEngine.stop()
         windowUi.release()
@@ -367,6 +376,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
         actionBarUi.onVoiceAssistantSettings = { voiceAssistantQuickSettings.show() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
+
+        VoiceQuickCommandUiBridge.handler = this
     }
 
     private fun setupBackNavigation() {
@@ -399,6 +410,48 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener {
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             VoiceAssistantService.start(this)
+        }
+    }
+
+    // ------------------------------------------------------------ 语音快捷指令桥
+
+    override suspend fun openApp(query: String): String {
+        val app = resolveVoiceApp(query) ?: return "没有找到${query}应用"
+        return withContext(Dispatchers.Main.immediate) {
+            if (windowUi.launchApp(app)) {
+                "正在打开${app.label}"
+            } else {
+                "${app.label}已经在窗口中打开"
+            }
+        }
+    }
+
+    override suspend fun closeApp(query: String): String {
+        val app = resolveVoiceApp(query) ?: return "没有找到${query}应用"
+        return withContext(Dispatchers.Main.immediate) {
+            if (windowUi.closeAppByPackage(app.packageName)) {
+                "已关闭${app.label}"
+            } else {
+                "${app.label}当前没有打开"
+            }
+        }
+    }
+
+    private suspend fun resolveVoiceApp(query: String): AppInfo? = withContext(Dispatchers.IO) {
+        val cached = appDrawerUi.apps
+        val apps = if (cached.isNotEmpty()) {
+            cached
+        } else {
+            AppRepository.get(this@MainActivity).loadCachedApps()
+        }
+        apps.firstOrNull {
+            it.label.equals(query, ignoreCase = true) ||
+                    it.packageName.equals(query, ignoreCase = true)
+        } ?: apps.firstOrNull {
+            it.label.contains(query, ignoreCase = true) ||
+                    it.packageName.contains(query, ignoreCase = true)
+        } ?: apps.firstOrNull {
+            query.contains(it.label, ignoreCase = true)
         }
     }
 

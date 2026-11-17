@@ -61,7 +61,7 @@ class VoiceAssistantQuickSettingsDialog(
         )
     }
 
-    /** 从悬浮窗权限等系统设置页返回时刷新弹窗内的授权状态。 */
+    /** 从系统设置等页面返回时刷新弹窗状态。 */
     fun onResume() {
         if (binding != null) {
             panel.onResume()

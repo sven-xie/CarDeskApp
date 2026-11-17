@@ -1,10 +1,6 @@
 package com.sven.cardesk.ui.settings
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.SeekBar
@@ -72,12 +68,8 @@ class VoiceAssistantSettingsHelper(
             preferences.voiceAssistantTtsReply = checked
         }
         binding.voiceAssistantWakeWordEdit.setOnClickListener { editWakeWord() }
-        binding.voiceAssistantOverlayButton.setOnClickListener {
-            openOverlayPermission()
-        }
         setupSensitivity(binding)
         updateWakeWordUi()
-        updateOverlayUi()
     }
 
     fun onResume() {
@@ -88,7 +80,6 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantSensitivitySeek.progress =
             preferences.voiceAssistantWakeSensitivity
         updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
-        updateOverlayUi()
     }
 
     // ---------------------------------------------------------------- 唤醒词
@@ -193,32 +184,6 @@ class VoiceAssistantSettingsHelper(
         ) {
             VoiceAssistantService.reload(activity)
         }
-    }
-
-    private fun updateOverlayUi() {
-        val binding = bindingProvider() ?: return
-        val granted = Settings.canDrawOverlays(activity)
-        binding.voiceAssistantOverlayStatus.setText(
-            if (granted) R.string.settings_voice_assistant_overlay_granted
-            else R.string.settings_voice_assistant_overlay_denied
-        )
-        binding.voiceAssistantOverlayButton.visibility =
-            if (granted) View.GONE else View.VISIBLE
-    }
-
-    private fun openOverlayPermission() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${activity.packageName}")
-        )
-        runCatching { activity.startActivity(intent) }
-            .onFailure {
-                runCatching {
-                    activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-                }.onFailure {
-                    toast(activity.getString(R.string.settings_voice_assistant_overlay_denied))
-                }
-            }
     }
 
     private fun toast(message: String) {

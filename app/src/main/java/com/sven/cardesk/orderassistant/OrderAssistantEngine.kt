@@ -203,6 +203,47 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     fun isAssistantEnabled(): Boolean = preferences?.orderAssistantEnabled == true
 
+    /**
+     * 语音快捷指令：直接执行接单助手动作，不经过大模型。
+     *
+     * 停止听单 / 开始听单 按当前窗口状态点击主按钮；确认行程复用媒体键确认逻辑；
+     * 结束行程点击行程中 / 到达终点页面的主按钮。
+     */
+    fun executeVoiceCommand(command: String): String {
+        if (!isAssistantActive()) {
+            return "接单助手未开启"
+        }
+        return when (command) {
+            "开始听单" -> {
+                val count = resultManager.clickMainButtonForTypes(
+                    setOf(OrderTypes.TYPE_LISTENING)
+                )
+                if (count > 0) "正在开始听单" else "当前没有可以听单的平台"
+            }
+
+            "停止听单" -> {
+                val count = resultManager.clickMainButtonForTypes(
+                    setOf(OrderTypes.TYPE_NEED_START_LISTEN)
+                )
+                if (count > 0) "正在停止听单" else "当前没有正在听单的平台"
+            }
+
+            "确认行程" -> {
+                resultManager.autoConfirmCurrentOrder()
+                "正在确认当前行程"
+            }
+
+            "结束行程" -> {
+                val count = resultManager.clickMainButtonForTypes(
+                    setOf(OrderTypes.TYPE_START_NEW_ORDER, OrderTypes.TYPE_ARRIVE_END)
+                )
+                if (count > 0) "正在结束当前行程" else "当前没有可结束的行程"
+            }
+
+            else -> "暂不支持该接单助手指令"
+        }
+    }
+
     fun refreshConfig() {
         val context = appContext ?: return
         if (isRunning() && isAssistantEnabled()) {
@@ -227,7 +268,8 @@ object OrderAssistantEngine : OrderAssistantHost {
         for (window in windows) {
             val packageName = window.orderPackageName
             if (!enabled || packageName == null || !OrderTypes.isDriverApp(packageName)) {
-                window.showOrderAssistantStatus(OrderTypes.TYPE_NONE,
+                window.showOrderAssistantStatus(
+                    OrderTypes.TYPE_NONE,
                     disabled = false,
                     enabled = false
                 )

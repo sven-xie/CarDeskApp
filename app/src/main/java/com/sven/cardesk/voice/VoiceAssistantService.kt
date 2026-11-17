@@ -23,6 +23,8 @@ import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.R
 import com.sven.cardesk.ai.AiTalkRepository
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.transport.TransportArrivalDialog
+import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +68,7 @@ class VoiceAssistantService : Service() {
     private lateinit var tts: VoiceAssistantTts
     private lateinit var island: VoiceAssistantIsland
     private lateinit var audioFocus: VoiceAudioFocus
+    private lateinit var quickCommands: VoiceQuickCommandManager
 
     private var state = State.IDLE
     private var suspendedByExternalMic = false
@@ -93,6 +96,7 @@ class VoiceAssistantService : Service() {
         tts = VoiceAssistantTts(this)
         island = VoiceAssistantIsland(this)
         audioFocus = VoiceAudioFocus(this)
+        quickCommands = VoiceQuickCommandManager(this, serviceScope)
         VoiceAssistantBus.addMicBusyListener(micBusyListener)
         tts.init()
         startForegroundCompat()
@@ -328,7 +332,51 @@ class VoiceAssistantService : Service() {
             scheduleResultDismiss()
             return
         }
-        startAiTalk(text.trim())
+        val commandText = text.trim()
+        state = State.THINKING
+        island.showThinking()
+        // 快捷指令直接执行本地动作 / 专用接口，命中后不再请求大模型。
+        val quickHandled = runCatching {
+            quickCommands.handle(commandText) { result -> onQuickCommandResult(result) }
+        }.onFailure {
+            AppLog.logW("VoiceAssistantService 快捷指令处理失败：${it.message}")
+        }.getOrDefault(false)
+        if (quickHandled) {
+            return
+        }
+        startAiTalk(commandText)
+    }
+
+    private fun onQuickCommandResult(result: VoiceQuickCommandResult) {
+        if (state != State.THINKING) return
+        result.transport?.let { data ->
+            TransportArrivalDialog.show(
+                this,
+                data,
+                result.transportCity.orEmpty()
+            )
+        }
+        if (result.transport == null && result.transportError != null) {
+            TransportArrivalDialog.showError(
+                this,
+                result.transportType == TransportArrivalRepository.TYPE_FLIGHT,
+                result.transportCity.orEmpty(),
+                result.transportError
+            )
+        }
+        state = State.RESULT
+        island.showResult(result.reply)
+        audioFocus.request()
+        tts.speak(result.reply) {
+            audioFocus.abandon()
+            if (result.stopVoiceAssistant) {
+                mainHandler.post { stopSelf() }
+                return@speak
+            }
+            if (state == State.RESULT) {
+                scheduleResultDismiss(VoiceAssistantConfig.AI_RESULT_HOLD_MS)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- AI 对话

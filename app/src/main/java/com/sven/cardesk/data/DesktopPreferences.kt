@@ -310,6 +310,13 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    /** 最近一次解析到的城市，用于航班 / 列车信息查询在定位失败时兜底。 */
+    var lastKnownCity: String
+        get() = preferences.getString(KEY_LAST_KNOWN_CITY, "")?.trim().orEmpty()
+        set(value) {
+            preferences.edit().putString(KEY_LAST_KNOWN_CITY, value.trim()).apply()
+        }
+
     var orderAssistantWelcomeText: String
         get() = preferences.getString(
             KEY_ORDER_ASSISTANT_WELCOME_TEXT,
@@ -464,6 +471,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =
             "order_assistant_disabled_packages"
         private const val KEY_VOICE_ASSISTANT_ENABLED = "voice_assistant_enabled"
+        private const val KEY_LAST_KNOWN_CITY = "last_known_city"
         private const val KEY_VOICE_ASSISTANT_TTS_REPLY = "voice_assistant_tts_reply"
         private const val KEY_VOICE_ASSISTANT_WAKE_WORD = "voice_assistant_wake_word"
         private const val KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY =

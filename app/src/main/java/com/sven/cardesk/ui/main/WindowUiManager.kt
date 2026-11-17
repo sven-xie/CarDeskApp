@@ -296,6 +296,15 @@ class WindowUiManager(
         return launchAppToWindow(requestNextWindowIndex(), app)
     }
 
+    /** 语音快捷指令：按包名关闭正在窗口中运行的 APP。 */
+    fun closeAppByPackage(packageName: String): Boolean {
+        val index = findOpenWindow(packageName)
+        if (index < 0) return false
+        clearWindow(index)
+        AppLog.logI("WindowUiManager 关闭应用窗口 pkg=$packageName index=$index")
+        return true
+    }
+
     fun requestNextWindowIndex(): Int {
         var emptyWindow = (0 until board.windowCount).firstOrNull {
             windowPackageAt(it).isNullOrBlank()

@@ -505,11 +505,23 @@
     <string name="settings_voice_assistant_engine">唤醒：本地 KWS 离线模型，播放视频 / 音乐时自动抑制回声并增强灵敏度；识别：华为在线（网络异常时切换 sherpa 本地），交互期间自动暂停媒体；AI 模型由服务端后台统一配置</string>
     <string name="settings_voice_assistant_tts">唤醒应答</string>
     <string name="settings_voice_assistant_tts_summary">唤醒后通过 TTS 播报“我在”，再开始识别</string>
-    <string name="settings_voice_assistant_overlay">悬浮窗权限</string>
-    <string name="settings_voice_assistant_overlay_granted">已授权</string>
-    <string name="settings_voice_assistant_overlay_denied">未授权，灵动岛无法在其他应用上显示</string>
-    <string name="settings_voice_assistant_overlay_button">去授权</string>
     <string name="settings_voice_assistant_mic_missing">请先授予麦克风权限</string>
+    <string name="voice_quick_commands_title">语音快捷指令</string>
+    <string name="voice_quick_commands_summary">以下指令会直接执行，不经过大模型；识别到后立即生效。</string>
+    <string name="voice_quick_commands_music_label">音乐</string>
+    <string name="voice_quick_commands_music">上一曲、下一曲、暂停、播放</string>
+    <string name="voice_quick_commands_volume_label">音量</string>
+    <string name="voice_quick_commands_volume">大声点、小声点、音量调到 50</string>
+    <string name="voice_quick_commands_window_label">窗口</string>
+    <string name="voice_quick_commands_window">打开微信、关闭微信、打开 XX 应用、关闭 XX 应用</string>
+    <string name="voice_quick_commands_theme_label">主题</string>
+    <string name="voice_quick_commands_theme">白天模式、夜晚模式</string>
+    <string name="voice_quick_commands_switch_label">开关</string>
+    <string name="voice_quick_commands_switch">打开 / 关闭接单助手、打开 / 关闭语音助手、打开蓝牙、打开 WiFi</string>
+    <string name="voice_quick_commands_order_label">接单助手</string>
+    <string name="voice_quick_commands_order">停止听单、开始听单、确认行程、结束行程、航班信息、列车信息</string>
+    <string name="transport_arrival_flight_title">航班到站信息 · %1$s</string>
+    <string name="transport_arrival_train_title">列车到站信息 · %1$s</string>
 
     <string name="voice_assistant_notification_channel">语音助手</string>
     <string name="voice_assistant_notification_title">语音助手</string>
