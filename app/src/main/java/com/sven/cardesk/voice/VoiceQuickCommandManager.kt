@@ -77,13 +77,11 @@ class VoiceQuickCommandManager(
         val normalized = normalize(text)
         if (normalized.isBlank()) return false
 
-        // 航班 / 列车信息是异步接口，命中后立即返回。
-        if (isTransportCommand(normalized, "航班")) {
-            fetchTransport(TransportArrivalRepository.TYPE_FLIGHT, callback)
-            return true
-        }
-        if (isTransportCommand(normalized, "列车") || isTransportCommand(normalized, "火车")) {
-            fetchTransport(TransportArrivalRepository.TYPE_TRAIN, callback)
+        // 航班 / 列车信息是异步接口，命中后立即返回；
+        // “厦门北站列车信息”“浦东机场航班信息”会把车站 / 机场一起带上。
+        val transportCommand = matchTransportCommand(normalized)
+        if (transportCommand != null) {
+            fetchTransport(transportCommand.first, transportCommand.second, callback)
             return true
         }
 
@@ -370,22 +368,25 @@ class VoiceQuickCommandManager(
 
     private fun fetchTransport(
         type: String,
+        place: String?,
         callback: (VoiceQuickCommandResult) -> Unit
     ) {
         scope.launch {
             val city = CityResolver.resolveCity(context)
             val result = withTimeoutOrNull(TRANSPORT_TIMEOUT_MS) {
-                TransportArrivalRepository.fetch(context, city, type)
+                TransportArrivalRepository.fetch(context, city, type, place)
             }
             val data = result?.getOrNull()
             val isFlight = type == TransportArrivalRepository.TYPE_FLIGHT
             if (data != null) {
+                // 服务端已经按当前城市解析出实际机场 / 车站，播报时优先用它。
+                val target = data.placeName?.takeIf { it.isNotBlank() } ?: city
                 callback(
                     VoiceQuickCommandResult(
                         reply = if (isFlight) {
-                            "已找到${city}最新的航班到站信息"
+                            "已找到${target}的航班到站信息"
                         } else {
-                            "已找到${city}最新的列车到站信息"
+                            "已找到${target}的列车到站信息"
                         },
                         transport = data.copy(type = type),
                         transportCity = city,
@@ -425,15 +426,43 @@ class VoiceQuickCommandManager(
         .replace(Regex("^(请|麻烦|帮我|帮忙|给我)+"), "")
         .replace(Regex("(一下|吧)$"), "")
 
-    /** 只匹配“航班信息 / 查航班 / 航班到站”等明确指令，避免误伤“打开航班管家”等应用名。 */
-    private fun isTransportCommand(text: String, keyword: String): Boolean =
-        text == keyword ||
-                text == "${keyword}信息" ||
-                text == "查${keyword}" ||
-                text.contains("${keyword}到站") ||
-                text.contains("${keyword}动态")
+    /**
+     * 解析“地点 + 航班 / 列车 + 信息”指令，返回类型与地点。
+     *
+     * 例：厦门北站列车信息 → train / 厦门北站；浦东机场航班信息 → flight / 浦东机场；
+     * 航班信息 → flight / null（使用当前城市默认机场）。
+     * 只匹配明确的信息查询后缀，避免误伤“打开航班管家”等应用名。
+     */
+    private fun matchTransportCommand(text: String): Pair<String, String?>? {
+        for ((type, keyword) in TRANSPORT_KEYWORDS) {
+            val index = text.lastIndexOf(keyword)
+            if (index < 0) continue
+            val suffix = text.substring(index + keyword.length)
+            if (suffix !in TRANSPORT_SUFFIXES) continue
+
+            val place = text.substring(0, index)
+                .replace(Regex("^(我想|我要|想|要|请|麻烦|帮我|帮忙)+"), "")
+                .replace(Regex("^(查一下|查询|查看|查|看看|看|播报)+"), "")
+                .removeSuffix("的")
+                .trim()
+            if (place.startsWith("打开") || place.startsWith("关闭")) continue
+            return type to place.ifBlank { null }
+        }
+        return null
+    }
 
     private companion object {
         const val TRANSPORT_TIMEOUT_MS = 20_000L
+
+        val TRANSPORT_KEYWORDS = listOf(
+            TransportArrivalRepository.TYPE_FLIGHT to "航班",
+            TransportArrivalRepository.TYPE_TRAIN to "列车",
+            TransportArrivalRepository.TYPE_TRAIN to "火车"
+        )
+
+        val TRANSPORT_SUFFIXES = setOf(
+            "", "信息", "到站", "动态", "查询", "情况", "实时",
+            "实时信息", "到站信息", "动态信息", "信息查询", "到站查询"
+        )
     }
 }

@@ -24,10 +24,19 @@ object TransportArrivalDialog {
         val items = data.items.orEmpty().take(MAX_ITEMS)
         if (items.isEmpty()) return
         val isFlight = data.type == TransportArrivalRepository.TYPE_FLIGHT
+        // 服务端会返回实际查询的机场 / 车站（上海浦东、厦门北站），优先展示它。
+        val place = data.placeName?.takeIf { it.isNotBlank() }
+            ?: data.airportName?.takeIf { it.isNotBlank() }
+            ?: data.city?.takeIf { it.isNotBlank() }
+            ?: city
         val title = context.getString(
-            if (isFlight) R.string.transport_arrival_flight_title
-            else R.string.transport_arrival_train_title,
-            data.city?.takeIf { it.isNotBlank() } ?: city
+            when {
+                isFlight && data.boardType == BOARD_TYPE_ARRIVALS ->
+                    R.string.transport_arrival_flight_board_title
+                isFlight -> R.string.transport_arrival_flight_title
+                else -> R.string.transport_arrival_train_title
+            },
+            place
         )
         AppLog.logI("TransportArrivalDialog 展示${if (isFlight) "航班" else "列车"}到站信息，共 ${items.size} 条")
 
@@ -55,6 +64,15 @@ object TransportArrivalDialog {
                     row.transportItemStatus.text = item.status.orEmpty()
                     row.transportItemStatus.visibility =
                         if (item.status.isNullOrBlank()) View.GONE else View.VISIBLE
+                    row.transportItemStatus.setTextColor(
+                        ContextCompat.getColor(
+                            context,
+                            statusColor(item.statusCode, item.delayedMinutes)
+                        )
+                    )
+                    row.transportItemDetail.text = item.detail.orEmpty()
+                    row.transportItemDetail.visibility =
+                        if (item.detail.isNullOrBlank()) View.GONE else View.VISIBLE
                     container.addView(
                         row.root,
                         LinearLayout.LayoutParams(
@@ -98,6 +116,15 @@ object TransportArrivalDialog {
         )
     }
 
+    /** 大屏状态颜色：取消红、已到达绿、延误橙、其余青色。 */
+    private fun statusColor(statusCode: String?, delayedMinutes: Int?): Int = when {
+        statusCode == "cancelled" -> R.color.accent_red
+        statusCode == "landed" -> R.color.order_status_green
+        (delayedMinutes ?: 0) > 0 -> R.color.accent_orange
+        else -> R.color.accent_cyan
+    }
+
+    private const val BOARD_TYPE_ARRIVALS = "arrivals"
     private const val MAX_ITEMS = 12
     private const val MAX_HEIGHT_RATIO = 0.65f
 }

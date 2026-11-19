@@ -20,13 +20,18 @@ object TransportArrivalRepository {
     suspend fun fetch(
         context: Context,
         city: String,
-        type: String
+        type: String,
+        place: String? = null
     ): Result<TransportArrivalData> = withContext(Dispatchers.IO) {
         runCatching {
             val token = LoginStore.token(context).orEmpty()
             val envelope = TransportArrivalApi.create().getTransportArrival(
                 token = token,
-                request = TransportArrivalRequest(city = city, type = type)
+                request = TransportArrivalRequest(
+                    city = city,
+                    type = type,
+                    place = place?.takeIf { it.isNotBlank() }
+                )
             )
             if (envelope.code != 200) {
                 error(envelope.msg?.takeIf { it.isNotBlank() } ?: "获取到站信息失败")
