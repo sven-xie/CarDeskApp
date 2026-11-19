@@ -39,6 +39,12 @@ object MyMediaTTSHelper {
     const val TYPE_ARRIVE_START_POS = "arrive_start_pos"
     const val TYPE_ARRIVE_END_POS = "arrive_end_pos"
 
+    /** 语音助手（小伴小伴）的播报，与接单助手共用 TTS 引擎但可独立停止。 */
+    const val TYPE_ASSISTANT = "assistant"
+
+    /** 语音助手唤醒应答“我在”，直接播放打包音频，不走 TTS 合成。 */
+    const val TYPE_ASSISTANT_WAKE = "assistant_wake"
+
     private const val STREAM_TYPE = AudioManager.STREAM_MUSIC
     private const val QUEUE_GAP_MS = 1_000L
     private const val TTS_TIMEOUT_MS = 8_000L
@@ -47,7 +53,9 @@ object MyMediaTTSHelper {
     private data class Item(
         val type: String,
         val text: String,
-        val volume: Float
+        val volume: Float,
+        /** 播报正常结束后的回调；被 stop 取消时不会触发。 */
+        val onDone: (() -> Unit)? = null
     ) : BaseBean()
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -72,6 +80,7 @@ object MyMediaTTSHelper {
 
     private var isPlaying = false
     private var currentType = ""
+    private var currentItem: Item? = null
     private var currentVolume = 1f
     private var oldStreamVolume = -1
     private var newOrderAlarmRunnable: Runnable? = null
@@ -104,7 +113,8 @@ object MyMediaTTSHelper {
     fun play(
         type: String,
         text: String = OrderTtsTexts.text(type),
-        volume: Float = 1f
+        volume: Float = 1f,
+        onDone: (() -> Unit)? = null
     ) {
         if (type == TYPE_NEW_ORDER_CLOSE) {
             stopNewOrderAlarm()
@@ -113,14 +123,17 @@ object MyMediaTTSHelper {
         mainHandler.post {
             if (currentType == TYPE_NEW_ORDER && isPlaying) {
                 // 新订单警示循环播放期间，不插入其它语音，避免打断警示。
+                // 语音助手等带回调的调用方必须收到通知，否则会一直等播报结束。
                 AppLog.logI("MyMediaTTSHelper 新订单警示播放中，忽略 type=$type")
+                onDone?.invoke()
                 return@post
             }
             if (text.isBlank() && rawResFor(type, text) == 0) {
                 AppLog.logI("MyMediaTTSHelper 跳过空语音 type=$type")
+                onDone?.invoke()
                 return@post
             }
-            queue.addLast(Item(type, text, volume.coerceIn(0f, 1f)))
+            queue.addLast(Item(type, text, volume.coerceIn(0f, 1f), onDone))
             if (!isPlaying) {
                 checkAndPlayNext()
             }
@@ -136,6 +149,17 @@ object MyMediaTTSHelper {
                 stopPlayback(clearQueue = false)
             } else if (removed) {
                 AppLog.logI("MyMediaTTSHelper 移除排队中的新订单警示")
+            }
+        }
+    }
+
+    /** 只停止指定类型的语音（例如语音助手），不影响接单助手的新订单警示。 */
+    fun stop(type: String) {
+        mainHandler.post {
+            queue.removeAll { it.type == type }
+            if (currentType == type) {
+                AppLog.logI("MyMediaTTSHelper 停止指定类型语音 type=$type")
+                stopPlayback(clearQueue = false)
             }
         }
     }
@@ -208,6 +232,7 @@ object MyMediaTTSHelper {
         if (isPlaying) return
         val item = queue.pollFirst() ?: return
         isPlaying = true
+        currentItem = item
         playItem(item)
     }
 
@@ -234,6 +259,7 @@ object MyMediaTTSHelper {
     }
 
     private fun rawResFor(type: String, text: String): Int = when (type) {
+        TYPE_ASSISTANT_WAKE -> R.raw.xiao_ban_echo
         TYPE_NEW_ORDER -> R.raw.robot_order_tts_new_order
         TYPE_PHONE_NUM -> R.raw.robot_order_tts_phone_num
         TYPE_ONLINE_ERROR -> R.raw.robot_order_tts_online_error
@@ -412,7 +438,10 @@ object MyMediaTTSHelper {
         abandonAudioFocus()
         isPlaying = false
         currentType = ""
-        // 与参考实现一致：一段语音结束后稍等再播放队列里的下一条。
+        val done = currentItem?.onDone
+        currentItem = null
+        // 先回调（语音助手要立即开麦），再等待队列间隔播放下一段。
+        done?.invoke()
         mainHandler.postDelayed({
             if (!isPlaying) checkAndPlayNext()
         }, QUEUE_GAP_MS)
@@ -426,6 +455,8 @@ object MyMediaTTSHelper {
         abandonAudioFocus()
         isPlaying = false
         currentType = ""
+        // 主动停止视为取消：不触发 onDone，避免语音助手在取消后继续开麦。
+        currentItem = null
         if (!clearQueue && queue.isNotEmpty()) {
             mainHandler.postDelayed({
                 if (!isPlaying) checkAndPlayNext()

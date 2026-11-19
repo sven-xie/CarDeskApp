@@ -24,7 +24,11 @@ import com.sven.cardesk.databinding.ViewVoiceAssistantIslandBinding
  * - 展开形态：实时识别文本与最终结果；
  * - 出现 / 收起带缩放淡入淡出，宽度在紧凑与展开之间平滑过渡。
  */
-class VoiceAssistantIsland(context: Context) {
+class VoiceAssistantIsland(
+    context: Context,
+    /** 点击灵动岛：取消当前识别 / 思考 / 播报。 */
+    private val onTap: (() -> Unit)? = null
+) {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -249,8 +253,9 @@ class VoiceAssistantIsland(context: Context) {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // 去掉 FLAG_NOT_TOUCHABLE：灵动岛需要支持点击取消当前轮次；
+            // 保留 NOT_TOUCH_MODAL，点击灵动岛以外的区域仍然透传给下层应用。
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -269,6 +274,10 @@ class VoiceAssistantIsland(context: Context) {
         binding = inflated
         params = layoutParams
         attached = true
+        inflated.root.setOnClickListener {
+            AppLog.logI("VoiceAssistantIsland 点击取消当前语音轮次")
+            onTap?.invoke()
+        }
         inflated.root.alpha = 0f
         inflated.root.scaleX = 0.92f
         inflated.root.scaleY = 0.92f
