@@ -1,6 +1,7 @@
 package com.k2fsa.sherpa.tts
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -12,10 +13,11 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.k2fsa.sherpa.onnx.VersionInfo
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * 内置离线 TTS（sherpa-onnx + Piper 中文小雅 22kHz）。
+ * 内置离线 TTS（sherpa-onnx + Piper 中文华言 22kHz 女声）。
  *
  * - 模型放在 `sherpa/src/main/assets/tts-zh`，约 20MB；
  * - 22kHz 比原来的 8kHz aishell3 自然，且无需云端网络；
@@ -27,7 +29,7 @@ object SherpaOfflineTts {
 
     private const val TAG = "SherpaOfflineTts"
     private const val MODEL_DIR = "tts-zh"
-    private const val MODEL_FILE = "zh_CN-xiao_ya-medium.onnx"
+    private const val MODEL_FILE = "zh_CN-huayan-medium.onnx"
     private const val NUM_THREADS = 2
 
     /** 逐句合成时的断句标点。 */
@@ -162,13 +164,26 @@ object SherpaOfflineTts {
                 return null
             }
             Log.i(TAG, "sherpa-onnx version=${VersionInfo.version} git=${VersionInfo.gitSha1}")
+            // espeak 音素模型要求 dataDir 是真实文件路径，Android 上需先把
+            // assets 里的 espeak-ng-data 复制到应用私有目录。
+            val dataDir = copyEspeakData(context)
+            if (dataDir.isNullOrEmpty()) {
+                Log.e(TAG, "espeak-ng-data 复制失败，无法加载华言模型")
+                initFailed = true
+                return null
+            }
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     vits = OfflineTtsVitsModelConfig(
                         model = "$MODEL_DIR/$MODEL_FILE",
-                        lexicon = "$MODEL_DIR/lexicon.txt",
+                        // 华言是 espeak 音素模型：不需要 lexicon，但要带 espeak-ng-data。
+                        lexicon = "",
                         tokens = "$MODEL_DIR/tokens.txt",
-                        dictDir = ""
+                        dataDir = dataDir,
+                        dictDir = "",
+                        noiseScale = 0.667f,
+                        noiseScaleW = 0.8f,
+                        lengthScale = 1.0f
                     ),
                     numThreads = NUM_THREADS,
                     debug = false,
@@ -195,8 +210,43 @@ object SherpaOfflineTts {
         }
     }
 
-    private fun createTrack(sampleRate: Int): AudioTrack? {
-        val minBuffer = AudioTrack.getMinBufferSize(
+    /**
+     * 把 assets 里的 espeak-ng-data 复制到应用私有目录。
+     *
+     * espeak 只接受真实文件路径，不能直接读 asset。首次启动复制一次，
+     * 之后通过 phontab 标记判断已就绪，避免重复 IO。
+     */
+    private fun copyEspeakData(context: Context): String? {
+        val root = File(context.filesDir, "$MODEL_DIR/espeak-ng-data")
+        val marker = File(root, "phontab")
+        if (marker.exists() && marker.length() > 0L) {
+            return root.absolutePath
+        }
+        return runCatching {
+            root.deleteRecursively()
+            copyAssetDir(context.assets, "$MODEL_DIR/espeak-ng-data", root)
+            root.absolutePath
+        }.onFailure {
+            Log.e(TAG, "复制 espeak-ng-data 失败", it)
+        }.getOrNull()
+    }
+
+    private fun copyAssetDir(assets: AssetManager, assetPath: String, dest: File) {
+        val children = assets.list(assetPath) ?: return
+        if (children.isEmpty()) {
+            dest.parentFile?.mkdirs()
+            assets.open(assetPath).use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            return
+        }
+        dest.mkdirs()
+        for (child in children) {
+            copyAssetDir(assets, "$assetPath/$child", File(dest, child))
+        }
+    }
+
+    private fun createTrack(sampleRate: Int): AudioTrack? {        val minBuffer = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
