@@ -54,8 +54,8 @@ object MyMediaTTSHelper {
         val type: String,
         val text: String,
         val volume: Float,
-        /** 播报正常结束后的回调；被 stop 取消时不会触发。 */
-        val onDone: (() -> Unit)? = null
+        /** 播报结束回调：true=实际播放完成，false=未播放/合成失败；被 stop 取消时不触发。 */
+        val onDone: ((Boolean) -> Unit)? = null
     ) : BaseBean()
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -95,7 +95,15 @@ object MyMediaTTSHelper {
     fun init(context: Context) {
         val application = context.applicationContext
         mainHandler.post {
-            if (appContext != null) return@post
+            if (appContext != null) {
+                // 上一次初始化失败时 tts 会被置空；用户在系统设置里安装语音引擎后，
+                // 下一次 speak 可以在这里重新创建，不必重启 App。
+                if (tts == null) {
+                    tts = TextToSpeech(application) { status -> onTtsInit(status) }
+                    AppLog.logI("MyMediaTTSHelper 重新初始化 TTS")
+                }
+                return@post
+            }
             appContext = application
             audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             tts = TextToSpeech(application) { status -> onTtsInit(status) }
@@ -114,7 +122,7 @@ object MyMediaTTSHelper {
         type: String,
         text: String = OrderTtsTexts.text(type),
         volume: Float = 1f,
-        onDone: (() -> Unit)? = null
+        onDone: ((Boolean) -> Unit)? = null
     ) {
         if (type == TYPE_NEW_ORDER_CLOSE) {
             stopNewOrderAlarm()
@@ -125,12 +133,12 @@ object MyMediaTTSHelper {
                 // 新订单警示循环播放期间，不插入其它语音，避免打断警示。
                 // 语音助手等带回调的调用方必须收到通知，否则会一直等播报结束。
                 AppLog.logI("MyMediaTTSHelper 新订单警示播放中，忽略 type=$type")
-                onDone?.invoke()
+                onDone?.invoke(false)
                 return@post
             }
             if (text.isBlank() && rawResFor(type, text) == 0) {
                 AppLog.logI("MyMediaTTSHelper 跳过空语音 type=$type")
-                onDone?.invoke()
+                onDone?.invoke(false)
                 return@post
             }
             queue.addLast(Item(type, text, volume.coerceIn(0f, 1f), onDone))
@@ -194,7 +202,10 @@ object MyMediaTTSHelper {
             val engine = tts ?: return@post
             if (status != TextToSpeech.SUCCESS) {
                 ttsReady = false
-                AppLog.logW("MyMediaTTSHelper TTS init failed status=$status")
+                runCatching { tts?.shutdown() }
+                tts = null
+                AppLog.logW("MyMediaTTSHelper TTS 初始化失败 status=$status，"
+                        + "设备可能未安装语音引擎，动态文本将无法播报")
                 return@post
             }
             val languageResult = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
@@ -223,6 +234,10 @@ object MyMediaTTSHelper {
             ttsReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
                     languageResult != TextToSpeech.LANG_NOT_SUPPORTED
             AppLog.logI("MyMediaTTSHelper TTS init success ready=$ttsReady result=$languageResult")
+            if (!ttsReady) {
+                AppLog.logW("MyMediaTTSHelper 没有可用的中文语音引擎/语音数据，"
+                        + "动态文本将无法播报，请在系统设置中安装 TTS 引擎")
+            }
         }
     }
 
@@ -247,12 +262,12 @@ object MyMediaTTSHelper {
         }
         if (item.text.isBlank()) {
             AppLog.logW("MyMediaTTSHelper 跳过空文案 type=${item.type}")
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         if (!ttsReady) {
             AppLog.logW("MyMediaTTSHelper TTS 未就绪，跳过 type=${item.type}")
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         synthesize(item)
@@ -274,11 +289,11 @@ object MyMediaTTSHelper {
 
     private fun synthesize(item: Item) {
         val context = appContext ?: run {
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         val engine = tts ?: run {
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         val token = ++synthToken
@@ -310,7 +325,7 @@ object MyMediaTTSHelper {
                     AppLog.logW("MyMediaTTSHelper TTS 合成失败 result=$result")
                     cancelSynthTimeout()
                     clearPendingSynth(deleteFile = true)
-                    finishPlayback()
+                    finishPlayback(false)
                 }
             }
         }
@@ -323,7 +338,7 @@ object MyMediaTTSHelper {
             AppLog.logW("MyMediaTTSHelper TTS 合成超时 type=${item.type}")
             runCatching { engine.stop() }
             clearPendingSynth(deleteFile = true)
-            finishPlayback()
+            finishPlayback(false)
         }
         synthTimeoutRunnable = runnable
         mainHandler.postDelayed(runnable, TTS_TIMEOUT_MS)
@@ -339,7 +354,7 @@ object MyMediaTTSHelper {
         pendingUtteranceId = null
         if (item == null || file == null || !file.exists()) {
             AppLog.logW("MyMediaTTSHelper TTS 输出文件不存在")
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         val rawResId = rawResFor(item.type, item.text)
@@ -357,7 +372,7 @@ object MyMediaTTSHelper {
         AppLog.logW("MyMediaTTSHelper TTS 合成错误 utteranceId=$utteranceId")
         cancelSynthTimeout()
         clearPendingSynth(deleteFile = true)
-        finishPlayback()
+        finishPlayback(false)
     }
 
     private fun cancelSynthTimeout() {
@@ -378,7 +393,7 @@ object MyMediaTTSHelper {
 
     private fun playAudio(type: String, rawResId: Int, file: File?, isLoop: Boolean) {
         val context = appContext ?: run {
-            finishPlayback()
+            finishPlayback(false)
             return
         }
         try {
@@ -397,7 +412,7 @@ object MyMediaTTSHelper {
                 playingFile = file
                 player.setDataSource(file.absolutePath)
             } else {
-                finishPlayback()
+                finishPlayback(false)
                 return
             }
             player.prepare()
@@ -417,7 +432,7 @@ object MyMediaTTSHelper {
             player.setOnCompletionListener { finishPlayback() }
             player.setOnErrorListener { _, what, extra ->
                 AppLog.logW("MyMediaTTSHelper 播放错误 what=$what extra=$extra")
-                finishPlayback()
+                finishPlayback(false)
                 true
             }
             player.start()
@@ -427,11 +442,11 @@ object MyMediaTTSHelper {
             }
         } catch (t: Throwable) {
             AppLog.logW("MyMediaTTSHelper 播放异常：$t")
-            finishPlayback()
+            finishPlayback(false)
         }
     }
 
-    private fun finishPlayback() {
+    private fun finishPlayback(spoken: Boolean = true) {
         cancelNewOrderAlarmTimeout()
         releasePlayer()
         restoreVolume()
@@ -441,7 +456,7 @@ object MyMediaTTSHelper {
         val done = currentItem?.onDone
         currentItem = null
         // 先回调（语音助手要立即开麦），再等待队列间隔播放下一段。
-        done?.invoke()
+        done?.invoke(spoken)
         mainHandler.postDelayed({
             if (!isPlaying) checkAndPlayNext()
         }, QUEUE_GAP_MS)

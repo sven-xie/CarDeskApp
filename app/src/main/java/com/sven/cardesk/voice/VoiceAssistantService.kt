@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.k2fsa.sherpa.asr.VoiceAsrConfig
@@ -84,6 +85,8 @@ class VoiceAssistantService : Service() {
     private var interruptWakeRunnable: Runnable? = null
     /** “我在”播报卡住时的兜底，避免服务一直停在 WAKING。 */
     private var wakeTtsWatchdog: Runnable? = null
+    /** 设备没有可用 TTS 引擎时只提示一次。 */
+    private var ttsMissingNotified = false
 
     private val micBusyListener: (Boolean) -> Unit = { busy ->
         mainHandler.post { onExternalMicChanged(busy) }
@@ -269,7 +272,7 @@ class VoiceAssistantService : Service() {
         }
         // “我在”直接播放 xiao_ban_echo.mp3；播完立即开麦，被点击灵动岛 / 打断取消时不会回调。
         startWakeTtsWatchdog()
-        tts.speakWake {
+        tts.speakWake { _ ->
             cancelWakeTtsWatchdog()
             if (state == State.WAKING) {
                 startCommand()
@@ -399,14 +402,18 @@ class VoiceAssistantService : Service() {
             scheduleInterruptWake(0L)
         }
         audioFocus.request()
-        tts.speak(result.reply) {
+        tts.speak(result.reply) { spoken ->
             audioFocus.abandon()
             if (result.stopVoiceAssistant) {
                 mainHandler.post { stopSelf() }
                 return@speak
             }
+            onTtsFinished(spoken)
             if (state == State.RESULT) {
-                scheduleResultDismiss(VoiceAssistantConfig.AI_RESULT_HOLD_MS)
+                scheduleResultDismiss(
+                    if (spoken) VoiceAssistantConfig.AI_RESULT_HOLD_MS
+                    else NO_TTS_RESULT_HOLD_MS
+                )
             }
         }
     }
@@ -443,11 +450,15 @@ class VoiceAssistantService : Service() {
         scheduleInterruptWake(0L)
         // AI 思考期间焦点可能已丢失，播报前重新争取，避免回答被视频 / 音乐盖住。
         audioFocus.request()
-        tts.speak(reply) {
+        tts.speak(reply) { spoken ->
             // 回答播报结束再释放焦点，让视频 / 音乐在 TTS 期间保持暂停。
             audioFocus.abandon()
+            onTtsFinished(spoken)
             if (state == State.RESULT) {
-                scheduleResultDismiss(VoiceAssistantConfig.AI_RESULT_HOLD_MS)
+                scheduleResultDismiss(
+                    if (spoken) VoiceAssistantConfig.AI_RESULT_HOLD_MS
+                    else NO_TTS_RESULT_HOLD_MS
+                )
             }
         }
     }
@@ -465,6 +476,24 @@ class VoiceAssistantService : Service() {
         }
         resultRunnable = runnable
         mainHandler.postDelayed(runnable, holdMs)
+    }
+
+    /** TTS 未实际播放时提示一次，并让文字回答停留更久，避免“马上就关”。 */
+    private fun onTtsFinished(spoken: Boolean) {
+        if (spoken) {
+            ttsMissingNotified = false
+            return
+        }
+        AppLog.logW("VoiceAssistantService 设备未安装语音引擎或 TTS 初始化失败，回答仅文字展示")
+        if (ttsMissingNotified) return
+        ttsMissingNotified = true
+        runCatching {
+            Toast.makeText(
+                this,
+                getString(R.string.voice_assistant_tts_missing),
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun startWakeTtsWatchdog() {
@@ -706,6 +735,8 @@ class VoiceAssistantService : Service() {
         private const val START_DELAY_MS = 600L
         /** “我在”播报（含 TTS 合成）卡住 / 被其它模块 stop 时的兜底时间。 */
         private const val WAKE_TTS_WATCHDOG_MS = 5_000L
+        /** 设备没有 TTS 引擎时，文字回答的停留时间。 */
+        private const val NO_TTS_RESULT_HOLD_MS = 10_000L
 
         /** 思考 / 播报期间启动打断唤醒的延迟，等 ASR 释放麦克风。 */
         private const val INTERRUPT_WAKE_DELAY_MS = 250L
