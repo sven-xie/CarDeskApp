@@ -30,6 +30,3 @@
 # ========== 本地流式 ASR ==========
 -keep class com.k2fsa.sherpa.asr.** { *; }
 
-# ========== 内置离线 TTS ==========
--keep class com.k2fsa.sherpa.tts.** { *; }
--dontwarn com.k2fsa.sherpa.tts.**

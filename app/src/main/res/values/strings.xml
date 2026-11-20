@@ -506,7 +506,7 @@
     <string name="settings_voice_assistant_tts">唤醒应答</string>
     <string name="settings_voice_assistant_tts_summary">唤醒后播放应答音频“我在”，再开始识别；关闭则直接开始识别</string>
     <string name="settings_voice_assistant_mic_missing">请先授予麦克风权限</string>
-    <string name="voice_assistant_tts_missing">设备未安装语音引擎，已显示文字回答</string>
+    <string name="voice_assistant_tts_missing">语音播报暂不可用，已显示文字回答</string>
     <string name="voice_quick_commands_title">语音快捷指令</string>
     <string name="voice_quick_commands_summary">以下指令会直接执行，不经过大模型；识别到后立即生效。</string>
     <string name="voice_quick_commands_music_label">音乐</string>
