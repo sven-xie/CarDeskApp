@@ -104,6 +104,10 @@ class WindowUiManager(
         }
         board.onWindowPartiallyVisible = { showWindowScrollGuide() }
         board.onThreeFingerScrollUsed = { onThreeFingerScrollUsed() }
+        binding.windowScrollGuideReplay.setOnClickListener {
+            AppLog.logI("WindowUiManager 重播三指滑动演示")
+            board.playThreeFingerSwipeDemo()
+        }
 
         binderConnected = MySuperServerClient.isConnected()
         restoringWindows = true
@@ -249,6 +253,7 @@ class WindowUiManager(
      */
     fun showWindowHeightAdjust() {
         if (heightPopup != null) return
+        board.cancelThreeFingerSwipeDemo(restore = true)
         heightAdjustOriginalRatio = board.currentWindowHeightRatio
         beginWindowResizeTransition()
         val popup = WindowHeightPopup(
@@ -286,11 +291,14 @@ class WindowUiManager(
         if (preferences.threeFingerScrollGuideDone) return
         if (board.currentFullscreenIndex != null) return
         val guide = binding.windowScrollGuide
-        if (guide.visibility == View.VISIBLE) return
-        guide.animate().cancel()
-        guide.alpha = 0f
-        guide.visibility = View.VISIBLE
-        guide.animate().alpha(1f).setDuration(200L).start()
+        if (guide.visibility != View.VISIBLE) {
+            guide.animate().cancel()
+            guide.alpha = 0f
+            guide.visibility = View.VISIBLE
+            guide.animate().alpha(1f).setDuration(200L).start()
+        }
+        // 同时播放三指滑动 + 窗口真实移动的演示，让用户直接看到效果。
+        board.playThreeFingerSwipeDemo()
         AppLog.logI("WindowUiManager 显示三指滑动窗口引导")
     }
 
@@ -302,6 +310,7 @@ class WindowUiManager(
         if (!preferences.threeFingerScrollGuideDone) {
             preferences.threeFingerScrollGuideDone = true
         }
+        board.cancelThreeFingerSwipeDemo(restore = false)
         val guide = binding.windowScrollGuide
         if (guide.visibility != View.VISIBLE) return
         guide.animate().cancel()

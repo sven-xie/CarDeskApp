@@ -209,6 +209,7 @@
     <string name="window_height_confirm">确认</string>
     <string name="window_height_cancel">取消</string>
     <string name="window_scroll_guide">试试三指左右滑动可移动窗口位置</string>
+    <string name="window_scroll_guide_replay">重播三指滑动演示</string>
     <string name="window_reorder_hint">拖动窗口可交换窗口位置</string>
     <string name="window_opening">正在加载</string>
     <string name="window_start_failed">无法启动应用</string>

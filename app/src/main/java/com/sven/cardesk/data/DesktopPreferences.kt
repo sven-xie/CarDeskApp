@@ -197,7 +197,7 @@ class DesktopPreferences(context: Context) {
      * 为 true 后不再展示“三指左右滑动可移动窗口位置”的引导提示。
      */
     var threeFingerScrollGuideDone: Boolean
-        get() = false
+        get() = preferences.getBoolean(KEY_THREE_FINGER_SCROLL_GUIDE_DONE, false)
         set(value) {
             preferences.edit().putBoolean(KEY_THREE_FINGER_SCROLL_GUIDE_DONE, value).apply()
         }
