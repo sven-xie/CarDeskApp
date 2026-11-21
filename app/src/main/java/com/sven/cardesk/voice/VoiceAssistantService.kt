@@ -83,8 +83,10 @@ class VoiceAssistantService : Service() {
     /** 思考 / 播报期间用于打断的 KWS 是否已启动。 */
     private var interruptWakeRunning = false
     private var interruptWakeRunnable: Runnable? = null
+
     /** “我在”播报卡住时的兜底，避免服务一直停在 WAKING。 */
     private var wakeTtsWatchdog: Runnable? = null
+
     /** 设备没有可用 TTS 引擎时只提示一次。 */
     private var ttsMissingNotified = false
 
@@ -274,10 +276,12 @@ class VoiceAssistantService : Service() {
         startWakeTtsWatchdog()
         tts.speakWake { _ ->
             cancelWakeTtsWatchdog()
+        }
+        mainHandler.postDelayed({
             if (state == State.WAKING) {
                 startCommand()
             }
-        }
+        }, 800)
     }
 
     // ---------------------------------------------------------------- 在线指令识别
@@ -611,7 +615,7 @@ class VoiceAssistantService : Service() {
                     SherpaKwsEngine.stop()
                     commandEngine.stop()
                     tts.stop()
-                                cancelCommandWatchdog()
+                    cancelCommandWatchdog()
                     island.hide()
                     state = State.IDLE
                 }
@@ -733,8 +737,10 @@ class VoiceAssistantService : Service() {
         private const val CHANNEL_ID = "voice_assistant"
         private const val NOTIFICATION_ID = 2001
         private const val START_DELAY_MS = 600L
+
         /** “我在”播报（含 TTS 合成）卡住 / 被其它模块 stop 时的兜底时间。 */
         private const val WAKE_TTS_WATCHDOG_MS = 5_000L
+
         /** 设备没有 TTS 引擎时，文字回答的停留时间。 */
         private const val NO_TTS_RESULT_HOLD_MS = 10_000L
 
