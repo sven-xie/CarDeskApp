@@ -102,6 +102,8 @@ class WindowUiManager(
                 )
             }
         }
+        board.onWindowPartiallyVisible = { showWindowScrollGuide() }
+        board.onThreeFingerScrollUsed = { onThreeFingerScrollUsed() }
 
         binderConnected = MySuperServerClient.isConnected()
         restoringWindows = true
@@ -123,6 +125,9 @@ class WindowUiManager(
         board.normalizeEmptyWindows()
         restoringWindows = false
         persistState()
+        if (!preferences.threeFingerScrollGuideDone) {
+            board.post { board.requestWindowVisibilityGuideCheck() }
+        }
         registerOrderAssistantWindows()
 
         if (!EventBus.getDefault().isRegistered(this)) {
@@ -227,6 +232,9 @@ class WindowUiManager(
             board.normalizeEmptyWindows()
             restoringWindows = false
             persistState()
+            if (!preferences.threeFingerScrollGuideDone) {
+                board.post { board.requestWindowVisibilityGuideCheck() }
+            }
         } else {
             board.setRatios(preferences.cardRatios)
             if (targetWindowIndex >= board.windowCount) targetWindowIndex = 0
@@ -271,6 +279,37 @@ class WindowUiManager(
     fun dismissWindowHeightAdjust() {
         heightPopup?.dismiss()
         heightPopup = null
+    }
+
+    /** 新增窗口未完整显示时，提示用户使用三指左右滑动移动窗口板。 */
+    private fun showWindowScrollGuide() {
+        if (preferences.threeFingerScrollGuideDone) return
+        if (board.currentFullscreenIndex != null) return
+        val guide = binding.windowScrollGuide
+        if (guide.visibility == View.VISIBLE) return
+        guide.animate().cancel()
+        guide.alpha = 0f
+        guide.visibility = View.VISIBLE
+        guide.animate().alpha(1f).setDuration(200L).start()
+        AppLog.logI("WindowUiManager 显示三指滑动窗口引导")
+    }
+
+    /**
+     * 三指滑动真正改变了窗口板位置后才算“生效”，
+     * 此时永久记录并隐藏引导，后续不再重复展示。
+     */
+    private fun onThreeFingerScrollUsed() {
+        if (!preferences.threeFingerScrollGuideDone) {
+            preferences.threeFingerScrollGuideDone = true
+        }
+        val guide = binding.windowScrollGuide
+        if (guide.visibility != View.VISIBLE) return
+        guide.animate().cancel()
+        guide.animate().alpha(0f).setDuration(150L).withEndAction {
+            guide.visibility = View.GONE
+            guide.alpha = 1f
+        }.start()
+        AppLog.logI("WindowUiManager 三指滑动已生效，隐藏引导")
     }
 
     fun registerOrderAssistantWindows() {

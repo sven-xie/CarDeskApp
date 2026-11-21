@@ -192,6 +192,16 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_PERMISSION_GUIDE_COMPLETED, value).apply()
         }
 
+    /**
+     * 用户是否已经成功使用过三指左右滑动窗口板。
+     * 为 true 后不再展示“三指左右滑动可移动窗口位置”的引导提示。
+     */
+    var threeFingerScrollGuideDone: Boolean
+        get() = false
+        set(value) {
+            preferences.edit().putBoolean(KEY_THREE_FINGER_SCROLL_GUIDE_DONE, value).apply()
+        }
+
     /** 红绿灯领航 native SDK 授权 key，来自服务端配置。 */
     var trafficLightKey: String
         get() = preferences.getString(KEY_TRAFFIC_LIGHT_KEY, "").orEmpty()
@@ -480,6 +490,7 @@ class DesktopPreferences(context: Context) {
         private const val POSITION_UNSET = Int.MIN_VALUE
         private const val KEY_PRIVACY_AGREED = "privacy_agreed"
         private const val KEY_PERMISSION_GUIDE_COMPLETED = "permission_guide_completed"
+        private const val KEY_THREE_FINGER_SCROLL_GUIDE_DONE = "three_finger_scroll_guide_done"
         private const val KEY_TRAFFIC_LIGHT_KEY = "traffic_light_key"
         private const val KEY_TRAFFIC_LIGHT_DEVICE_ID = "traffic_light_device_id"
         private const val KEY_TRAFFIC_LIGHT_EXPIRE_TIME = "traffic_light_expire_time"

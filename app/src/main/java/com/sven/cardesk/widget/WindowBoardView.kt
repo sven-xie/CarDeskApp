@@ -89,6 +89,8 @@ class WindowBoardView @JvmOverloads constructor(
     private var pageGestureDirection = 0
     private var pageSnapAnimator: ValueAnimator? = null
     private var pendingVisibleWindow: Int? = null
+    private var pendingGuideIndex: Int? = null
+    private var threeFingerScrollReported = false
 
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
@@ -97,6 +99,12 @@ class WindowBoardView @JvmOverloads constructor(
     var onOrderChanged: ((List<String?>) -> Unit)? = null
     var onRatiosChanged: ((FloatArray, Boolean) -> Unit)? = null
     var onWindowsChanged: (() -> Unit)? = null
+
+    /** 新增窗口无法完整显示时回调，用于提示用户三指左右滑动。 */
+    var onWindowPartiallyVisible: ((Int) -> Unit)? = null
+
+    /** 用户第一次真正通过三指滑动移动了窗口板内容时回调。 */
+    var onThreeFingerScrollUsed: (() -> Unit)? = null
 
     val windowBindings: List<WindowAppBinding>
         get() = items.map { it.binding }
@@ -151,11 +159,20 @@ class WindowBoardView @JvmOverloads constructor(
         pageSnapAnimator?.cancel()
         pageSnapAnimator = null
         pageGestureActive = true
+        threeFingerScrollReported = false
         pageGestureStartX = pointerCentroidX(event)
         pageGestureStartOffset = scrollOffset
         pageGesturePointerCount = event.pointerCount
         pageGestureDirection = 0
         deferWindowShadows()
+    }
+
+    private fun reportThreeFingerScrollIfNeeded() {
+        if (threeFingerScrollReported) return
+        if (abs(scrollOffset - pageGestureStartOffset) < dp(10)) return
+        threeFingerScrollReported = true
+        AppLog.logI("WindowBoardView 三指滑动生效 offset=$scrollOffset")
+        onThreeFingerScrollUsed?.invoke()
     }
 
     private fun handlePageGesture(event: MotionEvent) {
@@ -179,6 +196,7 @@ class WindowBoardView @JvmOverloads constructor(
                     scrollOffset = target
                     recycler.requestLayout()
                     items.forEach { it.binding.windowGlass.invalidate() }
+                    reportThreeFingerScrollIfNeeded()
                 }
                 deferWindowShadows()
             }
@@ -396,6 +414,7 @@ class WindowBoardView @JvmOverloads constructor(
         }
         applyDefaultRatioToEmptyWindow()
         updateOrientation()
+        pendingGuideIndex = items.lastIndex
         recycler.requestLayout()
         onWindowsChanged?.invoke()
         return true
@@ -407,6 +426,7 @@ class WindowBoardView @JvmOverloads constructor(
         removeWindowItem(index)
         if (items.none { it.binding.appWindowHost.currentPackageName == null }) {
             addWindowItem(null)
+            pendingGuideIndex = items.lastIndex
         }
         ratios = if (!ratiosCustomized &&
             ratios.all { kotlin.math.abs(it - ratios.first()) < 0.001f }
@@ -534,6 +554,25 @@ class WindowBoardView @JvmOverloads constructor(
         if (index !in items.indices || fullscreenIndex != null) return
         pendingVisibleWindow = index
         recycler.requestLayout()
+    }
+
+    /**
+     * 请求在下一次布局完成后检查指定窗口是否完整显示。
+     * 不完整时会通过 [onWindowPartiallyVisible] 通知上层展示三指滑动引导。
+     */
+    fun requestWindowVisibilityGuideCheck(index: Int = items.lastIndex) {
+        if (index !in items.indices) return
+        pendingGuideIndex = index
+        recycler.requestLayout()
+    }
+
+    /** 指定窗口当前是否完整显示在窗口板可视区域内。 */
+    fun isWindowFullyVisible(index: Int): Boolean {
+        if (fullscreenIndex != null) return true
+        val start = pageStarts.getOrNull(index) ?: return false
+        val width = pageWidths.getOrNull(index) ?: return false
+        val left = start - scrollOffset
+        return left >= 0 && left + width <= viewportWidth()
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -749,6 +788,7 @@ class WindowBoardView @JvmOverloads constructor(
 
             val targetIndex = fullscreenIndex
             if (targetIndex != null) {
+                pendingGuideIndex = null
                 if (targetIndex !in 0 until state.itemCount) return
                 val view = recycler.getViewForPosition(targetIndex)
                 addView(view)
@@ -846,6 +886,19 @@ class WindowBoardView @JvmOverloads constructor(
                     left + childWidth,
                     top + childHeight
                 )
+            }
+
+            // 新增窗口在屏幕外或被裁切时，提示用户可用三指左右滑动查看。
+            val guideIndex = pendingGuideIndex
+            pendingGuideIndex = null
+            val guideWidth = guideIndex?.let { pageWidths.getOrNull(it) }
+            if (guideIndex != null &&
+                guideIndex in items.indices &&
+                guideWidth != null &&
+                guideWidth <= viewportWidth() &&
+                !isWindowFullyVisible(guideIndex)
+            ) {
+                post { onWindowPartiallyVisible?.invoke(guideIndex) }
             }
         }
 
