@@ -493,11 +493,9 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     /**
      * 媒体键路由。事件被助手消费时返回 true。
-     * 兼容开关可恢复成普通音乐控制行为。
      */
     fun handleMediaKeyEvent(keyCode: Int, action: Int): Boolean {
         if (!running || !isAssistantEnabled()) return false
-        if (preferences?.orderAssistantMediaKeyCompat == true) return false
         if (driverWindows().isEmpty()) return false
 
         when (keyCode) {

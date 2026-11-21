@@ -458,8 +458,6 @@
     <string name="order_assistant_new_order_tts">来单语音警示</string>
     <string name="order_assistant_new_order_tts_summary">新订单到来时播报语音，避免休息时错过订单。</string>
     <string name="speed_monitor_parked_tts_enabled">已停车 5 分钟，自动开启来单语音提示</string>
-    <string name="order_assistant_media_key_compat">兼容车机音乐播放</string>
-    <string name="order_assistant_media_key_compat_summary">开启后不占用上一曲 / 下一曲等媒体按键；此时双击下一曲确认订单将不可用。</string>
     <string name="order_assistant_top_tip_style">顶部指示条样式</string>
     <string name="order_assistant_top_tip_style_summary">显示在窗口顶部的接单助手状态条，可选择图文、色条或关闭。</string>
     <string name="order_assistant_top_tip_style_detailed">详细图文样式</string>
@@ -477,10 +475,6 @@
     <string name="order_assistant_edit_welcome_text">编辑</string>
     <string name="order_assistant_welcome_dialog_title">编辑上车欢迎语</string>
     <string name="order_assistant_welcome_disabled">已关闭（留空）</string>
-    <string name="order_assistant_accessibility">辅助识别服务</string>
-    <string name="order_assistant_accessibility_enabled">已开启，识别速度更快</string>
-    <string name="order_assistant_accessibility_disabled">未开启，仍可使用 OCR 识别（速度稍慢）</string>
-    <string name="order_assistant_accessibility_open">去开启</string>
     <string name="order_assistant_help">使用教程</string>
     <string name="order_assistant_help_content">1、来单并开始行程后，自动关闭其他平台的听单；行程结束后自动恢复听单。\n\n2、双击【下一曲】自动确认当前订单（滑动或点击确认）。\n\n3、单击【上一曲】或播放 / 暂停键，唤醒语音识别并念出手机尾号，识别成功后自动输入到尾号输入框。\n\n4、识别到手机尾号页面时会自动开启语音识别；请在设置中授予麦克风权限。\n\n5、可在下方选择不自动管理的应用，或关闭自动收车 / 出车，仅保留提示。</string>
     <string name="order_assistant_enabled_toast">接单助手已开启</string>

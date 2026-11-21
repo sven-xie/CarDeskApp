@@ -1,9 +1,7 @@
 package com.sven.cardesk.ui.settings
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
@@ -72,8 +70,6 @@ class OrderAssistantSettingsHelper(
             preferences.orderAssistantAutoConfirmPhone
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
-        binding.orderAssistantMediaKeySwitch.isChecked =
-            preferences.orderAssistantMediaKeyCompat
 
         binding.newOrderWarnContainer.visibility =
             if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
@@ -121,25 +117,12 @@ class OrderAssistantSettingsHelper(
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = checked
         }
 
-        binding.orderAssistantMediaKeySwitch.setOnCheckedChangeListener { _, checked ->
-            preferences.orderAssistantMediaKeyCompat = checked
-        }
-
         binding.orderAssistantTopTipStyleButton.setOnClickListener {
             showTopTipStyleDialog()
         }
         binding.orderAssistantEditWelcome.setOnClickListener { editWelcome() }
         binding.orderAssistantChooseDisabled.setOnClickListener {
             showDisabledAppPicker()
-        }
-        binding.orderAssistantAccessibilityButton.setOnClickListener {
-            OrderAccessibilityHelper.ensureEnabled(activity)
-            if (!OrderAccessibilityHelper.isEnabled(activity)) {
-                runCatching {
-                    activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-            }
-            binding.root.postDelayed({ updateUi() }, ACCESSIBILITY_REFRESH_DELAY_MS)
         }
         binding.orderAssistantHelp.setOnClickListener { showHelp() }
 
@@ -153,7 +136,6 @@ class OrderAssistantSettingsHelper(
     private fun updateUi() {
         val binding = bindingProvider() ?: return
         val enabled = preferences.orderAssistantEnabled
-        val accessibilityEnabled = OrderAccessibilityHelper.isEnabled(activity)
         binding.orderAssistantAutoManageSwitch.isEnabled = enabled
         binding.orderAssistantVoiceSwitch.isEnabled = enabled
         binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
@@ -161,7 +143,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantTtsSwitch.isEnabled = enabled
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
-        binding.orderAssistantMediaKeySwitch.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.isEnabled = enabled
         binding.orderAssistantTopTipStyleButton.text =
             topTipStyleLabels()[preferences.orderAssistantTopTipStyle]
@@ -171,14 +152,6 @@ class OrderAssistantSettingsHelper(
             preferences.orderAssistantWelcomeText.ifBlank {
                 activity.getString(R.string.order_assistant_welcome_disabled)
             }
-        binding.orderAssistantAccessibilityStatus.text = activity.getString(
-            if (accessibilityEnabled) {
-                R.string.order_assistant_accessibility_enabled
-            } else {
-                R.string.order_assistant_accessibility_disabled
-            }
-        )
-        binding.orderAssistantAccessibilityButton.isEnabled = !accessibilityEnabled
 
         val disabled = preferences.orderAssistantDisabledPackages().toList()
         binding.orderAssistantDisabledValue.text = if (disabled.isEmpty()) {
@@ -318,7 +291,6 @@ class OrderAssistantSettingsHelper(
 
     private companion object {
         const val SWITCH_REFRESH_DELAY_MS = 500L
-        const val ACCESSIBILITY_REFRESH_DELAY_MS = 400L
 
         val TOP_TIP_STYLE_IDS = intArrayOf(
             R.id.topTipStyleDetailed,

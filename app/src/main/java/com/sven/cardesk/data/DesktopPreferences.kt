@@ -269,7 +269,7 @@ class DesktopPreferences(context: Context) {
         }
 
     var orderAssistantEnabled: Boolean
-        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_ENABLED, false)
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_ENABLED, true)
         set(value) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_ENABLED, value).apply()
         }
@@ -284,12 +284,6 @@ class DesktopPreferences(context: Context) {
         get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, true)
         set(value) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, value).apply()
-        }
-
-    var orderAssistantMediaKeyCompat: Boolean
-        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT, false)
-        set(value) {
-            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT, value).apply()
         }
 
     var orderAssistantTopTipStyle: Int
@@ -499,7 +493,6 @@ class DesktopPreferences(context: Context) {
         private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"
         private const val KEY_ORDER_ASSISTANT_VOICE_INPUT = "order_assistant_voice_input"
         private const val KEY_ORDER_ASSISTANT_NEW_ORDER_TTS = "order_assistant_new_order_tts"
-        private const val KEY_ORDER_ASSISTANT_MEDIA_KEY_COMPAT = "order_assistant_media_key_compat"
         private const val KEY_ORDER_ASSISTANT_TOP_TIP_STYLE = "order_assistant_top_tip_style"
         private const val KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE =
             "order_assistant_auto_confirm_phone"
