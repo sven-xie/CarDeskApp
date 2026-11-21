@@ -78,7 +78,7 @@
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
-                    app:cornerRadius="14dp"
+                    app:cornerRadius="12dp"
                     app:strokeColor="@color/card_stroke" />
 
                 <com.google.android.material.button.MaterialButton

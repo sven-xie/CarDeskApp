@@ -15,4 +15,14 @@ object WindowLayoutSpec {
 
     /** 允许拖动到的最宽宽高比。 */
     const val MAX_WIDTH_RATIO = 0.99f
+
+    /**
+     * 窗口高度占窗口板可用高度的比例。
+     *
+     * <p>用户通过 Dock 的“窗口高度”按钮调节。比例越小，窗口的宽高按同一比例一起缩小，
+     * 第一屏可以放下更多窗口；该值会持久化，作为以后所有窗口的默认高度。</p>
+     */
+    const val MIN_HEIGHT_RATIO = 0.45f
+    const val MAX_HEIGHT_RATIO = 1f
+    const val DEFAULT_HEIGHT_RATIO = MAX_HEIGHT_RATIO
 }

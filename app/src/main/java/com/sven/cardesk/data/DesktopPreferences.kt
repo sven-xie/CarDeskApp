@@ -3,6 +3,7 @@ package com.sven.cardesk.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import com.sven.cardesk.widget.WindowLayoutSpec
 
 class DesktopPreferences(context: Context) {
 
@@ -69,6 +70,30 @@ class DesktopPreferences(context: Context) {
                 .putInt(
                     KEY_BOTTOM_BAR_HEIGHT,
                     value.coerceIn(MIN_BOTTOM_BAR_HEIGHT, MAX_BOTTOM_BAR_HEIGHT)
+                )
+                .apply()
+        }
+
+    /**
+     * 所有窗口的高度占窗口板可用高度的比例。
+     * 调节后所有窗口按同一比例缩放宽高，并作为以后打开窗口的默认高度持久化。
+     */
+    var windowHeightRatio: Float
+        get() = preferences.getFloat(
+            KEY_WINDOW_HEIGHT_RATIO,
+            WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
+        ).coerceIn(
+            WindowLayoutSpec.MIN_HEIGHT_RATIO,
+            WindowLayoutSpec.MAX_HEIGHT_RATIO
+        )
+        set(value) {
+            preferences.edit()
+                .putFloat(
+                    KEY_WINDOW_HEIGHT_RATIO,
+                    value.coerceIn(
+                        WindowLayoutSpec.MIN_HEIGHT_RATIO,
+                        WindowLayoutSpec.MAX_HEIGHT_RATIO
+                    )
                 )
                 .apply()
         }
@@ -438,6 +463,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
+        private const val KEY_WINDOW_HEIGHT_RATIO = "window_height_ratio"
         private const val KEY_DOCK_BACKGROUND_COLOR = "dock_background_color"
         private const val KEY_DOCK_BACKGROUND_ALPHA = "dock_background_alpha"
         private const val KEY_DOCK_ICON_BACKGROUND_COLOR = "dock_icon_background_color"

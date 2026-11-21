@@ -64,6 +64,7 @@ class WindowBoardView @JvmOverloads constructor(
     private var ratiosCustomized = false
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
+    private var windowHeightRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
     private var windowShadowsEnabled = false
     private var windowShadowsSuspended = false
     private val showWindowShadowsRunnable = Runnable {
@@ -262,6 +263,29 @@ class WindowBoardView @JvmOverloads constructor(
     val currentRatios: FloatArray
         get() = ratios.copyOf()
 
+    /**
+     * 当前所有窗口高度占窗口板可用高度的比例（0.45–1.0）。
+     * 窗口宽度会按同一比例缩放，保持横竖宽高比不变。
+     */
+    val currentWindowHeightRatio: Float
+        get() = windowHeightRatio
+
+    /**
+     * 设置所有窗口的高度比例。改变后窗口宽高一起缩放并垂直居中，
+     * 因此第一屏可以显示更多窗口；调用方负责持久化。
+     */
+    fun setWindowHeightRatio(ratio: Float) {
+        val target = ratio.coerceIn(
+            WindowLayoutSpec.MIN_HEIGHT_RATIO,
+            WindowLayoutSpec.MAX_HEIGHT_RATIO
+        )
+        if (abs(windowHeightRatio - target) < 0.0001f) return
+        windowHeightRatio = target
+        applyDefaultRatioToEmptyWindow()
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+    }
+
     fun windowRatioAt(index: Int): Float? = ratios.getOrNull(index)
 
     /**
@@ -410,6 +434,9 @@ class WindowBoardView @JvmOverloads constructor(
         val availableWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
         val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
         if (availableWidth <= 0f || availableHeight <= 0f) return
+        // ratios 的定义域始终是“完整可用宽度”；布局时显示宽度还会乘以
+        // windowHeightRatio，因此这里用完整 availableHeight 计算默认宽度对应的比例，
+        // 空窗口变成有 APP 的窗口后才能得到与高度成比例的默认宽度。
         val defaultRatio = availableHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO / availableWidth
         ratios[ratios.lastIndex] = defaultRatio.coerceAtLeast(0.02f)
     }
@@ -512,6 +539,7 @@ class WindowBoardView @JvmOverloads constructor(
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         updateOrientation()
+        applyDefaultRatioToEmptyWindow()
     }
 
     private fun updateOrientation() {
@@ -553,7 +581,8 @@ class WindowBoardView @JvmOverloads constructor(
         ratios = FloatArray(items.size) { position ->
             val child = recycler.findViewHolderForAdapterPosition(position)?.itemView
             val size = if (orientationVertical) child?.height ?: 0 else child?.width ?: 0
-            size / content
+            // 窗口宽度同时受高度比例缩放，先把显示宽度换算回 ratios 的定义域。
+            size / (content * windowHeightRatio).coerceAtLeast(1f)
         }
         if (ratios.sum() <= 0f) ratios = FloatArray(items.size) { 1f / items.size }
         resizeStartRatios = ratios.copyOf()
@@ -737,11 +766,16 @@ class WindowBoardView @JvmOverloads constructor(
             val normalized = normalize(ratios, state.itemCount)
             val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val gap = dp(10)
+            // 窗口高度由用户设置决定；宽度按同一个高度基准换算，保持宽高比。
+            val windowHeight = (availableHeight * windowHeightRatio)
+                .roundToInt()
+                .coerceIn(1, availableHeight)
+            val windowTop = paddingTop + (availableHeight - windowHeight) / 2
             val defaultWidth =
-                (availableHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO).roundToInt()
+                (windowHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO).roundToInt()
             val useDefaultWidths = uniform && !ratiosCustomized
-            val maxWindowWidth = (availableHeight * WindowLayoutSpec.MAX_WIDTH_RATIO).toInt()
-            val minWindowWidth = (availableHeight * WindowLayoutSpec.MIN_WIDTH_RATIO).toInt()
+            val maxWindowWidth = (windowHeight * WindowLayoutSpec.MAX_WIDTH_RATIO).toInt()
+            val minWindowWidth = (windowHeight * WindowLayoutSpec.MIN_WIDTH_RATIO).toInt()
             val widths = IntArray(state.itemCount)
             val starts = IntArray(state.itemCount)
             var cursor = 0
@@ -752,7 +786,10 @@ class WindowBoardView @JvmOverloads constructor(
                 val portraitWidth = if (useDefaultWidths || lastEmpty) {
                     defaultWidth
                 } else {
-                    (availableWidth * normalized[index]).roundToInt()
+                    // ratios 保存的是“完整可用宽度”的比例；高度缩小时宽度也同步缩小，
+                    // 这样用户调整窗口高度后每个窗口的宽高比保持不变。
+                    (availableWidth * normalized[index] * windowHeightRatio)
+                        .roundToInt()
                         .coerceIn(minWindowWidth, maxWindowWidth)
                 }
                 val landscape = !lastEmpty && items.getOrNull(index)?.landscape == true
@@ -760,7 +797,7 @@ class WindowBoardView @JvmOverloads constructor(
                 // landscapeWidth / landscapeHeight = portraitHeight / portraitWidth
                 widths[index] = if (landscape) {
                     val invertedWidth = (
-                            availableHeight.toLong() * availableHeight /
+                            windowHeight.toLong() * windowHeight /
                                     portraitWidth.coerceAtLeast(1)
                             ).toInt()
                     invertedWidth.coerceAtMost(availableWidth)
@@ -798,10 +835,10 @@ class WindowBoardView @JvmOverloads constructor(
                 val view = recycler.getViewForPosition(index)
                 addView(view)
                 val childWidth = widths[index]
-                val childHeight = availableHeight
+                val childHeight = windowHeight
                 measureExact(view, childWidth, childHeight)
                 val left = paddingLeft + starts[index] - scrollOffset
-                val top = paddingTop
+                val top = windowTop
                 layoutDecoratedWithMargins(
                     view,
                     left,
@@ -1111,7 +1148,9 @@ class WindowBoardView @JvmOverloads constructor(
                     val viewHeight = (rv.height - rv.paddingTop - rv.paddingBottom).toFloat()
                     val minRatio = (viewHeight * WindowLayoutSpec.MIN_WIDTH_RATIO) / available
                     val maxRatio = (viewHeight * WindowLayoutSpec.MAX_WIDTH_RATIO) / available
-                    ratios[resizingIndex] = (start + delta / available)
+                    // ratios 以完整可用宽度为基准，显示宽度额外乘以高度比例。
+                    val ratioBase = (available * windowHeightRatio).coerceAtLeast(1f)
+                    ratios[resizingIndex] = (start + delta / ratioBase)
                         .coerceIn(minRatio, maxRatio.coerceAtLeast(minRatio))
                     recycler.requestLayout()
                 }

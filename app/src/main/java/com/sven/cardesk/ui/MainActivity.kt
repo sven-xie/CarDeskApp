@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             AppFloatingBubble.updateAnchor(it.x, it.y)
         }
         AppLog.logI("MainActivity onPause 退到后台，暂停定时检测与媒体监听")
+        windowUi.dismissWindowHeightAdjust()
         OrderAssistantEngine.stop()
         actionBarUi.stop()
         monitorManager.stop()
@@ -374,6 +375,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         actionBarUi.onReturnHome = { openSystemHome() }
         actionBarUi.onOrderAssistantSettings = { orderAssistantQuickSettings.show() }
         actionBarUi.onVoiceAssistantSettings = { voiceAssistantQuickSettings.show() }
+        actionBarUi.onWindowHeightAdjust = { windowUi.showWindowHeightAdjust() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
 

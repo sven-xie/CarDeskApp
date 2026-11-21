@@ -71,6 +71,13 @@
         <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
     </style>
 
+    <!-- 全屏窗口高度调节弹窗：隐藏系统状态栏，透明背景悬浮于窗口之上。 -->
+    <style name="Theme.MyCarDesk.Dialog.Fullscreen" parent="Theme.MyCarDesk.Dialog">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="Theme.MyCarDesk.Translucent" parent="Theme.MyCarDesk">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

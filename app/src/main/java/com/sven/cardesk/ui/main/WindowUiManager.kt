@@ -20,6 +20,8 @@ import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
+import com.sven.cardesk.widget.WindowHeightPopup
+import com.sven.cardesk.widget.WindowLayoutSpec
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -54,6 +56,8 @@ class WindowUiManager(
     private var binderRestartPending = false
     private var pendingInitialRestore = false
     private var pendingLaunch: Pair<Int, AppInfo>? = null
+    private var heightPopup: WindowHeightPopup? = null
+    private var heightAdjustOriginalRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
 
     private val binderListener = object : MySuperServerClient.ConnectionListener {
         override fun onConnected() {
@@ -101,6 +105,7 @@ class WindowUiManager(
 
         binderConnected = MySuperServerClient.isConnected()
         restoringWindows = true
+        board.setWindowHeightRatio(preferences.windowHeightRatio)
         board.configure(
             preferences.windowCount,
             preferences.cardRatios,
@@ -140,6 +145,8 @@ class WindowUiManager(
 
     fun release() {
         cancelRestoreSequence()
+        heightPopup?.dismiss()
+        heightPopup = null
         if (EventBus.getDefault().isRegistered(this)) {
             EventBus.getDefault().unregister(this)
         }
@@ -202,6 +209,7 @@ class WindowUiManager(
     }
 
     fun applyConfiguration() {
+        board.setWindowHeightRatio(preferences.windowHeightRatio)
         val count = preferences.windowCount
         if (board.maxWindowCount != count) {
             restoringWindows = true
@@ -224,6 +232,45 @@ class WindowUiManager(
             if (targetWindowIndex >= board.windowCount) targetWindowIndex = 0
         }
         updateGlassViews()
+    }
+
+    /**
+     * 显示左侧竖向滑杆，实时调节所有窗口高度。
+     * 调节期间窗口只显示白色背景 + 应用图标，虚拟屏不跟随缩放；
+     * 只有点击“确认”才保存比例并恢复应用画面，点击“取消”恢复原高度。
+     */
+    fun showWindowHeightAdjust() {
+        if (heightPopup != null) return
+        heightAdjustOriginalRatio = board.currentWindowHeightRatio
+        beginWindowResizeTransition()
+        val popup = WindowHeightPopup(
+            context = activity,
+            initialRatio = heightAdjustOriginalRatio,
+            onPreview = { ratio -> board.setWindowHeightRatio(ratio) },
+            onConfirm = { ratio ->
+                board.setWindowHeightRatio(ratio)
+                preferences.windowHeightRatio = ratio
+                finishWindowResizeTransition()
+                AppLog.logI(
+                    "WindowUiManager 确认窗口高度=${(ratio * 100f).toInt()}%"
+                )
+            },
+            onCancel = {
+                board.setWindowHeightRatio(heightAdjustOriginalRatio)
+                finishWindowResizeTransition()
+                AppLog.logI(
+                    "WindowUiManager 取消窗口高度调节，恢复=${(heightAdjustOriginalRatio * 100f).toInt()}%"
+                )
+            },
+            onDismissed = { heightPopup = null }
+        )
+        heightPopup = popup
+        popup.show()
+    }
+
+    fun dismissWindowHeightAdjust() {
+        heightPopup?.dismiss()
+        heightPopup = null
     }
 
     fun registerOrderAssistantWindows() {
@@ -570,9 +617,9 @@ class WindowUiManager(
         finishWindowResizeTransition()
     }
 
-    private fun beginWindowResizeTransition() {
+    private fun beginWindowResizeTransition(hint: String? = null) {
         windowBindings.forEach { it.appWindowHost.setResizeDeferred(true) }
-        setResizeOverlaysVisible(true)
+        setResizeOverlaysVisible(true, hint)
     }
 
     private fun finishWindowResizeTransition() {
@@ -582,9 +629,10 @@ class WindowUiManager(
         }
     }
 
-    private fun setResizeOverlaysVisible(visible: Boolean) {
+    private fun setResizeOverlaysVisible(visible: Boolean, hint: String? = null) {
         windowBindings.forEach { window ->
             window.resizeOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+            if (visible) window.resizeOverlayHint.text = hint.orEmpty()
         }
     }
 

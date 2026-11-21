@@ -79,6 +79,7 @@ class ActionBarUiManager(
     var onReturnHome: (() -> Unit)? = null
     var onOrderAssistantSettings: (() -> Unit)? = null
     var onVoiceAssistantSettings: (() -> Unit)? = null
+    var onWindowHeightAdjust: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
@@ -166,10 +167,12 @@ class ActionBarUiManager(
             resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
             resizeView(dockBindings.media.dockNext, 40, 40, scale)
             resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
+            resizeView(dockBindings.rightActions.dockWindowHeight, 44, 44, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 44, 44, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 44, 44, scale)
             resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
 
+            marginView(dockBindings.rightActions.dockWindowHeight, 0, 10, scale)
             marginView(dockBindings.rightActions.dockOrderAssistant, 0, 10, scale)
             marginView(dockBindings.rightActions.dockVoiceAssistant, 0, 10, scale)
 
@@ -255,6 +258,10 @@ class ActionBarUiManager(
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockSettings.imageTintList =
             ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockWindowHeight.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockWindowHeight.imageTintList =
+            ColorStateList.valueOf(iconColor)
         dockBindings.rightActions.dockOrderAssistant.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockOrderAssistant.imageTintList =
@@ -339,6 +346,11 @@ class ActionBarUiManager(
             AnalyticsTracker.track("order_assistant_settings_click")
             AppLog.logI("ActionBarUiManager 点击接单助手设置按钮")
             onOrderAssistantSettings?.invoke()
+        }
+        dockBindings.rightActions.dockWindowHeight.setOnClickListener {
+            AnalyticsTracker.track("window_height_click")
+            AppLog.logI("ActionBarUiManager 点击窗口高度调节按钮")
+            onWindowHeightAdjust?.invoke()
         }
         dockBindings.rightActions.dockVoiceAssistant.setOnClickListener {
             AnalyticsTracker.track("voice_assistant_settings_click")
