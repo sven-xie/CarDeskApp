@@ -30,8 +30,6 @@ class SettingsNavigationHelper(
 
     private val navs = listOf(
         sidebar.navAccount,
-        sidebar.navOrderAssistant,
-        sidebar.navVoiceAssistant,
         sidebar.navAppearance,
         sidebar.navTopBar,
         sidebar.navDock,

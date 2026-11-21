@@ -15,20 +15,16 @@ import com.sven.cardesk.databinding.ActivitySettingsBinding
 import com.sven.cardesk.databinding.SettingsSectionAboutBinding
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
 import com.sven.cardesk.databinding.SettingsSectionDockBinding
-import com.sven.cardesk.databinding.SettingsSectionOrderAssistantBinding
 import com.sven.cardesk.databinding.SettingsSectionTopBarBinding
-import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.ui.settings.AboutSettingsHelper
 import com.sven.cardesk.ui.settings.AccountSettingsHelper
 import com.sven.cardesk.ui.settings.AppearanceSettingsHelper
 import com.sven.cardesk.ui.settings.DockSettingsHelper
-import com.sven.cardesk.ui.settings.OrderAssistantSettingsHelper
 import com.sven.cardesk.ui.settings.SettingsAppListHelper
 import com.sven.cardesk.ui.settings.SettingsNavigationHelper
 import com.sven.cardesk.ui.settings.ShortcutAppsSettingsHelper
 import com.sven.cardesk.ui.settings.TopBarSettingsHelper
-import com.sven.cardesk.ui.settings.VoiceAssistantSettingsHelper
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -56,12 +52,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var navigationHelper: SettingsNavigationHelper
     private lateinit var accountHelper: AccountSettingsHelper
     private lateinit var appearanceHelper: AppearanceSettingsHelper
-    private lateinit var voiceAssistantHelper: VoiceAssistantSettingsHelper
-    private lateinit var orderAssistantHelper: OrderAssistantSettingsHelper
 
     private lateinit var appearanceSectionBinding: SettingsSectionAppearanceBinding
-    private lateinit var voiceSectionBinding: SettingsSectionVoiceAssistantBinding
-    private lateinit var orderSectionBinding: SettingsSectionOrderAssistantBinding
     private lateinit var topBarSectionBinding: SettingsSectionTopBarBinding
     private lateinit var dockSectionBinding: SettingsSectionDockBinding
     private lateinit var aboutSectionBinding: SettingsSectionAboutBinding
@@ -99,23 +91,12 @@ class SettingsActivity : AppCompatActivity() {
             sectionsProvider = { sectionViews() },
             ensureAllSections = { ensureAllSections() }
         )
-        navigationHelper.bind(listOf(0, 1, 2, 3, 4, 5, 6))
+        navigationHelper.bind(listOf(0, 1, 2, 3, 4))
         accountHelper = AccountSettingsHelper(this, binding.sectionAccount)
 
-        // 外观 / 语音 / 接单助手需要在 onStart 之前注册 ActivityResult，
+        // 外观需要在 onStart 之前注册 ActivityResult，
         // 因此先构造 Helper，布局绑定等到 ViewStub 装配完成后再取。
         appearanceHelper = AppearanceSettingsHelper(this) { appearanceSectionBinding }
-        voiceAssistantHelper = VoiceAssistantSettingsHelper(
-            this,
-            preferences,
-            { if (::voiceSectionBinding.isInitialized) voiceSectionBinding else null }
-        )
-        orderAssistantHelper = OrderAssistantSettingsHelper(
-            this,
-            preferences,
-            { if (::orderSectionBinding.isInitialized) orderSectionBinding else null },
-            appListHelper
-        )
 
         appListHelper.load()
         scheduleDeferredSectionInflation()
@@ -151,34 +132,16 @@ class SettingsActivity : AppCompatActivity() {
                 accountHelper.onResume()
             }
 
-            1 -> inflateOrderSection()
-            2 -> inflateVoiceSection()
-            3 -> inflateAppearanceSection()
-            4 -> inflateTopBarSection()
-            5 -> inflateDockSection()
-            6 -> {
+            1 -> inflateAppearanceSection()
+            2 -> inflateTopBarSection()
+            3 -> inflateDockSection()
+            4 -> {
                 inflateAboutSection()
                 allSectionsInflated = true
                 return
             }
         }
         binding.settingsContent.post { runDeferredInflation(step + 1) }
-    }
-
-    private fun inflateOrderSection() {
-        if (::orderSectionBinding.isInitialized) return
-        orderSectionBinding = SettingsSectionOrderAssistantBinding.bind(
-            binding.stubSectionOrderAssistant.inflate()
-        )
-        orderAssistantHelper.setup()
-    }
-
-    private fun inflateVoiceSection() {
-        if (::voiceSectionBinding.isInitialized) return
-        voiceSectionBinding = SettingsSectionVoiceAssistantBinding.bind(
-            binding.stubSectionVoiceAssistant.inflate()
-        )
-        voiceAssistantHelper.setup()
     }
 
     private fun inflateAppearanceSection() {
@@ -216,8 +179,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun sectionViews(): List<View?> = listOf(
         binding.sectionAccount.root,
-        if (::orderSectionBinding.isInitialized) orderSectionBinding.root else null,
-        if (::voiceSectionBinding.isInitialized) voiceSectionBinding.root else null,
         if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null,
         if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null,
         if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null,
@@ -232,8 +193,6 @@ class SettingsActivity : AppCompatActivity() {
             accountReady = true
             accountHelper.onResume()
         }
-        inflateOrderSection()
-        inflateVoiceSection()
         inflateAppearanceSection()
         inflateTopBarSection()
         inflateDockSection()
@@ -256,8 +215,6 @@ class SettingsActivity : AppCompatActivity() {
         if (!privacyReady) return
         if (::appearanceSectionBinding.isInitialized) appearanceHelper.onResume()
         if (accountReady) accountHelper.onResume()
-        if (::voiceSectionBinding.isInitialized) voiceAssistantHelper.onResume()
-        if (::orderSectionBinding.isInitialized) orderAssistantHelper.onResume()
         AppUpdatePrompt.onActivityResumed(this)
     }
 

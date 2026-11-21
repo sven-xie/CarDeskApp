@@ -48,20 +48,6 @@
                     打开动画期间再把剩余分组补齐，避免设置页启动时阻塞主线程。
                 -->
                 <ViewStub
-                    android:id="@+id/stubSectionOrderAssistant"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:layout="@layout/settings_section_order_assistant" />
-
-                <ViewStub
-                    android:id="@+id/stubSectionVoiceAssistant"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:layout="@layout/settings_section_voice_assistant" />
-
-                <ViewStub
                     android:id="@+id/stubSectionAppearance"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
