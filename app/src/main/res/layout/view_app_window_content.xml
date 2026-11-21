@@ -64,6 +64,7 @@
                     android:id="@+id/quickLaunchEmpty"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
                     android:layout_marginTop="14dp"
                     android:text="@string/quick_launch_empty"
                     android:textColor="@color/text_tertiary"

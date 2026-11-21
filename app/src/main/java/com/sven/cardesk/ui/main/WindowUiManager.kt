@@ -130,6 +130,7 @@ class WindowUiManager(
     fun onResume() {
         applyConfiguration()
         registerOrderAssistantWindows()
+        refreshQuickLaunchForEmptyWindows()
         board.post {
             if (MySuperServerClient.isConnected()) {
                 windowBindings.forEach { it.appWindowHost.restoreInWindowIfNeeded() }
@@ -243,6 +244,10 @@ class WindowUiManager(
         }
         preferences.cardRatios = board.currentRatios
         updateGlassViews()
+        // 窗口新增 / 关闭后，最后一个空窗口可能是在“快捷应用列表未变化”时创建的，
+        // 此时不会有 onCommonAppsChanged 回调。这里主动补一次，保证滑动到该窗口时
+        // “猜你想要”内容已经就绪。
+        refreshQuickLaunchForEmptyWindows()
         onWindowStateChanged?.invoke()
     }
 
@@ -368,13 +373,17 @@ class WindowUiManager(
     }
 
     fun updateQuickLaunchForEmptyWindows(apps: List<AppInfo>) {
-        // 只有最后一个固定窗口展示“猜你喜欢”。
-        val lastIndex = board.windowCount - 1
-        if (lastIndex < 0) return
-        val window = windowBindings.getOrNull(lastIndex) ?: return
-        if (window.appWindowHost.currentPackageName == null) {
-            window.appWindowHost.setQuickLaunchApps(apps)
+        // 只有最后一个固定窗口展示“猜你喜欢”，但所有空窗口都缓存一份快捷应用，
+        // 避免窗口顺序变化后“猜你喜欢”变成空白。
+        windowBindings.forEach { window ->
+            if (window.appWindowHost.currentPackageName == null) {
+                window.appWindowHost.setQuickLaunchApps(apps)
+            }
         }
+    }
+
+    private fun refreshQuickLaunchForEmptyWindows() {
+        quickLaunchAppsProvider?.invoke()?.let { updateQuickLaunchForEmptyWindows(it) }
     }
 
     private fun storedWindowPackages(): List<String?> =

@@ -1,12 +1,17 @@
 package com.sven.cardesk.ui.main
 
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Point
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -443,22 +448,150 @@ class ActionBarUiManager(
                 usedPackages += app.packageName
             }
         }
-        val fallback = allApps.asSequence()
-            .filterNot { it.isSystem || it.packageName in usedPackages }
-            .sortedWith(
-                compareByDescending<AppInfo> { it.popularity }
-                    .thenBy { it.label }
+
+        // 1. 优先用第三方应用补齐空槽位。
+        fillDockSlots(
+            result,
+            usedPackages,
+            allApps.asSequence()
+                .filterNot { it.isSystem || it.packageName in usedPackages }
+                .sortedWith(
+                    compareByDescending<AppInfo> { it.popularity }
+                        .thenBy { it.label }
+                )
+                .iterator()
+        )
+
+        // 2. 第三方应用数量不足时，用系统应用补齐：
+        //    优先电话、短信、浏览器、图库、系统设置，再补其他系统应用。
+        if (result.any { it == null }) {
+            fillDockSlots(
+                result,
+                usedPackages,
+                systemFallbackApps(allApps, usedPackages).iterator()
             )
-            .iterator()
+        }
+        return result
+    }
+
+    private fun fillDockSlots(
+        result: MutableList<AppInfo?>,
+        usedPackages: MutableSet<String>,
+        candidates: Iterator<AppInfo>
+    ) {
         result.indices.forEach { index ->
-            if (result[index] == null && fallback.hasNext()) {
-                val app = fallback.next()
+            if (result[index] == null && candidates.hasNext()) {
+                val app = candidates.next()
                 result[index] = app
                 usedPackages += app.packageName
             }
         }
-        return result
     }
+
+    /**
+     * 系统应用兜底顺序：电话、短信、浏览器、图库、系统设置，
+     * 其余系统应用按热度 / 名称排序。
+     */
+    private fun systemFallbackApps(
+        allApps: List<AppInfo>,
+        usedPackages: Set<String>
+    ): List<AppInfo> {
+        val byPackage = allApps.associateBy { it.packageName }
+        val preferred = systemAppRoles().mapNotNull { role ->
+            val fromIntent = role.intents.asSequence()
+                .mapNotNull { intent ->
+                    runCatching {
+                        activity.packageManager
+                            .resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                            ?.activityInfo?.packageName
+                    }.getOrNull()
+                }
+                .firstOrNull { byPackage[it]?.isSystem == true }
+            fromIntent ?: role.fallbackPackages
+                .firstOrNull { byPackage[it]?.isSystem == true }
+        }.distinct()
+        val preferredSet = preferred.toSet()
+        val preferredApps = preferred.mapNotNull { byPackage[it] }
+            .filterNot { it.packageName in usedPackages }
+        val others = allApps.asSequence()
+            .filter {
+                it.isSystem &&
+                        it.packageName !in usedPackages &&
+                        it.packageName !in preferredSet
+            }
+            .sortedWith(
+                compareByDescending<AppInfo> { it.popularity }
+                    .thenBy { it.label }
+            )
+            .toList()
+        return preferredApps + others
+    }
+
+    private fun systemAppRoles(): List<SystemAppRole> = listOf(
+        SystemAppRole(
+            intents = listOf(Intent(Intent.ACTION_DIAL), Intent(Intent.ACTION_CALL)),
+            fallbackPackages = listOf(
+                "com.android.dialer",
+                "com.google.android.dialer",
+                "com.huawei.contacts",
+                "com.android.contacts",
+                "com.android.phone",
+                "com.hihonor.contacts"
+            )
+        ),
+        SystemAppRole(
+            intents = listOf(
+                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("sms:"))
+            ),
+            fallbackPackages = listOf(
+                "com.android.mms",
+                "com.google.android.apps.messaging",
+                "com.huawei.message",
+                "com.android.messaging",
+                "com.samsung.android.messaging"
+            )
+        ),
+        SystemAppRole(
+            intents = listOf(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("http://www.example.com"))
+            ),
+            fallbackPackages = listOf(
+                "com.huawei.browser",
+                "com.android.browser",
+                "com.android.chrome",
+                "com.google.android.browser"
+            )
+        ),
+        SystemAppRole(
+            intents = listOf(
+                Intent(Intent.ACTION_VIEW).setType("image/*"),
+                Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+            ),
+            fallbackPackages = listOf(
+                "com.huawei.photos",
+                "com.android.gallery3d",
+                "com.google.android.apps.photos",
+                "com.oneplus.gallery",
+                "com.miui.gallery",
+                "com.coloros.gallery3d"
+            )
+        ),
+        SystemAppRole(
+            intents = listOf(Intent(Settings.ACTION_SETTINGS)),
+            fallbackPackages = listOf(
+                "com.android.settings",
+                "com.huawei.settings",
+                "com.hihonor.settings"
+            )
+        )
+    )
+
+    private class SystemAppRole(
+        val intents: List<Intent>,
+        val fallbackPackages: List<String>
+    )
 
     private fun renderDockCommonApps(allApps: List<AppInfo>) {
         if (!::dockCommonApps.isInitialized) return

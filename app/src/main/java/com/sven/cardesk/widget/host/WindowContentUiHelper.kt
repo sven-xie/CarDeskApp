@@ -139,6 +139,7 @@ class WindowContentUiHelper(
         }
 
         if (appLaunchFailed) {
+            binding.llLikeMaybeContainer.visibility = View.GONE
             binding.quickLaunchTitle.visibility = View.GONE
             binding.quickLaunchList.visibility = View.GONE
             binding.quickLaunchEmpty.visibility = View.GONE
@@ -149,14 +150,17 @@ class WindowContentUiHelper(
         binding.placeholderAppIcon.visibility = View.GONE
         val empty = quickLaunchApps.isEmpty()
         if (empty) {
-            binding.quickLaunchTitle.visibility = View.GONE
-            binding.quickLaunchList.visibility = View.GONE
-        } else {
-            binding.quickLaunchTitle.visibility = View.VISIBLE
-            binding.quickLaunchList.visibility = View.VISIBLE
+            // 没有可推荐应用时也保留“猜你想要”占位，避免空窗口看起来什么都没有。
             binding.llLikeMaybeContainer.visibility = View.VISIBLE
+            binding.quickLaunchTitle.visibility = View.VISIBLE
+            binding.quickLaunchList.visibility = View.GONE
+            binding.quickLaunchEmpty.visibility = View.VISIBLE
+            return
         }
-        if (empty) return
+        binding.llLikeMaybeContainer.visibility = View.VISIBLE
+        binding.quickLaunchTitle.visibility = View.VISIBLE
+        binding.quickLaunchList.visibility = View.VISIBLE
+        binding.quickLaunchEmpty.visibility = View.GONE
 
         // 按“猜你喜欢”容器实际可用宽度分配 item，保证所有应用完整显示。
         val containerWidth = binding.llLikeMaybeContainer.width
@@ -257,6 +261,7 @@ class WindowContentUiHelper(
         binding.appTexture.visibility = View.GONE
         binding.appPlaceholder.visibility = View.VISIBLE
         binding.placeholderStatus.visibility = View.GONE
+        binding.llLikeMaybeContainer.visibility = View.GONE
         binding.quickLaunchTitle.visibility = View.GONE
         binding.quickLaunchList.visibility = View.GONE
         binding.allAppsRow.visibility = View.GONE
@@ -283,6 +288,7 @@ class WindowContentUiHelper(
         binding.appPlaceholder.visibility = View.VISIBLE
         binding.appPlaceholder.isClickable = true
         binding.appPlaceholder.setOnClickListener(null)
+        binding.llLikeMaybeContainer.visibility = View.GONE
         binding.quickLaunchTitle.visibility = View.GONE
         binding.quickLaunchList.visibility = View.GONE
         binding.quickLaunchEmpty.visibility = View.GONE
@@ -324,6 +330,7 @@ class WindowContentUiHelper(
         appLaunchFailed = true
         binding.appTexture.visibility = View.GONE
         binding.appPlaceholder.visibility = View.VISIBLE
+        binding.llLikeMaybeContainer.visibility = View.GONE
         binding.quickLaunchTitle.visibility = View.GONE
         binding.quickLaunchList.visibility = View.GONE
         binding.quickLaunchEmpty.visibility = View.GONE
