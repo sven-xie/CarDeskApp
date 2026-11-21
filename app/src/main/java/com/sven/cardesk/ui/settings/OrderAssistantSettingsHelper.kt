@@ -124,7 +124,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantChooseDisabled.setOnClickListener {
             showDisabledAppPicker()
         }
-        binding.orderAssistantHelp.setOnClickListener { showHelp() }
 
         updateUi()
     }
@@ -254,17 +253,6 @@ class OrderAssistantSettingsHelper(
             OrderAssistantEngine.refreshStatusBars()
             updateUi()
         }.show()
-    }
-
-    private fun showHelp() {
-        AppDialogManager.showConfirm(
-            activity,
-            AppDialogConfig(
-                title = activity.getString(R.string.order_assistant_teach_title),
-                message = activity.getString(R.string.order_assistant_teach_message),
-                confirmText = activity.getString(R.string.about_ok)
-            )
-        )
     }
 
     private fun requestMicrophonePermission() {

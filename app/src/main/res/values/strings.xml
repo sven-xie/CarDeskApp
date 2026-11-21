@@ -476,14 +476,12 @@
     <string name="order_assistant_welcome_dialog_title">编辑上车欢迎语</string>
     <string name="order_assistant_welcome_disabled">已关闭（留空）</string>
     <string name="order_assistant_help">使用教程</string>
-    <string name="order_assistant_help_content">1、来单并开始行程后，自动关闭其他平台的听单；行程结束后自动恢复听单。\n\n2、双击【下一曲】自动确认当前订单（滑动或点击确认）。\n\n3、单击【上一曲】或播放 / 暂停键，唤醒语音识别并念出手机尾号，识别成功后自动输入到尾号输入框。\n\n4、识别到手机尾号页面时会自动开启语音识别；请在设置中授予麦克风权限。\n\n5、可在下方选择不自动管理的应用，或关闭自动收车 / 出车，仅保留提示。</string>
+    <string name="order_assistant_help_content">1、来单并开始行程后，自动关闭其他平台的听单；行程结束后自动恢复听单。\n2、唤醒小伴助手识别到【确认行程】自动确认当前订单（滑动或点击确认）。\n3、唤醒小伴助手识别到手机尾号并自动输入到尾号输入框。\n4、选择不自动管理的应用，关闭自动收车 / 出车，仅保留提示。</string>
     <string name="order_assistant_enabled_toast">接单助手已开启</string>
     <string name="order_assistant_disabled_toast">接单助手已关闭</string>
     <string name="order_assistant_mic_denied">未授予麦克风权限，语音识别自动输入不可用</string>
     <string name="order_assistant_mic_title">需要麦克风权限</string>
     <string name="order_assistant_mic_message">用于识别乘客报出的手机尾号并自动输入。你可以稍后在系统设置中修改权限。</string>
-    <string name="order_assistant_teach_title">接单助手使用教程</string>
-    <string name="order_assistant_teach_message">接单助手工作流程：\n\n1、自动识别网约车窗口的听单 / 收车 / 出车 / 行程状态。\n\n2、开始行程时自动暂停其他平台听单，行程结束后自动恢复。\n\n3、双击下一曲自动确认订单；单击上一曲唤醒语音输入手机尾号。\n\n4、所有自动点击都可关闭，不影响手动操作。</string>
     <string name="order_assistant_new_order_dialog_title">新订单提示</string>
 
     <!-- 语音助手 -->

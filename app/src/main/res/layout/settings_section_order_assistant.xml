@@ -356,15 +356,27 @@
             app:backgroundTint="@color/common_main_btn_bg"
             app:cornerRadius="14dp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/orderAssistantHelp"
-            style="@style/Widget.MyCarDesk.Button.Text"
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="18dp"
+            android:background="@color/divider" />
+
+        <TextView
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/order_assistant_help"
-            android:textAllCaps="false"
-            android:textColor="@color/accent_cyan"
-            android:textSize="14sp" />
+            android:textColor="@color/text_primary"
+            android:textSize="17sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingExtra="4dp"
+            android:text="@string/order_assistant_help_content"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
