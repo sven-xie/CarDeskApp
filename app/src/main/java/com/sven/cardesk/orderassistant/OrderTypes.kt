@@ -29,6 +29,8 @@ object OrderTypes {
     const val FROM_PHONE_NUMBER = 3
     const val FROM_CHECK_AGAIN = 4
     const val FROM_BOTTOM_FOR_RIO_HASH = 5
+    /** 语音“完成 / 结束行程”后，整页查找“继续接单 / 继续听单 / 继续出车”按钮。 */
+    const val FROM_RESUME_LISTEN = 6
 
     const val PACKAGE_UCAR = "com.szzc.ucar.ptdriver"
     const val PACKAGE_DIDI = "com.sdu.didi.gsui"
@@ -127,6 +129,9 @@ object OrderTypes {
 
     fun isCaptureBottomRioHash(fromType: Int): Boolean =
         fromType % 10 == FROM_BOTTOM_FOR_RIO_HASH
+
+    fun isResumeListen(fromType: Int): Boolean =
+        fromType % 10 == FROM_RESUME_LISTEN
 
     fun typeTitle(type: Int): String = when (type) {
         TYPE_PHONE_NUMBER -> "请输入手机尾号"
@@ -239,7 +244,8 @@ data class OcrEventEntry(
     val fullPage: Boolean
         get() = OrderTypes.isCaptureWhole(fromType) ||
                 OrderTypes.isCapturePhoneNum(fromType) ||
-                OrderTypes.isAgainCheck(fromType)
+                OrderTypes.isAgainCheck(fromType) ||
+                OrderTypes.isResumeListen(fromType)
 }
 
 data class OrderWindowState(

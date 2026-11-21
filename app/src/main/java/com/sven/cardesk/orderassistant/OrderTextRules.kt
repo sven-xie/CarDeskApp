@@ -455,6 +455,85 @@ object OrderTextRules {
         return null
     }
 
+    /**
+     * 语音“完成 / 结束行程”后的兜底识别：整页查找恢复听单按钮。
+     *
+     * 行程结束后部分平台不会自动回到听单页，而是显示“继续接单 / 继续听单 / 继续出车”
+     * 等按钮。这里只在页面下半部分查找，避免误点顶部的提示文字。
+     */
+    fun classifyResumeListen(
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int
+    ): OrderClassification? {
+        if (groups.isEmpty()) return null
+        val resumeKeywords = listOf(
+            "继续接单", "继续听单", "继续出车", "继续上线",
+            "重新接单", "重新听单", "重新出车", "重新上线"
+        )
+        val fallbackKeywords = listOf(
+            "点击接单", "开始接单", "上线接单", "立即出车",
+            "滑动出车", "开始听单",
+            "到达目的地",
+            "到达乘客终点",
+            "到达约定终点",
+            "到达下车点",
+            "到达下车",
+            "行程结束",
+            "结束行程",
+            "完成行程",
+            "行程完成",
+            "服务完成",
+            "完成服务",
+            "结束服务",
+            "已到达",
+            "服务结束"
+        )
+        val excluded = listOf("收车费", "听单中", "下线", "休息")
+
+        val candidates = groups.flatMap { it.lines }
+            .filter { it.confidence >= 0.05f }
+            .filter { it.rect.centerY() >= height * 0.5f }
+            .sortedByDescending { it.rect.centerY() }
+
+        for ((text1, rect) in candidates) {
+            val text = chineseOnly(text1)
+            if (text.isEmpty() || excluded.any { text.contains(it) }) continue
+            val fixed = if (text.length <= 12) fixText(text) else text
+            for (keyword in resumeKeywords) {
+                val matched = matchesRule(text, keyword) ||
+                        (fixed != text && matchesRule(fixed, keyword))
+                if (!matched) continue
+                return OrderClassification(
+                    OrderTypes.TYPE_NEED_START_LISTEN,
+                    text1,
+                    Rect(rect),
+                    OrderTypes.FROM_RESUME_LISTEN,
+                    keyword
+                )
+            }
+        }
+
+        for ((text1, rect) in candidates) {
+            val text = chineseOnly(text1)
+            if (text.isEmpty() || excluded.any { text.contains(it) }) continue
+            val fixed = if (text.length <= 12) fixText(text) else text
+            for (keyword in fallbackKeywords) {
+                val matched = matchesRule(text, keyword) ||
+                        (fixed != text && matchesRule(fixed, keyword))
+                if (!matched) continue
+                return OrderClassification(
+                    OrderTypes.TYPE_NEED_START_LISTEN,
+                    text1,
+                    Rect(rect),
+                    OrderTypes.FROM_RESUME_LISTEN,
+                    keyword
+                )
+            }
+        }
+        return null
+    }
+
     fun isConfirmWord(text: String): Boolean {
         val value = chineseOnly(text)
         return confirmWords.any { value.contains(it) }

@@ -517,9 +517,9 @@
     <string name="voice_quick_commands_theme_label">主题</string>
     <string name="voice_quick_commands_theme">白天模式、夜晚模式</string>
     <string name="voice_quick_commands_switch_label">开关</string>
-    <string name="voice_quick_commands_switch">打开 / 关闭接单助手、打开 / 关闭语音助手、打开蓝牙、打开 WiFi</string>
+    <string name="voice_quick_commands_switch">打开 / 关闭接单助手、打开 / 关闭语音助手、打开蓝牙、打开 WiFi、退出 APP、退出应用</string>
     <string name="voice_quick_commands_order_label">接单助手</string>
-    <string name="voice_quick_commands_order">停止听单、开始听单、确认行程、结束行程、浦东机场航班信息、厦门北站列车信息</string>
+    <string name="voice_quick_commands_order">停止听单、开始听单、确认行程、确认订单、结束行程、完成行程、结束订单、完成订单、（浦东机场）航班信息、（厦门北站）列车信息</string>
     <string name="transport_arrival_flight_title">航班实时到达 · %1$s</string>
     <string name="transport_arrival_flight_board_title">机场到达大屏 · %1$s</string>
     <string name="transport_arrival_train_title">列车到站信息 · %1$s</string>

@@ -229,16 +229,19 @@ object OrderAssistantEngine : OrderAssistantHost {
             }
 
             "确认行程" -> {
-                resultManager.autoConfirmCurrentOrder()
-                "正在确认当前行程"
-            }
-
-            "结束行程" -> {
                 val count = resultManager.clickMainButtonForTypes(
                     setOf(OrderTypes.TYPE_START_NEW_ORDER, OrderTypes.TYPE_ARRIVE_END)
                 )
+                if (count > 0) "正在确认当前行程" else "当前没有可确认的行程"
+            }
+
+            "结束行程" -> {
+                val count = resultManager.endTripAndResumeListening()
                 if (count > 0) "正在结束当前行程" else "当前没有可结束的行程"
             }
+
+            "确认订单" -> executeVoiceCommand("确认行程")
+            "完成行程", "结束订单", "完成订单" -> executeVoiceCommand("结束行程")
 
             else -> "暂不支持该接单助手指令"
         }
@@ -871,7 +874,9 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         val curRoiHash = frame.hash.hash
         if (synchronized(state) { state.type } != recheckKeepType) return
-        if (recheckKeepType != OrderTypes.TYPE_LISTENING) {
+        if (recheckKeepType != OrderTypes.TYPE_LISTENING &&
+            !OrderTypes.isResumeListen(entry.fromType)
+        ) {
             // 如果前面已经更新了curType和curRoiHash；的情况下；已经判断好了，就不再需要去OCR；
             val cachedEntry = roiHashManager.findCachedRoiHash(state, recheckKeepType, curRoiHash)
             if (cachedEntry != null) {

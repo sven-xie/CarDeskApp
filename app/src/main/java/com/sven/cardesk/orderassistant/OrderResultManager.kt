@@ -169,6 +169,10 @@ internal class OrderResultManager(
                 entry.expectType, recheckKeepType
             )
 
+            OrderTypes.isResumeListen(entry.fromType) -> dealWithResumeListenOcr(
+                window, state, groups, width, height
+            )
+
             else -> dealWithBottomOcr(
                 packageName, window, state, groups, hashResult, ocrRect,
                 width, height, entry.fromType, recheckKeepType
@@ -217,6 +221,31 @@ internal class OrderResultManager(
                     "type=${result.type} textLength=${result.text.length}"
         )
         handleClassification(window, state, result)
+    }
+
+    /**
+     * 语音结束行程后的兜底：整页 OCR 查找“继续接单 / 继续听单 / 继续出车”等按钮并点击。
+     */
+    private fun dealWithResumeListenOcr(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int
+    ) {
+        val result = OrderTextRules.classifyResumeListen(groups, width, height) ?: return
+        AppLog.logI(
+            "OrderAssistant OCR resumeListen pkg=${window.orderPackageName} " +
+                    "text=${result.text} rect=${result.rect}"
+        )
+        window.showOrderAssistantTip("接单助手 · 正在恢复听单", true)
+        clickPoint(
+            window,
+            state,
+            result.rect,
+            textOverride = result.text,
+            typeOverride = OrderTypes.TYPE_NEED_START_LISTEN
+        )
     }
 
     private fun dealWithBottomOcr(
@@ -546,6 +575,54 @@ internal class OrderResultManager(
         return count
     }
 
+    /** 语音“完成 / 结束行程”：点击底部按钮，并在未回到听单时整页 OCR 恢复听单。 */
+    fun endTripAndResumeListening(): Int {
+        if (!host.isAssistantActive()) return 0
+        var count = 0
+        for (window in host.driverWindows()) {
+            if (host.isDisabled(window)) continue
+            val state = host.stateOf(window) ?: continue
+            val type = synchronized(state) { state.type }
+            if (type != OrderTypes.TYPE_START_NEW_ORDER &&
+                type != OrderTypes.TYPE_ARRIVE_END
+            ) {
+                continue
+            }
+            val rect = synchronized(state) { Rect(state.mainRect) }
+            if (rect.width() <= 0 || rect.height() <= 0) continue
+            clickPoint(window, state, rect, typeOverride = type)
+            scheduleResumeListening(window, state)
+            count++
+        }
+        AppLog.logI("OrderAssistant 语音结束行程 count=$count")
+        return count
+    }
+
+    /**
+     * 结束行程后分几次检查窗口是否已经回到听单状态；
+     * 没有回到时整页 OCR 查找“继续接单 / 继续听单 / 继续出车”等按钮。
+     */
+    private fun scheduleResumeListening(
+        window: OrderAssistantWindow,
+        state: OrderWindowState
+    ) {
+        for (delay in RESUME_LISTEN_DELAYS_MS) {
+            mainHandler.postDelayed({
+                if (!host.isAssistantActive()) return@postDelayed
+                if (host.stateOf(window) !== state) return@postDelayed
+                if (host.isDisabled(window)) return@postDelayed
+                if (synchronized(state) { state.type } == OrderTypes.TYPE_LISTENING) {
+                    return@postDelayed
+                }
+                AppLog.logI(
+                    "OrderAssistant 行程未回到听单，整页 OCR 恢复听单 " +
+                            "pkg=${window.orderPackageName} delay=$delay"
+                )
+                host.enqueueOcrEvent(window, state, OrderTypes.FROM_RESUME_LISTEN)
+            }, delay)
+        }
+    }
+
     /** 媒体键双击确认当前订单。 */
     fun autoConfirmCurrentOrder() {
         if (!host.isAssistantActive()) return
@@ -853,5 +930,8 @@ internal class OrderResultManager(
         // 与 MyRobotOrderBean.isCaptureTimeOk() 一致：超过 3s 的识别结果不再可操作。
         private const val STALE_CLICK_INTERVAL_MS = 3_000L
         private const val END_CONFIRM_DELAY_MS = 1000L
+
+        /** 语音结束行程后检查“继续接单 / 继续听单”按钮的时间点。 */
+        val RESUME_LISTEN_DELAYS_MS = longArrayOf(1_200L, 2_600L, 4_200L, 6_000L)
     }
 }

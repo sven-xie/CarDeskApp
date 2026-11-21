@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.sven.cardesk.core.base.CommonUtils
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
@@ -437,6 +438,16 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
                 "${app.label}当前没有打开"
             }
         }
+    }
+
+    override suspend fun exitApp(): String = withContext(Dispatchers.Main.immediate) {
+        AppLog.logI("语音快捷指令退出车小伴")
+        // 用户主动退出 APP：不要在桌面再弹出悬浮球入口。
+        AppFloatingBubble.suppress()
+        OrderAssistantEngine.stop()
+        VoiceAssistantService.stop(this@MainActivity)
+        CommonUtils.exitApp()
+        "正在退出车小伴"
     }
 
     private suspend fun resolveVoiceApp(query: String): AppInfo? = withContext(Dispatchers.IO) {

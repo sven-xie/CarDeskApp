@@ -47,6 +47,9 @@ object VoiceQuickCommandUiBridge {
     interface Handler {
         suspend fun openApp(query: String): String
         suspend fun closeApp(query: String): String
+
+        /** 退出整个车小伴 APP（语音“退出 APP / 退出应用”）。 */
+        suspend fun exitApp(): String
     }
 
     @Volatile
@@ -111,6 +114,7 @@ class VoiceQuickCommandManager(
         }
 
         // 开关类指令（必须放在“打开 XX 应用”之前）。
+        if (handleExitAppCommand(normalized, callback)) return true
         handleSwitch(normalized)?.let { result ->
             callback(result)
             return true
@@ -225,6 +229,30 @@ class VoiceQuickCommandManager(
     }
 
     // ---------------------------------------------------------------- 开关
+
+    /** “退出 APP / 退出应用”：退出整个车小伴 APP。 */
+    private fun handleExitAppCommand(
+        text: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ): Boolean {
+        val command = text.lowercase()
+        if (command !in EXIT_APP_COMMANDS) return false
+        val handler = VoiceQuickCommandUiBridge.handler
+        if (handler == null) {
+            callback(VoiceQuickCommandResult("桌面未就绪，请先打开车小伴"))
+            return true
+        }
+        scope.launch {
+            val reply = runCatching {
+                handler.exitApp()
+            }.getOrElse {
+                AppLog.logW("VoiceQuickCommandManager 退出车小伴失败：${it.message}")
+                "退出车小伴失败"
+            }
+            callback(VoiceQuickCommandResult(reply))
+        }
+        return true
+    }
 
     private fun handleSwitch(text: String): VoiceQuickCommandResult? {
         val enablePrefixes = listOf("打开", "开启", "开")
@@ -360,7 +388,8 @@ class VoiceQuickCommandManager(
         "开始听单", "开始听", "开始单" -> OrderAssistantEngine.executeVoiceCommand("开始听单")
         "停止听单", "停止听", "停止单" -> OrderAssistantEngine.executeVoiceCommand("停止听单")
         "确认行程", "确认订单" -> OrderAssistantEngine.executeVoiceCommand("确认行程")
-        "结束行程", "结束订单" -> OrderAssistantEngine.executeVoiceCommand("结束行程")
+        "结束行程", "结束订单", "完成行程", "完成订单" ->
+            OrderAssistantEngine.executeVoiceCommand("结束行程")
         else -> null
     }
 
@@ -453,6 +482,10 @@ class VoiceQuickCommandManager(
 
     private companion object {
         const val TRANSPORT_TIMEOUT_MS = 20_000L
+
+        val EXIT_APP_COMMANDS = setOf(
+            "退出app", "退出应用", "退出当前app", "退出当前应用"
+        )
 
         val TRANSPORT_KEYWORDS = listOf(
             TransportArrivalRepository.TYPE_FLIGHT to "航班",
