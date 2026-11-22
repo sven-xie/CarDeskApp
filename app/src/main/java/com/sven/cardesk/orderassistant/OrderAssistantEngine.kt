@@ -43,7 +43,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     // （OpenGLRunner + RemoteRobotOrderHelper）；引擎只保留窗口 UI、媒体键确认和语音输入。
     private const val USE_COPIED_PIPELINE = false
 
-    private const val MIN_CHANGE_OCR_INTERVAL_MS = 350L
+    private const val MIN_CHANGE_OCR_INTERVAL_MS = 500L
     private const val VOICE_COOLDOWN_MS = 12_000L
 
     // CarPhoneExtention 会对底部检测做防抖：每次 hash 变化都重新挂一个延迟检测，

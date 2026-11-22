@@ -154,6 +154,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         val backgroundChanged = backgroundKey != lastBackgroundKey
         lastBackgroundKey = backgroundKey
         backgroundController.apply(preferences)
+        updateBackgroundPlayback()
         topBarUi.applyConfig()
         // 背景与布局未变化时复用现有磨砂底图，避免每次返回首页都创建全屏 Bitmap；
         // 视频背景会周期性变化，仍需立即刷新一次。
@@ -347,7 +348,24 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     override fun shouldTickLyrics(): Boolean = actionBarUi.isMediaPlaying()
 
     override fun onVideoBackgroundTick() {
-        glassController.refresh()
+        // 视频背景被应用窗口覆盖时已暂停，不需要再做全屏截图 / 模糊。
+        if (backgroundController.isAnimating()) {
+            glassController.refresh()
+        }
+    }
+
+    /**
+     * 应用窗口打开时桌面背景会被完全覆盖：暂停视频 / GIF 背景解码，
+     * 关闭所有窗口后再恢复，显著降低持续渲染与磨砂底图刷新功耗。
+     */
+    private fun updateBackgroundPlayback() {
+        val anyWindowOpen = windowUi.windowBindings.any {
+            !it.appWindowHost.currentPackageName.isNullOrBlank()
+        }
+        backgroundController.setPlaybackPaused(anyWindowOpen)
+        if (!anyWindowOpen) {
+            binding.mainRoot.post { glassController.refresh() }
+        }
     }
 
     // ------------------------------------------------------------ 装配
@@ -358,7 +376,10 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         }
 
         windowUi.onRequestAllApps = { index -> appDrawerUi.showAllAppsPicker(index) }
-        windowUi.onWindowStateChanged = { actionBarUi.updateCommonApps() }
+        windowUi.onWindowStateChanged = {
+            actionBarUi.updateCommonApps()
+            updateBackgroundPlayback()
+        }
         windowUi.quickLaunchAppsProvider = { actionBarUi.commonApps }
 
         actionBarUi.allAppsProvider = { appDrawerUi.apps }

@@ -28,7 +28,7 @@ import kotlin.math.pow
  */
 object TrafficLightManager {
 
-    private const val POLL_INTERVAL_MS = 500L
+    private const val POLL_INTERVAL_MS = 1_000L
     private const val LOCATION_INTERVAL_MS = 1_000L
     private const val TRAFFIC_LIGHT_APP_KEY = "tnQGjhr6EmPD51ufPZmt4iqa"
     private const val ACTIVATE_AHEAD_MS = 29L * 24L * 60L * 60L * 1000L
@@ -42,6 +42,10 @@ object TrafficLightManager {
 
     @Volatile
     private var initialized = false
+
+    /** 车辆是否在行驶；停车时暂停 500/1000ms 轮询，降低驻车功耗。 */
+    @Volatile
+    private var vehicleMoving = true
 
     @Volatile
     private var locationUpdateCount = 0
@@ -78,8 +82,8 @@ object TrafficLightManager {
         publish(lastState)
 
         if (initialized) {
-//            startLocationUpdates()
-            startPolling()
+            // 驻车状态下不恢复轮询，等车辆行驶后由 setVehicleMoving(true) 恢复。
+            if (vehicleMoving) startPolling()
             return
         }
         if (sessionJob?.isActive == true) return
@@ -97,7 +101,25 @@ object TrafficLightManager {
         sessionJob?.cancel()
         sessionJob = null
         stopPolling()
+        pollHandler = null
 //        stopLocationUpdates()
+    }
+
+    /**
+     * 车辆行驶状态变化：停车时停止 1 秒轮询，行驶后恢复。
+     * 由 DesktopMonitorManager 根据车速调用；停车超过 60 秒才暂停，避免红灯时冻结倒计时。
+     */
+    @Synchronized
+    fun setVehicleMoving(moving: Boolean) {
+        if (vehicleMoving == moving) return
+        vehicleMoving = moving
+        if (!started || !initialized) return
+        if (moving) {
+            startPolling()
+        } else {
+            stopPolling()
+        }
+        AppLog.logI("TrafficLightManager 车辆状态 moving=$moving")
     }
 
     /**
@@ -170,7 +192,7 @@ object TrafficLightManager {
 
         runCatching { LightHandler.getInstance().nativeSetTTSLevel(2) }
         initialized = true
-        if (started) {
+        if (started && vehicleMoving) {
 //            startLocationUpdates()
             startPolling()
             lastState = lastState.copy(active = true)
@@ -246,7 +268,7 @@ object TrafficLightManager {
 //    }
 
     fun onLocationChangedInternal(location: Location) {
-        if (!initialized) {
+        if (!initialized || !vehicleMoving) {
             return
         }
         locationUpdateCount++
@@ -299,7 +321,6 @@ object TrafficLightManager {
             pollHandler?.removeCallbacks(runnable)
         }
         pollRunnable = null
-        pollHandler = null
         pollThread?.interrupt()
         pollThread = null
     }

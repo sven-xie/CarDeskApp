@@ -23,6 +23,8 @@ class VideoBackgroundView @JvmOverloads constructor(
     private var pendingUri: Uri? = null
     private var videoWidth = 0
     private var videoHeight = 0
+    private var playbackPaused = false
+    private var prepared = false
 
     init {
         isClickable = false
@@ -84,6 +86,23 @@ class VideoBackgroundView @JvmOverloads constructor(
         releasePlayer()
     }
 
+    /**
+     * 暂停 / 恢复视频背景解码。
+     *
+     * 桌面被应用窗口覆盖时暂停，避免后台视频持续解码、渲染和刷新磨砂底图。
+     */
+    fun setPlaybackPaused(paused: Boolean) {
+        if (playbackPaused == paused) return
+        playbackPaused = paused
+        val player = mediaPlayer ?: return
+        if (!prepared) return
+        runCatching {
+            if (paused) player.pause() else player.start()
+        }
+    }
+
+    fun isPlaying(): Boolean = !playbackPaused && prepared && mediaPlayer != null
+
     fun clear() {
         pendingUri = null
         releasePlayer()
@@ -126,7 +145,10 @@ class VideoBackgroundView @JvmOverloads constructor(
             updateTransform()
         }
         player.setOnPreparedListener {
-            it.start()
+            prepared = true
+            if (!playbackPaused) {
+                it.start()
+            }
             updateTransform()
         }
         player.setOnErrorListener { _, _, _ ->
@@ -144,6 +166,7 @@ class VideoBackgroundView @JvmOverloads constructor(
     }
 
     private fun releasePlayer() {
+        prepared = false
         val player = mediaPlayer ?: return
         mediaPlayer = null
         runCatching { player.setOnPreparedListener(null) }

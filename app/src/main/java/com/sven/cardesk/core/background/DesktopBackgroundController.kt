@@ -23,6 +23,29 @@ class DesktopBackgroundController(
     private var imageUriKey: String? = null
     private var imageDrawable: Drawable? = null
 
+    /** 桌面被应用窗口覆盖时暂停动态背景，降低解码 / 渲染 / 磨砂刷新功耗。 */
+    private var playbackPaused = false
+
+    fun setPlaybackPaused(paused: Boolean) {
+        if (playbackPaused == paused) return
+        playbackPaused = paused
+        videoView.setPlaybackPaused(paused)
+        val animated = imageView.drawable as? AnimatedImageDrawable ?: return
+        if (paused) {
+            animated.stop()
+        } else if (!animated.isRunning) {
+            animated.start()
+        }
+    }
+
+    /** 当前是否有动态背景正在播放（视频或 GIF）。 */
+    fun isAnimating(): Boolean {
+        if (playbackPaused) return false
+        if (videoView.visibility == View.VISIBLE && videoView.isPlaying()) return true
+        val animated = imageView.drawable as? AnimatedImageDrawable
+        return animated != null && animated.isRunning
+    }
+
     fun apply(preferences: DesktopPreferences) {
         val uri = preferences.backgroundUri?.toUriOrNull()
         when {
@@ -67,7 +90,7 @@ class DesktopBackgroundController(
         val cached = imageDrawable
         if (cached != null && imageUriKey == key && imageView.drawable === cached) {
             // 从设置页 / 后台返回时直接复用上次解码结果，只恢复动图播放。
-            if (cached is AnimatedImageDrawable && !cached.isRunning) {
+            if (cached is AnimatedImageDrawable && !cached.isRunning && !playbackPaused) {
                 imageView.post { if (imageUriKey == key) cached.start() }
             }
             return
@@ -101,7 +124,9 @@ class DesktopBackgroundController(
             imageView.setImageDrawable(drawable)
             if (drawable is AnimatedImageDrawable) {
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                imageView.post { drawable.start() }
+                if (!playbackPaused) {
+                    imageView.post { drawable.start() }
+                }
             }
             AppLog.logI("DesktopBackgroundController 图片背景加载成功")
         } catch (error: Exception) {
@@ -121,6 +146,7 @@ class DesktopBackgroundController(
         videoView.visibility = View.VISIBLE
         try {
             videoView.setVideoUri(uri)
+            videoView.setPlaybackPaused(playbackPaused)
             AppLog.logI("DesktopBackgroundController 视频背景加载成功")
         } catch (error: Exception) {
             AppLog.logW("DesktopBackgroundController 视频背景播放失败：${error.message}")

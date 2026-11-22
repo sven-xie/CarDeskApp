@@ -112,6 +112,7 @@ class DesktopMonitorManager(
     private var lastBattery: BatteryStatus? = null
     private var gnssCallback: GnssStatus.Callback? = null
     private var weatherTask: Runnable? = null
+    private var trafficPauseRunnable: Runnable? = null
     private var lastSpeedKmh = Float.NaN
     private var lastSpeedDistanceKm = Double.NaN
 
@@ -123,6 +124,7 @@ class DesktopMonitorManager(
             }
             lastSpeedKmh = speedKmh
             lastSpeedDistanceKm = distance
+            updateTrafficPolling(speedKmh)
             workerHandler.post {
                 notifyListener {
                     onSpeedChanged(speedKmh, distance)
@@ -135,17 +137,26 @@ class DesktopMonitorManager(
         override fun run() {
             if (!running) return
             refreshStatus()
-            workerHandler.postDelayed(this, STATUS_REFRESH_MS)
+            val delay = if (preferences.topBarVisible) {
+                STATUS_REFRESH_MS
+            } else {
+                STATUS_IDLE_REFRESH_MS
+            }
+            workerHandler.postDelayed(this, delay)
         }
     }
 
     private val lyricTask = object : Runnable {
         override fun run() {
             if (!running) return
-            if (listener.shouldTickLyrics()) {
+            val active = listener.shouldTickLyrics()
+            if (active) {
                 notifyListener { onLyricTick() }
             }
-            workerHandler.postDelayed(this, LYRIC_SYNC_INTERVAL_MS)
+            workerHandler.postDelayed(
+                this,
+                if (active) LYRIC_SYNC_INTERVAL_MS else LYRIC_IDLE_INTERVAL_MS
+            )
         }
     }
 
@@ -157,6 +168,23 @@ class DesktopMonitorManager(
             }
             workerHandler.postDelayed(this, VIDEO_BACKGROUND_REFRESH_MS)
         }
+    }
+
+    /** 车辆停车 60 秒后暂停红绿灯轮询；行驶时立即恢复。红灯短停不会暂停。 */
+    private fun updateTrafficPolling(speedKmh: Float) {
+        if (speedKmh > TRAFFIC_MOVING_SPEED_KMH) {
+            trafficPauseRunnable?.let { workerHandler.removeCallbacks(it) }
+            trafficPauseRunnable = null
+            TrafficLightManager.setVehicleMoving(true)
+            return
+        }
+        if (trafficPauseRunnable != null) return
+        val runnable = Runnable {
+            trafficPauseRunnable = null
+            TrafficLightManager.setVehicleMoving(false)
+        }
+        trafficPauseRunnable = runnable
+        workerHandler.postDelayed(runnable, TRAFFIC_POLL_PAUSE_DELAY_MS)
     }
 
     fun start() {
@@ -172,6 +200,7 @@ class DesktopMonitorManager(
             startTrafficLightUpdates()
             MySpeedMonitor.start(appContext)
             MySpeedMonitor.addListener(speedListener)
+            updateTrafficPolling(MySpeedMonitor.currentSpeedKmh)
             notifyListener {
                 onSpeedChanged(
                     MySpeedMonitor.currentSpeedKmh,
@@ -193,6 +222,8 @@ class DesktopMonitorManager(
             AppLog.logI("DesktopMonitorManager 停止统一定时任务线程")
             weatherTask?.let { workerHandler.removeCallbacks(it) }
             weatherTask = null
+            trafficPauseRunnable?.let { workerHandler.removeCallbacks(it) }
+            trafficPauseRunnable = null
             weatherLoading = false
             workerHandler.removeCallbacks(statusTask)
             workerHandler.removeCallbacks(lyricTask)
@@ -516,11 +547,15 @@ class DesktopMonitorManager(
     }
 
     private companion object {
-        const val STATUS_REFRESH_MS = 2_000L
+        const val STATUS_REFRESH_MS = 5_000L
+        const val STATUS_IDLE_REFRESH_MS = 10_000L
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
         const val WEATHER_RETRY_MS = 60_000L
         const val LYRIC_SYNC_INTERVAL_MS = 250L
-        const val VIDEO_BACKGROUND_REFRESH_MS = 1_500L
+        const val LYRIC_IDLE_INTERVAL_MS = 1_500L
+        const val VIDEO_BACKGROUND_REFRESH_MS = 5_000L
         const val WIFI_LEVEL_COUNT = 4
+        const val TRAFFIC_MOVING_SPEED_KMH = 3f
+        const val TRAFFIC_POLL_PAUSE_DELAY_MS = 180_000L
     }
 }

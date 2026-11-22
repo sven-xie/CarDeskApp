@@ -511,7 +511,9 @@ object SherpaKwsEngine {
 
     private const val SAMPLE_RATE = 16_000
     private const val FEATURE_DIM = 80
-    private const val BUFFER_SAMPLES = 1_600
+    // 200ms 一块：减少 AudioRecord / KWS 解码循环次数，降低常驻唤醒功耗；
+    // 唤醒延迟最多增加约 100ms。
+    private const val BUFFER_SAMPLES = 3_200
     private const val MAX_WAKE_BUFFER_SAMPLES = SAMPLE_RATE * 3
     private const val WAKE_VERIFY_SAMPLES = SAMPLE_RATE * 2
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
