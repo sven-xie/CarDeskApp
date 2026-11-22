@@ -70,6 +70,7 @@ object OrderTextRules {
         "山车" to "出车",
         "击车" to "出车",
         "自的地" to "目的地",
+        "结來" to "结束",
         "目动" to "自动",
         "日动" to "自动",
         "白动" to "自动"
@@ -127,6 +128,7 @@ object OrderTextRules {
         "耍" to "要",
         "没" to "设",
         "摸" to "模",
+        "結" to "结",
         "©" to "",
         "更" to "",
         "里" to "",

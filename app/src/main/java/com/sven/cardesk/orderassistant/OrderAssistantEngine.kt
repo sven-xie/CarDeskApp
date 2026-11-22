@@ -216,14 +216,14 @@ object OrderAssistantEngine : OrderAssistantHost {
         return when (command) {
             "开始听单" -> {
                 val count = resultManager.clickMainButtonForTypes(
-                    setOf(OrderTypes.TYPE_LISTENING)
+                    setOf(OrderTypes.TYPE_NEED_START_LISTEN)
                 )
                 if (count > 0) "正在开始听单" else "当前没有可以听单的平台"
             }
 
             "停止听单" -> {
                 val count = resultManager.clickMainButtonForTypes(
-                    setOf(OrderTypes.TYPE_NEED_START_LISTEN)
+                    setOf(OrderTypes.TYPE_LISTENING)
                 )
                 if (count > 0) "正在停止听单" else "当前没有正在听单的平台"
             }
