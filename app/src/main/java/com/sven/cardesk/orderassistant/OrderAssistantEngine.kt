@@ -228,20 +228,17 @@ object OrderAssistantEngine : OrderAssistantHost {
                 if (count > 0) "正在停止听单" else "当前没有正在听单的平台"
             }
 
-            "确认行程" -> {
+            "确认行程", "确认订单" -> {
                 val count = resultManager.clickMainButtonForTypes(
                     setOf(OrderTypes.TYPE_START_NEW_ORDER, OrderTypes.TYPE_ARRIVE_END)
                 )
                 if (count > 0) "正在确认当前行程" else "当前没有可确认的行程"
             }
 
-            "结束行程" -> {
+            "结束行程", "完成行程", "结束订单", "完成订单" -> {
                 val count = resultManager.endTripAndResumeListening()
                 if (count > 0) "正在结束当前行程" else "当前没有可结束的行程"
             }
-
-            "确认订单" -> executeVoiceCommand("确认行程")
-            "完成行程", "结束订单", "完成订单" -> executeVoiceCommand("结束行程")
 
             else -> "暂不支持该接单助手指令"
         }
