@@ -224,6 +224,8 @@ dependencies {
     implementation("com.huawei.hms:network-embedded:8.0.1.316")
     // 本地离线唤醒词识别（sherpa-ncnn 流式中文模型，参考 CarPhoneExtention 的 sherpa 模块）
     implementation(project(":sherpa"))
+    // 语音快捷指令热词纠正：中文转拼音，做同音 / 近音归一化
+    implementation("com.belerweb:pinyin4j:2.5.1")
     // 红绿灯领航原生 SDK（参考 CarPhoneExtention trafficlight 模块）
     implementation(files("libs/light.aar"))
     testImplementation(libs.junit)

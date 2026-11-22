@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.voice.VoiceAssistantBus
 
 /**
@@ -70,16 +71,20 @@ class OrderVoiceInputManager(context: Context) {
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         ?.takeIf { it.isNotBlank() }
+                        ?.let { TraditionalChineseConverter.toSimplified(appContext, it) }
                         ?.let(onPartial)
                 }
 
                 override fun onResults(results: Bundle?) {
                     listening = false
                     VoiceAssistantBus.setExternalMicBusy(false)
-                    val text = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        .orEmpty()
+                    val text = TraditionalChineseConverter.toSimplified(
+                        appContext,
+                        results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            .orEmpty()
+                    )
                     if (text.isBlank()) {
                         AppLog.logW("OrderVoiceInputManager 语音识别结果为空")
                         onError("没有听清，请再说一次")

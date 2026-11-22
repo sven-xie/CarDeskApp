@@ -24,6 +24,7 @@ import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.R
 import com.sven.cardesk.ai.AiTalkRepository
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.transport.TransportArrivalDialog
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
@@ -321,7 +322,8 @@ class VoiceAssistantService : Service() {
 
         override fun onPartial(text: String) {
             if (state != State.COMMAND) return
-            island.showPartial(text)
+            // 繁体识别结果实时转简体后再展示，保持和大模型 / 快捷指令入参一致。
+            island.showPartial(TraditionalChineseConverter.toSimplified(this@VoiceAssistantService, text))
         }
 
         override fun onResult(text: String) {
@@ -355,7 +357,10 @@ class VoiceAssistantService : Service() {
         cancelCommandWatchdog()
         // 识别结束立即释放麦克风，避免 AI 对话期间仍占用录音。
         commandEngine.stop()
-        val commandText = text.orEmpty().trim()
+        // 识别结果先统一转成简体（繁体识别结果也能命中简体快捷指令 / 应用名），再进入匹配。
+        val commandText = TraditionalChineseConverter
+            .toSimplified(this, text.orEmpty())
+            .trim()
         if (commandText.isBlank()) {
             audioFocus.abandon()
             state = State.RESULT

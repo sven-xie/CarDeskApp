@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.location.CityResolver
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.core.transport.TransportArrivalData
 import com.sven.cardesk.core.transport.TransportArrivalRepository
@@ -77,7 +78,8 @@ class VoiceQuickCommandManager(
      *         false 表示不是快捷指令，应继续走大模型。
      */
     fun handle(text: String, callback: (VoiceQuickCommandResult) -> Unit): Boolean {
-        val normalized = normalize(text)
+        // 识别文本先繁体转简体，再做同音热词纠正，最后才匹配快捷指令。
+        val normalized = VoiceCommandHotwordCorrector.correct(normalize(text))
         if (normalized.isBlank()) return false
 
         // 航班 / 列车信息是异步接口，命中后立即返回；
@@ -449,7 +451,8 @@ class VoiceQuickCommandManager(
         return true
     }
 
-    private fun normalize(text: String): String = text
+    private fun normalize(text: String): String = TraditionalChineseConverter
+        .toSimplified(context, text)
         .trim()
         .replace(Regex("[\\s，。！？、,.!?；;：:\"'“”‘’（）()]"), "")
         .replace(Regex("^(请|麻烦|帮我|帮忙|给我)+"), "")

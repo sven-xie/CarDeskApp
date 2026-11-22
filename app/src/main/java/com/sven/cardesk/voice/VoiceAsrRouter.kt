@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.asr.VoiceAsrEngine
 import com.k2fsa.sherpa.asr.VoiceAsrErrors
 import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.text.TraditionalChineseConverter
 
 /**
  * 指令识别路由：
@@ -18,6 +19,7 @@ import com.sven.cardesk.core.log.AppLog
  */
 class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
 
+    private val appContext = context.applicationContext
     private val huaweiEngine = HuaweiAsrEngine(context)
     private val sherpaEngine = SherpaAsrEngine
 
@@ -59,9 +61,11 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
 
             override fun onSpeechStart() = target.onSpeechStart()
 
-            override fun onPartial(text: String) = target.onPartial(text)
+            override fun onPartial(text: String) =
+                target.onPartial(TraditionalChineseConverter.toSimplified(appContext, text))
 
-            override fun onResult(text: String) = target.onResult(text)
+            override fun onResult(text: String) =
+                target.onResult(TraditionalChineseConverter.toSimplified(appContext, text))
 
             override fun onState(state: Int) = target.onState(state)
 
