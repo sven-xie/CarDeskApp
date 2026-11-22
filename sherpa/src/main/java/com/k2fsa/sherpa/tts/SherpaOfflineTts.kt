@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -48,10 +50,14 @@ object SherpaOfflineTts {
     private var initFailed = false
     private var generation = 0
     private var audioTrack: AudioTrack? = null
+    private var enhancer: LoudnessEnhancer? = null
+    private var oldStreamVolume = -1
+    private var appContext: Context? = null
 
     /** 预热模型；重复调用无副作用。 */
     fun init(context: Context) {
         val appContext = context.applicationContext
+        this.appContext = appContext
         executor.execute {
             runCatching { ensureEngine(appContext) }
                 .onFailure { Log.w(TAG, "离线 TTS 预热失败：${it.message}") }
@@ -66,6 +72,7 @@ object SherpaOfflineTts {
      */
     fun speak(context: Context, text: String, onDone: (Boolean) -> Unit) {
         val appContext = context.applicationContext
+        this.appContext = appContext
         val content = text.trim()
         if (content.isEmpty()) {
             mainHandler.post { onDone(false) }
@@ -88,7 +95,7 @@ object SherpaOfflineTts {
                 finish(token, false, onDone)
                 return@execute
             }
-            val track = createTrack(sampleRate)
+            val track = createTrack(appContext, sampleRate)
             if (track == null) {
                 finish(token, false, onDone)
                 return@execute
@@ -246,7 +253,8 @@ object SherpaOfflineTts {
         }
     }
 
-    private fun createTrack(sampleRate: Int): AudioTrack? {        val minBuffer = AudioTrack.getMinBufferSize(
+    private fun createTrack(context: Context, sampleRate: Int): AudioTrack? {
+        val minBuffer = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
@@ -256,7 +264,8 @@ object SherpaOfflineTts {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        // 与“我在”及接单助手保持一致：走媒体流，便于统一提升音量。
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -280,7 +289,52 @@ object SherpaOfflineTts {
             runCatching { track.release() }
             return null
         }
+        boostVolume(context)
+        attachEnhancer(track)
         return track
+    }
+
+    /** 与“我在”及接单助手相同的音量处理：临时把媒体音量提升到至少 55%。 */
+    private fun boostVolume(context: Context) {
+        val manager = runCatching {
+            context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }.getOrNull() ?: return
+        if (oldStreamVolume < 0) {
+            oldStreamVolume = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        }
+        if (oldStreamVolume < 0) return
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (max * 0.55f).toInt().coerceAtLeast(oldStreamVolume)
+        runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+        Log.i(TAG, "离线 TTS 音量调整 volume=$target old=$oldStreamVolume")
+    }
+
+    /** +10dB 响度增益，与“我在”音频的 LoudnessEnhancer 参数一致。 */
+    private fun attachEnhancer(track: AudioTrack) {
+        val effect = runCatching {
+            LoudnessEnhancer(track.audioSessionId).apply {
+                setTargetGain(1000)
+                enabled = true
+            }
+        }.onFailure {
+            Log.w(TAG, "离线 TTS 响度增益不可用：${it.message}")
+        }.getOrNull() ?: return
+        synchronized(lock) {
+            runCatching { enhancer?.release() }
+            enhancer = effect
+        }
+    }
+
+    private fun restoreVolume() {
+        if (oldStreamVolume < 0) return
+        val manager = runCatching {
+            appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }.getOrNull()
+        if (manager != null) {
+            runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, oldStreamVolume, 0) }
+            Log.i(TAG, "离线 TTS 音量恢复 volume=$oldStreamVolume")
+        }
+        oldStreamVolume = -1
     }
 
     /**
@@ -355,13 +409,22 @@ object SherpaOfflineTts {
     }
 
     private fun releaseTrack() {
-        val track = synchronized(lock) {
-            audioTrack.also { audioTrack = null }
-        } ?: return
-        runCatching { track.pause() }
-        runCatching { track.flush() }
-        runCatching { track.stop() }
-        runCatching { track.release() }
+        val (track, effect) = synchronized(lock) {
+            val currentTrack = audioTrack
+            val currentEffect = enhancer
+            audioTrack = null
+            enhancer = null
+            currentTrack to currentEffect
+        }
+        runCatching { effect?.enabled = false }
+        runCatching { effect?.release() }
+        if (track != null) {
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+        restoreVolume()
     }
 
     private fun finish(token: Int, spoken: Boolean, onDone: (Boolean) -> Unit) {
