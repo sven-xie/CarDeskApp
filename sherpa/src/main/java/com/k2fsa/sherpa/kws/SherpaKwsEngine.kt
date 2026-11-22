@@ -205,11 +205,18 @@ object SherpaKwsEngine {
         Log.i(
             TAG,
             "麦克风已开始录音 wakeWord=$sessionWakeWord threshold=$threshold " +
-                    "aec=$useAec localPlayback=$localPlayback"
+                    "aec=${mic.hasAec()} forceAec=$forceAec localPlayback=$localPlayback"
         )
 
         val buffer = ShortArray(BUFFER_SAMPLES)
-        val levelNormalizer = WakeLevelNormalizer()
+        // AEC 会把人声一起压低，媒体播放时仍做软件增益，但目标更低、上限更小，
+        // 避免把残留回声放大；普通环境保持更大的增益上限。
+        val levelNormalizer = if (useAec) {
+            WakeLevelNormalizer(targetRms = 0.07f, maxGain = 3.0f)
+        } else {
+            WakeLevelNormalizer()
+        }
+        var mediaInactiveSince = 0L
         var lastResetAt = System.currentTimeMillis()
         var lastMediaCheckAt = System.currentTimeMillis()
         while (isCurrent(id)) {
@@ -225,18 +232,16 @@ object SherpaKwsEngine {
                 continue
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
-            // 小音量 / 远场时做软件自动增益：只在音量偏低时放大，正常音量保持不变。
-            // 本机正在播放声音（AEC 模式）时不做软件增益，避免把残留回声 / 媒体声放大后误唤醒。
-            if (!useAec) {
-                levelNormalizer.apply(samples)
-            }
+            // 小音量 / 远场时做软件自动增益：媒体播放 + AEC 模式下也保留，
+            // 只是上限更低，兼顾“媒体中也能唤醒”和“不放大残留回声”。
+            levelNormalizer.apply(samples)
             keywordStream.acceptWaveform(samples, SAMPLE_RATE)
             while (engine.isReady(keywordStream)) {
                 engine.decode(keywordStream)
             }
             val result = engine.getResult(keywordStream)
-            if (result != null && result.keyword.isNotBlank()) {
-                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} aec=$useAec")
+            if (result.keyword.isNotBlank()) {
+                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()}")
                 notifyWake(id)
                 break
             }
@@ -247,9 +252,20 @@ object SherpaKwsEngine {
             if (!forceAec && now - lastMediaCheckAt >= MEDIA_CHECK_INTERVAL_MS) {
                 lastMediaCheckAt = now
                 val active = VoiceMicSession.isMediaActive(context)
-                if (active != localPlayback) {
-                    Log.i(TAG, "媒体播放状态变化 localPlayback=$localPlayback->$active，重启唤醒采集")
+                if (active == localPlayback) {
+                    mediaInactiveSince = 0L
+                } else if (active) {
+                    // 媒体刚开始 / 恢复播放：立即切到 AEC 通道。
+                    Log.i(TAG, "媒体开始播放，立即切换 AEC 采集")
                     return true
+                } else {
+                    // 媒体停止：先观察 2 秒，避免视频暂停 / 广告间隙导致 KWS 反复重建。
+                    if (mediaInactiveSince == 0L) {
+                        mediaInactiveSince = now
+                    } else if (now - mediaInactiveSince >= MEDIA_STOP_SETTLE_MS) {
+                        Log.i(TAG, "媒体已稳定停止，恢复普通远场采集")
+                        return true
+                    }
                 }
             }
             // 长时间无命中时重置解码状态，避免流状态无限增长。
@@ -332,9 +348,9 @@ object SherpaKwsEngine {
             // 预置文件只放一个不可发音的 <unk> 占位词，避免默认唤醒词和自定义
             // 唤醒词同时生效；不能用 0 字节文件，sherpa-onnx 读取空资产会崩溃。
             keywordsFile = INTERNAL_KEYWORDS_ASSET,
-            // 关键词加权：1.0 为默认值。车机麦克风距离远、环境有杂音，
-            // 适当提高关键词得分，配合下面的低阈值提升小音量唤醒率。
-            keywordsScore = 2.0f,
+            // 关键词加权：1.0 为默认值。车机麦克风距离远、媒体播放时 AEC 会削弱人声，
+            // 提高到 2.5 让模型更偏向唤醒词，配合媒体场景低阈值提升唤醒率。
+            keywordsScore = 2.5f,
             keywordsThreshold = threshold,
             numTrailingBlanks = 1
         )
@@ -359,13 +375,11 @@ object SherpaKwsEngine {
     /**
      * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
      *
-     * 车机使用远场麦克风，用户说话声音偏小、环境有杂音时，旧阈值（3 档 0.25）
-     * 容易漏唤醒。常规环境整体下调：
-     * 1=0.30 / 2=0.22 / 3=0.16 / 4=0.10 / 5=0.06。
+     * 常规环境：1=0.30 / 2=0.22 / 3=0.16 / 4=0.10 / 5=0.06。
      *
-     * 本机正在播放视频 / 音乐时，AEC 不能保证 100% 消掉媒体里的人声，
-     * 因此媒体场景使用更保守的阈值（3 档 0.22），优先避免平板自己的声音触发唤醒；
-     * TTS 播报期间的打断唤醒走 [forceAec] 分支，仍使用常规阈值，保证能随时打断。
+     * 视频 / 音乐播放时 AEC 会削弱人声，媒体场景需要比常规略低一点补偿：
+     * 1=0.28 / 2=0.20 / 3=0.14 / 4=0.09 / 5=0.05。
+     * 媒体噪声由 AEC 处理，不再把阈值调高（否则媒体播放时很难唤醒）。
      */
     private fun thresholdFor(level: Int, mediaActive: Boolean): Float {
         val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
@@ -379,11 +393,11 @@ object SherpaKwsEngine {
             }
         } else {
             when (safeLevel) {
-                1 -> 0.36f
-                2 -> 0.28f
-                3 -> 0.22f
-                4 -> 0.15f
-                else -> 0.10f
+                1 -> 0.28f
+                2 -> 0.20f
+                3 -> 0.14f
+                4 -> 0.09f
+                else -> 0.05f
             }
         }
     }
@@ -391,13 +405,16 @@ object SherpaKwsEngine {
     /**
      * KWS 输入的轻量软件自动增益。
      *
-     * 系统 AGC 在部分车机上对 VOICE_RECOGNITION 不生效，小音量唤醒词进入模型后
-     * 特征过弱。这里按 100ms 音频块的 RMS 做平滑增益：
-     * - 音量已经足够（>= 0.08）时不放大；
-     * - 低于目标且高于噪声门限时最多放大 4 倍（约 +12dB）；
+     * 系统 AGC 在部分车机上对 VOICE_RECOGNITION / VOICE_COMMUNICATION 不生效，
+     * 小音量唤醒词进入模型后特征过弱。这里按 100ms 音频块的 RMS 做平滑增益：
+     * - 音量已经达到目标时不放大；
+     * - 低于目标且高于噪声门限时按 [maxGain] 放大（普通环境 4 倍，AEC 媒体环境 3 倍）；
      * - 接近静音时不放大，避免把底噪一起抬高导致误唤醒。
      */
-    private class WakeLevelNormalizer {
+    private class WakeLevelNormalizer(
+        private val targetRms: Float = 0.08f,
+        private val maxGain: Float = 4.0f
+    ) {
 
         private var gain = 1f
 
@@ -411,7 +428,7 @@ object SherpaKwsEngine {
             val target = if (rms <= NOISE_FLOOR) {
                 1f
             } else {
-                (TARGET_RMS / rms).coerceIn(1f, MAX_GAIN)
+                (targetRms / rms).coerceIn(1f, maxGain)
             }
             // 起音快、释放慢，避免句首被吞掉、句尾增益突然变化。
             gain += (target - gain) * if (target > gain) ATTACK_RATE else RELEASE_RATE
@@ -427,9 +444,7 @@ object SherpaKwsEngine {
         }
 
         private companion object {
-            const val TARGET_RMS = 0.08f
             const val NOISE_FLOOR = 0.0015f
-            const val MAX_GAIN = 4.0f
             const val ATTACK_RATE = 0.5f
             const val RELEASE_RATE = 0.1f
         }
@@ -448,7 +463,8 @@ object SherpaKwsEngine {
     private const val FEATURE_DIM = 80
     private const val BUFFER_SAMPLES = 1_600
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
-    private const val MEDIA_CHECK_INTERVAL_MS = 1_500L
+    private const val MEDIA_CHECK_INTERVAL_MS = 500L
+    private const val MEDIA_STOP_SETTLE_MS = 2_000L
     private const val MAX_CACHED_SPOTTERS = 2
 
     private const val MODEL_DIR = "kws"

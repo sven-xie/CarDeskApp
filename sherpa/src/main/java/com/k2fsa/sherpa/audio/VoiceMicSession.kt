@@ -46,6 +46,11 @@ class VoiceMicSession private constructor(
         }
     }
 
+    /** 当前采集会话是否真正启用了 AEC。 */
+    fun hasAec(): Boolean = synchronized(effects) {
+        effects.any { it is AcousticEchoCanceler }
+    }
+
     fun release() {
         val snapshot = synchronized(effects) { effects.toList() }
         snapshot.forEach { effect ->
@@ -129,10 +134,23 @@ class VoiceMicSession private constructor(
             return null
         }
 
-        /** 当前是否有媒体（视频 / 音乐）正在通过本机扬声器播放。 */
+        /**
+         * 当前是否有媒体（视频 / 音乐）正在通过本机扬声器播放且不是静音。
+         *
+         * 蓝牙耳机 / 有线耳机播放时，麦克风通常听不到媒体声，不需要切到通话回音消除通道，
+         * 否则反而会降低远场唤醒灵敏度。因此只有“外放且非静音”才返回 true。
+         */
         fun isMediaActive(context: Context): Boolean = runCatching {
-            context.getSystemService(AudioManager::class.java)?.isMusicActive == true
+            val manager = context.getSystemService(AudioManager::class.java) ?: return@runCatching false
+            if (!manager.isMusicActive) return@runCatching false
+            if (manager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0) return@runCatching false
+            if (isExternalAudioRoute(manager)) return@runCatching false
+            true
         }.getOrDefault(false)
+
+        @Suppress("DEPRECATION")
+        private fun isExternalAudioRoute(manager: AudioManager): Boolean =
+            manager.isBluetoothA2dpOn || manager.isWiredHeadsetOn
 
         private fun attachEffects(sessionId: Int): MutableList<AudioEffect> {
             if (sessionId <= 0) return mutableListOf()
