@@ -12,6 +12,7 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import com.k2fsa.sherpa.speaker.SpeakerVerifier
 
 /**
  * sherpa-onnx 专用关键词唤醒（KWS）引擎。
@@ -51,19 +52,22 @@ object SherpaKwsEngine {
     private var sensitivity = DEFAULT_SENSITIVITY
     private var wakeWord = KwsKeywordBuilder.DEFAULT_WAKE_WORD
     private var forceAec = false
+    private var verifySpeaker = false
     private var sessionId = 0
 
     /**
      * @param wakeWord 自定义唤醒词；必须是中文且能生成 KWS 拼音 token
      * @param sensitivity 1（稳健）～ 5（灵敏）
      * @param preferAec 是否优先使用回声消除通道（TTS / 媒体播放期间打断唤醒时使用）
+     * @param verifySpeaker 是否用已录入声纹校验唤醒人声
      */
     fun start(
         context: Context,
         listener: Listener,
         wakeWord: String = KwsKeywordBuilder.DEFAULT_WAKE_WORD,
         sensitivity: Int = DEFAULT_SENSITIVITY,
-        preferAec: Boolean = false
+        preferAec: Boolean = false,
+        verifySpeaker: Boolean = false
     ) {
         appContext = context.applicationContext
         this.listener = listener
@@ -72,6 +76,7 @@ object SherpaKwsEngine {
             this.wakeWord = wakeWord.trim().ifBlank { KwsKeywordBuilder.DEFAULT_WAKE_WORD }
             this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             this.forceAec = preferAec
+            this.verifySpeaker = verifySpeaker
             running = true
             sessionId++
             val currentWorker = worker
@@ -216,6 +221,10 @@ object SherpaKwsEngine {
         } else {
             WakeLevelNormalizer()
         }
+        // 保存最近几秒原始麦克风音频，唤醒命中后用于声纹校验
+        // （放在软件增益之前，避免增益/削波影响声纹特征）。
+        val wakeBuffer = ArrayDeque<FloatArray>()
+        var wakeSampleCount = 0
         var mediaInactiveSince = 0L
         var lastResetAt = System.currentTimeMillis()
         var lastMediaCheckAt = System.currentTimeMillis()
@@ -232,6 +241,12 @@ object SherpaKwsEngine {
                 continue
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
+            // 声纹校验缓冲区：保存未经软件增益的原始 AEC 输出。
+            wakeBuffer.addLast(samples.copyOf())
+            wakeSampleCount += samples.size
+            while (wakeSampleCount > MAX_WAKE_BUFFER_SAMPLES && wakeBuffer.isNotEmpty()) {
+                wakeSampleCount -= wakeBuffer.removeFirst().size
+            }
             // 小音量 / 远场时做软件自动增益：媒体播放 + AEC 模式下也保留，
             // 只是上限更低，兼顾“媒体中也能唤醒”和“不放大残留回声”。
             levelNormalizer.apply(samples)
@@ -241,7 +256,28 @@ object SherpaKwsEngine {
             }
             val result = engine.getResult(keywordStream)
             if (result.keyword.isNotBlank()) {
-                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()}")
+                // 声纹校验：只接受已录入用户的声音，电视 / 手机 / 其他人声直接丢弃。
+                val speakerOk = if (verifySpeaker) {
+                    val verifySamples = collectRecentSamples(
+                        wakeBuffer,
+                        WAKE_VERIFY_SAMPLES
+                    )
+                    SpeakerVerifier.verify(context, verifySamples, SAMPLE_RATE)
+                } else {
+                    true
+                }
+                if (!speakerOk) {
+                    Log.w(TAG, "唤醒声纹不匹配，忽略本次唤醒 keyword=${result.keyword}")
+                    engine.reset(keywordStream)
+                    wakeBuffer.clear()
+                    wakeSampleCount = 0
+                    continue
+                }
+                Log.i(
+                    TAG,
+                    "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()} " +
+                            "speakerVerified=$verifySpeaker"
+                )
                 notifyWake(id)
                 break
             }
@@ -278,6 +314,20 @@ object SherpaKwsEngine {
     }
 
     private fun isCurrent(id: Int): Boolean = running && id == sessionId
+
+    /** 从滚动缓冲区中取出最近 [targetSamples] 个采样点。 */
+    private fun collectRecentSamples(buffer: ArrayDeque<FloatArray>, targetSamples: Int): FloatArray {
+        if (targetSamples <= 0) return FloatArray(0)
+        val result = FloatArray(targetSamples)
+        var writeIndex = targetSamples
+        for (chunk in buffer.reversed()) {
+            val copyCount = minOf(chunk.size, writeIndex)
+            writeIndex -= copyCount
+            System.arraycopy(chunk, chunk.size - copyCount, result, writeIndex, copyCount)
+            if (writeIndex == 0) break
+        }
+        return if (writeIndex == 0) result else result.copyOfRange(writeIndex, targetSamples)
+    }
 
     private fun notifyWake(id: Int) {
         synchronized(stateLock) {
@@ -462,6 +512,8 @@ object SherpaKwsEngine {
     private const val SAMPLE_RATE = 16_000
     private const val FEATURE_DIM = 80
     private const val BUFFER_SAMPLES = 1_600
+    private const val MAX_WAKE_BUFFER_SAMPLES = SAMPLE_RATE * 3
+    private const val WAKE_VERIFY_SAMPLES = SAMPLE_RATE * 2
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
     private const val MEDIA_CHECK_INTERVAL_MS = 500L
     private const val MEDIA_STOP_SETTLE_MS = 2_000L

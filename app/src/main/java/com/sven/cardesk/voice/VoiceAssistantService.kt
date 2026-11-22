@@ -23,6 +23,7 @@ import com.k2fsa.sherpa.asr.VoiceAsrErrors
 import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.k2fsa.sherpa.asr.VoiceAsrStates
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
+import com.k2fsa.sherpa.speaker.SpeakerVerifier
 import com.sven.cardesk.R
 import com.sven.cardesk.ai.AiTalkRepository
 import com.sven.cardesk.core.log.AppLog
@@ -127,6 +128,12 @@ class VoiceAssistantService : Service() {
         VoiceAssistantBus.addMicBusyListener(micBusyListener)
         tts.init()
         startForegroundCompat()
+        if (preferences.voiceAssistantVoiceprintEnabled) {
+            // 后台预加载声纹模型，避免第一次唤醒时才加载造成明显延迟。
+            Thread({
+                SpeakerVerifier.initialize(this)
+            }, "VoiceprintPreload").apply { isDaemon = true }.start()
+        }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
             AppLog.logW("VoiceAssistantService 启动条件不满足（未启用或缺少麦克风权限）")
             stopSelf()
@@ -242,7 +249,8 @@ class VoiceAssistantService : Service() {
                 context = this,
                 listener = wakeListener,
                 wakeWord = preferences.voiceAssistantWakeWord,
-                sensitivity = preferences.voiceAssistantWakeSensitivity
+                sensitivity = preferences.voiceAssistantWakeSensitivity,
+                verifySpeaker = preferences.voiceAssistantVoiceprintEnabled
             )
         }
         startRunnable = runnable
@@ -719,7 +727,8 @@ class VoiceAssistantService : Service() {
             wakeWord = preferences.voiceAssistantWakeWord,
             sensitivity = preferences.voiceAssistantWakeSensitivity,
             // 思考 / 播报期间伴随 TTS 播放，优先使用 AEC 通道消掉自身播报声。
-            preferAec = true
+            preferAec = true,
+            verifySpeaker = preferences.voiceAssistantVoiceprintEnabled
         )
     }
 

@@ -13,8 +13,10 @@ import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
+import com.k2fsa.sherpa.speaker.SpeakerVerifier
 import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.voice.VoiceprintRecorder
 
 /**
  * 语音助手设置分组：开关、自定义唤醒词、唤醒灵敏度、唤醒应答与悬浮窗权限。
@@ -42,6 +44,16 @@ class VoiceAssistantSettingsHelper(
         }
     }
 
+    private val requestVoiceprintMicrophone = activity.registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceprintEnrollment()
+        } else {
+            toast(activity.getString(R.string.settings_voice_assistant_voiceprint_need_mic))
+        }
+    }
+
     /**
      * 绑定当前视图并注册交互监听。
      *
@@ -51,6 +63,13 @@ class VoiceAssistantSettingsHelper(
         val binding = bindingProvider() ?: return
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         binding.voiceAssistantTtsSwitch.isChecked = preferences.voiceAssistantTtsReply
+        if (preferences.voiceAssistantVoiceprintEnabled &&
+            !SpeakerVerifier.hasVoiceprint(activity)
+        ) {
+            preferences.voiceAssistantVoiceprintEnabled = false
+        }
+        binding.voiceAssistantVoiceprintSwitch.isChecked =
+            preferences.voiceAssistantVoiceprintEnabled
 
         binding.voiceAssistantSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.voiceAssistantEnabled = checked
@@ -67,16 +86,43 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.voiceAssistantTtsReply = checked
         }
+        binding.voiceAssistantVoiceprintSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!checked) {
+                preferences.voiceAssistantVoiceprintEnabled = false
+                reloadAssistant()
+                return@setOnCheckedChangeListener
+            }
+            if (!SpeakerVerifier.hasVoiceprint(activity)) {
+                // 没有声纹时先引导录入，录入成功后自动打开开关。
+                binding.voiceAssistantVoiceprintSwitch.isChecked = false
+                confirmVoiceprintEnrollment()
+            } else {
+                preferences.voiceAssistantVoiceprintEnabled = true
+                reloadAssistant()
+            }
+        }
         binding.voiceAssistantWakeWordEdit.setOnClickListener { editWakeWord() }
+        binding.voiceAssistantVoiceprintEnroll.setOnClickListener {
+            confirmVoiceprintEnrollment()
+        }
         setupSensitivity(binding)
         updateWakeWordUi()
+        updateVoiceprintUi()
     }
 
     fun onResume() {
         val binding = bindingProvider() ?: return
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         binding.voiceAssistantTtsSwitch.isChecked = preferences.voiceAssistantTtsReply
+        if (preferences.voiceAssistantVoiceprintEnabled &&
+            !SpeakerVerifier.hasVoiceprint(activity)
+        ) {
+            preferences.voiceAssistantVoiceprintEnabled = false
+        }
+        binding.voiceAssistantVoiceprintSwitch.isChecked =
+            preferences.voiceAssistantVoiceprintEnabled
         updateWakeWordUi()
+        updateVoiceprintUi()
         binding.voiceAssistantSensitivitySeek.progress =
             preferences.voiceAssistantWakeSensitivity
         updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
@@ -176,6 +222,81 @@ class VoiceAssistantSettingsHelper(
             activity.getString(R.string.settings_voice_assistant_sensitivity_value, level)
     }
 
+    // ---------------------------------------------------------------- 声纹
+
+    private fun updateVoiceprintUi() {
+        val binding = bindingProvider() ?: return
+        val enrolled = SpeakerVerifier.hasVoiceprint(activity)
+        binding.voiceAssistantVoiceprintStatus.text = activity.getString(
+            if (enrolled) {
+                R.string.settings_voice_assistant_voiceprint_status_enrolled
+            } else {
+                R.string.settings_voice_assistant_voiceprint_status_empty
+            }
+        )
+        binding.voiceAssistantVoiceprintEnroll.text = activity.getString(
+            if (enrolled) {
+                R.string.settings_voice_assistant_voiceprint_renew
+            } else {
+                R.string.settings_voice_assistant_voiceprint_enroll
+            }
+        )
+    }
+
+    private fun confirmVoiceprintEnrollment() {
+        if (!VoiceAssistantService.hasMicPermission(activity)) {
+            requestVoiceprintMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(
+                    R.string.settings_voice_assistant_voiceprint_enroll_title
+                ),
+                message = activity.getString(
+                    R.string.settings_voice_assistant_voiceprint_enroll_message
+                ),
+                cancelText = activity.getString(android.R.string.cancel),
+                confirmText = activity.getString(android.R.string.ok),
+                widthDp = 480
+            ),
+            onConfirm = { startVoiceprintEnrollment() }
+        )
+    }
+
+    private fun startVoiceprintEnrollment() {
+        // 先停掉语音助手，释放麦克风；录音结束后再恢复。
+        VoiceAssistantService.stop(activity)
+        toast(activity.getString(R.string.settings_voice_assistant_voiceprint_recording))
+        Thread({
+            Thread.sleep(VOICEPRINT_PROMPT_DELAY_MS)
+            val samples = VoiceprintRecorder.record(activity, VOICEPRINT_RECORD_MS)
+            val success = samples != null && SpeakerVerifier.enroll(activity, samples)
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (success) {
+                    preferences.voiceAssistantVoiceprintEnabled = true
+                    toast(
+                        activity.getString(
+                            R.string.settings_voice_assistant_voiceprint_enroll_success
+                        )
+                    )
+                } else {
+                    toast(
+                        activity.getString(
+                            R.string.settings_voice_assistant_voiceprint_enroll_failed
+                        )
+                    )
+                }
+                updateVoiceprintUi()
+                bindingProvider()?.voiceAssistantVoiceprintSwitch?.isChecked =
+                    preferences.voiceAssistantVoiceprintEnabled
+                reloadAssistant()
+            }
+        }, "VoiceprintEnroll").apply { isDaemon = true }.start()
+    }
+
     // ---------------------------------------------------------------- 公共
 
     private fun reloadAssistant() {
@@ -194,5 +315,7 @@ class VoiceAssistantSettingsHelper(
         const val MIN_WAKE_WORD_LENGTH = 2
         const val MAX_WAKE_WORD_LENGTH = 12
         const val WAKE_WORD_KEYBOARD_DELAY_MS = 250L
+        const val VOICEPRINT_PROMPT_DELAY_MS = 500L
+        const val VOICEPRINT_RECORD_MS = 3_000L
     }
 }

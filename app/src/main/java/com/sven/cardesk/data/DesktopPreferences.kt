@@ -339,6 +339,13 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    /** 是否只允许已录入声纹的用户唤醒语音助手。 */
+    var voiceAssistantVoiceprintEnabled: Boolean
+        get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED, value).apply()
+        }
+
     /** 最近一次解析到的城市，用于航班 / 列车信息查询在定位失败时兜底。 */
     var lastKnownCity: String
         get() = preferences.getString(KEY_LAST_KNOWN_CITY, "")?.trim().orEmpty()
@@ -506,6 +513,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_VOICE_ASSISTANT_WAKE_WORD = "voice_assistant_wake_word"
         private const val KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY =
             "voice_assistant_wake_sensitivity"
+        private const val KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED =
+            "voice_assistant_voiceprint_enabled"
 
         const val DEFAULT_VOICE_ASSISTANT_WAKE_WORD = "小伴小伴"
         const val DEFAULT_VOICE_ASSISTANT_SENSITIVITY = 3
