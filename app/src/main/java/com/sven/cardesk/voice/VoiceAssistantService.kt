@@ -85,6 +85,9 @@ class VoiceAssistantService : Service() {
     private var interruptWakeRunning = false
     private var interruptWakeRunnable: Runnable? = null
 
+    /** 打断唤醒启动失败次数，用于递增重试间隔，避免和 ASR 抢麦克风时死循环。 */
+    private var interruptWakeFailures = 0
+
     /** “我在”播报卡住时的兜底，避免服务一直停在 WAKING。 */
     private var wakeTtsWatchdog: Runnable? = null
 
@@ -233,11 +236,14 @@ class VoiceAssistantService : Service() {
             }
             if (state == State.THINKING || state == State.RESULT) {
                 interruptWakeRunning = false
-                AppLog.logW("VoiceAssistantService 打断唤醒引擎异常：$message")
-                // ASR 刚释放麦克风时可能短暂冲突，稍后重试一次，保证仍能语音打断。
-                if (message.contains("麦克风")) {
-                    scheduleInterruptWake(INTERRUPT_WAKE_DELAY_MS * 2)
-                }
+                interruptWakeFailures = (interruptWakeFailures + 1).coerceAtMost(5)
+                AppLog.logW(
+                    "VoiceAssistantService 打断唤醒引擎异常：$message，" +
+                            "第 ${interruptWakeFailures} 次重试"
+                )
+                // ASR 刚结束时麦克风可能还没完全释放，任何启动失败都快速重试，
+                // 不再只处理“麦克风”错误，保证识别结束后能立刻再次唤醒。
+                scheduleInterruptWake(INTERRUPT_WAKE_RETRY_MS * interruptWakeFailures)
             }
         }
     }
@@ -247,17 +253,25 @@ class VoiceAssistantService : Service() {
         SherpaKwsEngine.stop()
         state = State.IDLE
         startRunnable?.let { mainHandler.removeCallbacks(it) }
-        if (!wakeErrorShown) {
+        val micBusy = message.contains("麦克风")
+        // 麦克风被 ASR / 接单助手短暂占用属于正常切换，不向用户弹错误，只快速重试。
+        if (!micBusy && !wakeErrorShown) {
             wakeErrorShown = true
             island.showError(message)
             mainHandler.postDelayed({ island.hide() }, WAKE_ERROR_HOLD_MS)
+        }
+        // 麦克风短暂被 ASR / 接单助手占用时快速重试；模型初始化等硬错误才使用长间隔。
+        val retryDelay = if (micBusy) {
+            EXTERNAL_MIC_RESUME_DELAY_MS
+        } else {
+            VoiceAssistantConfig.LOCAL_WAKE_RETRY_MS
         }
         val retry = Runnable {
             startRunnable = null
             if (state == State.IDLE) scheduleWake(0L)
         }
         startRunnable = retry
-        mainHandler.postDelayed(retry, VoiceAssistantConfig.LOCAL_WAKE_RETRY_MS)
+        mainHandler.postDelayed(retry, retryDelay)
     }
 
     private fun triggerWake() {
@@ -338,9 +352,13 @@ class VoiceAssistantService : Service() {
                 showCommandOutcome(null)
             } else {
                 cancelCommandWatchdog()
+                // 识别错误后主动释放麦克风。
+                commandEngine.stop()
                 audioFocus.abandon()
                 state = State.RESULT
                 island.showError(describeError(code, message))
+                // 识别异常时也让用户立即重新唤醒，不再等错误提示消失。
+                scheduleInterruptWake(0L)
                 scheduleResultDismiss()
             }
         }
@@ -355,8 +373,12 @@ class VoiceAssistantService : Service() {
 
     private fun showCommandOutcome(text: String?) {
         cancelCommandWatchdog()
-        // 识别结束立即释放麦克风，避免 AI 对话期间仍占用录音。
-        commandEngine.stop()
+        if (text == null) {
+            // 超时 / 无语音 / 识别错误：ASR 没有自然结束，必须主动停止并释放麦克风。
+            commandEngine.stop()
+        }
+        // 自然结束（text != null）时华为 recognizer 已经停止录音，保留实例供下一轮复用，
+        // 不再调用 destroy()。华为 destroy() 可能阻塞数秒，会拖慢紧接着的重新唤醒。
         // 识别结果先统一转成简体（繁体识别结果也能命中简体快捷指令 / 应用名），再进入匹配。
         val commandText = TraditionalChineseConverter
             .toSimplified(this, text.orEmpty())
@@ -365,13 +387,15 @@ class VoiceAssistantService : Service() {
             audioFocus.abandon()
             state = State.RESULT
             island.showNoSpeech()
+            // 没有听清时也保持唤醒监听，用户可以直接重新说“小伴小伴”。
+            scheduleInterruptWake(0L)
             scheduleResultDismiss()
             return
         }
         state = State.THINKING
         island.showThinking()
-        // 思考期间继续监听“小伴小伴”，可以随时打断当前轮次。
-        scheduleInterruptWake()
+        // 识别结束立即重新监听“小伴小伴”，用户随时可以打断并开始新一轮。
+        scheduleInterruptWake(0L)
         // 快捷指令直接执行本地动作 / 专用接口，命中后不再请求大模型。
         val quickHandled = runCatching {
             quickCommands.handle(commandText) { result -> onQuickCommandResult(result) }
@@ -477,11 +501,12 @@ class VoiceAssistantService : Service() {
         val runnable = Runnable {
             resultRunnable = null
             if (state != State.RESULT) return@Runnable
+            // 打断监听使用 AEC 通道，回答结束后切回普通远场唤醒，立即重新开始监听。
             stopInterruptWake()
             audioFocus.abandon()
             island.hide()
             state = State.IDLE
-            scheduleWake(VoiceAssistantConfig.RESTART_DELAY_MS)
+            scheduleWake(0L)
         }
         resultRunnable = runnable
         mainHandler.postDelayed(runnable, holdMs)
@@ -565,12 +590,12 @@ class VoiceAssistantService : Service() {
         audioFocus.abandon()
         island.hide()
         state = State.IDLE
-        scheduleWake(VoiceAssistantConfig.RESTART_DELAY_MS)
+        scheduleWake(0L)
     }
 
     /**
-     * 思考 / 播报期间延迟启动 KWS。ASR 刚结束时麦克风可能还没完全释放，
-     * 默认留 250ms 再启动，避免 KWS 初始化失败。
+     * 思考 / 播报期间启动打断监听。识别结束会立即调用，ASR 麦克风尚未完全释放时
+     * 由 [SherpaKwsEngine] 在 200ms 内快速重试，不再等待固定 250ms / 500ms。
      */
     private fun scheduleInterruptWake(delayMs: Long = INTERRUPT_WAKE_DELAY_MS) {
         if (state != State.THINKING && state != State.RESULT) return
@@ -585,19 +610,28 @@ class VoiceAssistantService : Service() {
 
     private fun startInterruptWake() {
         if (state != State.THINKING && state != State.RESULT) return
-        if (interruptWakeRunning || !canListen()) return
+        if (!canListen()) return
+        if (interruptWakeRunning || SherpaKwsEngine.isRunning()) {
+            // 已经在监听：直接标记，避免重复启动导致 running 状态被忽略。
+            interruptWakeRunning = true
+            return
+        }
         interruptWakeRunning = true
+        interruptWakeFailures = 0
         SherpaKwsEngine.start(
             context = this,
             listener = wakeListener,
             wakeWord = preferences.voiceAssistantWakeWord,
-            sensitivity = preferences.voiceAssistantWakeSensitivity
+            sensitivity = preferences.voiceAssistantWakeSensitivity,
+            // 思考 / 播报期间伴随 TTS 播放，优先使用 AEC 通道消掉自身播报声。
+            preferAec = true
         )
     }
 
     private fun stopInterruptWake() {
         interruptWakeRunnable?.let { mainHandler.removeCallbacks(it) }
         interruptWakeRunnable = null
+        interruptWakeFailures = 0
         if (interruptWakeRunning) {
             interruptWakeRunning = false
             SherpaKwsEngine.stop()
@@ -750,8 +784,10 @@ class VoiceAssistantService : Service() {
         private const val NO_TTS_RESULT_HOLD_MS = 10_000L
 
         /** 思考 / 播报期间启动打断唤醒的延迟，等 ASR 释放麦克风。 */
-        private const val INTERRUPT_WAKE_DELAY_MS = 250L
-        private const val EXTERNAL_MIC_RESUME_DELAY_MS = 800L
+        /** 识别结束立即启动打断唤醒；失败后按 200ms 递增重试。 */
+        private const val INTERRUPT_WAKE_DELAY_MS = 0L
+        private const val INTERRUPT_WAKE_RETRY_MS = 200L
+        private const val EXTERNAL_MIC_RESUME_DELAY_MS = 300L
         private const val WAKE_ERROR_HOLD_MS = 3_500L
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
 

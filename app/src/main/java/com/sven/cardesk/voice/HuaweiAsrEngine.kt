@@ -15,6 +15,7 @@ import com.k2fsa.sherpa.asr.VoiceAsrErrors
 import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AppLog
+import java.util.concurrent.Executors
 
 /**
  * 华为 HMS ML Kit 在线语音识别。
@@ -28,22 +29,51 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val releaseExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "HuaweiAsrRelease").apply { isDaemon = true }
+    }
 
     private var recognizer: MLAsrRecognizer? = null
     private var sessionId = 0
     private var active = false
 
+    /** 识别出错时需要销毁 recognizer，避免复用异常状态。 */
+    private var needsRelease = false
+
+    /** 每次 start / stop 递增，取消防销毁期间排队中的旧启动请求。 */
+    @Volatile
+    private var startRequestId = 0
+
+    /** recognizer.destroy() 可能阻塞数秒；放到后台执行，避免卡住主线程和重新唤醒。 */
+    @Volatile
+    private var releasing = false
+
     private val subErrorRegex = Regex("subError code:\\s*(\\d+)")
 
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
+        val requestId = ++startRequestId
         mainHandler.post {
+            if (requestId != startRequestId) return@post
+            if (releasing) {
+                // 上一轮 recognizer 还在后台销毁（可能阻塞数秒），稍后重试，
+                // 避免新旧 recognizer 同时抢占麦克风。
+                mainHandler.postDelayed({
+                    if (requestId == startRequestId) start(config, listener)
+                }, RELEASE_RETRY_MS)
+                return@post
+            }
             // 正常情况下上一轮已经自然结束（active=false），可复用 recognizer；
-            // 若仍处于录音中（异常调用），先彻底停止再重建。
+            // 若仍处于录音中（异常调用），先彻底停止再等后台销毁完成。
             if (active) {
                 stopInternal()
+                mainHandler.postDelayed({
+                    if (requestId == startRequestId) start(config, listener)
+                }, RELEASE_RETRY_MS)
+                return@post
             }
             val id = ++sessionId
             active = true
+            needsRelease = false
 
             val created = recognizer ?: run {
                 val newRecognizer = runCatching {
@@ -99,6 +129,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                     mainHandler.post {
                         if (!isCurrent(id)) return@post
                         active = false
+                        needsRelease = false
                         listener.onResult(text)
                     }
                 }
@@ -109,6 +140,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                     mainHandler.post {
                         if (!isCurrent(id)) return@post
                         active = false
+                        needsRelease = true
                         val mapped = mapCloudError(error, message)
                         listener.onError(mapped.first, mapped.second)
                     }
@@ -148,10 +180,20 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
     }
 
     override fun stop() {
-        mainHandler.post { stopInternal() }
+        startRequestId++
+        mainHandler.post {
+            // 自然结束（onResults）后 recognizer 已停止录音，直接保留给下一轮复用。
+            // 只有仍在识别或发生过错误时才销毁，避免 5 秒左右的 destroy 延迟。
+            if (active || needsRelease) {
+                stopInternal()
+            } else {
+                AppLog.logI("HuaweiAsrEngine 当前未识别，保留 recognizer 供下一轮复用")
+            }
+        }
     }
 
     override fun release() {
+        startRequestId++
         mainHandler.post { stopInternal() }
     }
 
@@ -182,11 +224,24 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
     private fun stopInternal() {
         sessionId++
         active = false
+        needsRelease = false
         val old = recognizer
         recognizer = null
-        if (old != null) {
+        if (old == null) return
+        releasing = true
+        val startedAt = System.currentTimeMillis()
+        releaseExecutor.execute {
             runCatching { old.destroy() }
                 .onFailure { AppLog.logW("HuaweiAsrEngine 释放识别器失败：${it.message}") }
+            releasing = false
+            AppLog.logI(
+                "HuaweiAsrEngine 识别器已在后台释放 cost=${System.currentTimeMillis() - startedAt}ms"
+            )
         }
+    }
+
+    private companion object {
+        /** recognizer 后台销毁期间的重试间隔。 */
+        const val RELEASE_RETRY_MS = 100L
     }
 }

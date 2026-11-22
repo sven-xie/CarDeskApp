@@ -50,17 +50,20 @@ object SherpaKwsEngine {
 
     private var sensitivity = DEFAULT_SENSITIVITY
     private var wakeWord = KwsKeywordBuilder.DEFAULT_WAKE_WORD
+    private var forceAec = false
     private var sessionId = 0
 
     /**
      * @param wakeWord 自定义唤醒词；必须是中文且能生成 KWS 拼音 token
      * @param sensitivity 1（稳健）～ 5（灵敏）
+     * @param preferAec 是否优先使用回声消除通道（TTS / 媒体播放期间打断唤醒时使用）
      */
     fun start(
         context: Context,
         listener: Listener,
         wakeWord: String = KwsKeywordBuilder.DEFAULT_WAKE_WORD,
-        sensitivity: Int = DEFAULT_SENSITIVITY
+        sensitivity: Int = DEFAULT_SENSITIVITY,
+        preferAec: Boolean = false
     ) {
         appContext = context.applicationContext
         this.listener = listener
@@ -68,6 +71,7 @@ object SherpaKwsEngine {
             if (running) return
             this.wakeWord = wakeWord.trim().ifBlank { KwsKeywordBuilder.DEFAULT_WAKE_WORD }
             this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+            this.forceAec = preferAec
             running = true
             sessionId++
             val currentWorker = worker
@@ -94,6 +98,8 @@ object SherpaKwsEngine {
         releaseMicSession()
         Log.i(TAG, "停止 KWS 唤醒监听")
     }
+
+    fun isRunning(): Boolean = running
 
     fun release() {
         stop()
@@ -137,7 +143,7 @@ object SherpaKwsEngine {
      */
     private fun runSession(id: Int): Boolean {
         val context = appContext ?: return false
-        var mediaActive = VoiceMicSession.isMediaActive(context)
+        val mediaActive = VoiceMicSession.isMediaActive(context) || forceAec
         val threshold = thresholdFor(sensitivity, mediaActive)
         val engine = ensureSpotter(threshold)
         if (engine == null) {
@@ -226,7 +232,8 @@ object SherpaKwsEngine {
             val now = System.currentTimeMillis()
             // 视频 / 音乐开始或停止后切换录音音源与唤醒阈值：
             // 播放时走 AEC 通道并降低阈值，停止后恢复常规远场灵敏度。
-            if (now - lastMediaCheckAt >= MEDIA_CHECK_INTERVAL_MS) {
+            // 打断唤醒强制 AEC 时不做这项重启，避免 TTS 开始 / 结束触发多余重建。
+            if (!forceAec && now - lastMediaCheckAt >= MEDIA_CHECK_INTERVAL_MS) {
                 lastMediaCheckAt = now
                 val active = VoiceMicSession.isMediaActive(context)
                 if (active != mediaActive) {
