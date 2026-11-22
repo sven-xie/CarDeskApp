@@ -27,6 +27,7 @@ import com.sven.cardesk.widget.WindowGlRenderer
 import com.sven.cardesk.widget.WindowLayoutSpec
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * 虚拟屏 / 渲染层。
@@ -97,6 +98,33 @@ class WindowDisplayController(
 
     val isWindowLandscape: Boolean
         get() = windowLandscape
+
+    /**
+     * 注入触摸时的速度补偿系数。
+     *
+     * <p>窗口里的虚拟屏按窗口像素创建，density 为了让内容铺满 360dp 会落在
+     * 160~420dpi。Android 的惯性滑动（OverScroller / VelocityTracker）按
+     * **像素/秒** 计算，density 越低，同样的手指速度换算出的像素速度越小，
+     * 松手后的惯性距离就越短；窗口越小越明显。</p>
+     *
+     * <p>这里按“等效 420dpi 手机”补偿：对拖动部分把事件时间压缩
+     * [touchVelocityGain] 倍，目标 App 算出的甩动速度随之放大，惯性距离按
+     * 平方增长。点击 / 长按不受影响（只压缩拖动阶段的时间增量）。</p>
+     */
+    val touchVelocityGain: Float
+        get() {
+            val density = virtualDisplayDensity
+            if (density <= 0) return 1f
+            return sqrt(REFERENCE_TOUCH_DENSITY_DPI / density.toFloat())
+                .coerceIn(1f, MAX_TOUCH_VELOCITY_GAIN)
+        }
+
+    /** 区分“点击 / 长按”和“拖动”的位移阈值，约 8dp（虚拟屏像素）。 */
+    val touchDragSlopPx: Float
+        get() {
+            val density = if (virtualDisplayDensity > 0) virtualDisplayDensity else 160
+            return 8f * density / 160f
+        }
 
     private var creatingVirtualDisplay = false
     private var displayCreateGeneration = 0
@@ -862,6 +890,12 @@ class WindowDisplayController(
         const val TARGET_WINDOW_WIDTH_DP = 360f
         const val MIN_WINDOW_DENSITY_DPI = 160
         const val MAX_WINDOW_DENSITY_DPI = 420
+
+        /** 触摸速度补偿的目标密度：按主流手机（420dpi）的甩动手感对齐。 */
+        const val REFERENCE_TOUCH_DENSITY_DPI = 420f
+
+        /** 速度补偿上限，避免极小窗口被放大到失控。 */
+        const val MAX_TOUCH_VELOCITY_GAIN = 2.0f
 
         /** 创建虚拟屏期间 TextureView Surface 被重建时，最多自动重建几次。 */
         const val MAX_SURFACE_RECREATE_RETRY = 2

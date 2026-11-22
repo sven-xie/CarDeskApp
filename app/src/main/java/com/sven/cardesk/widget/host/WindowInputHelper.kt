@@ -1,5 +1,6 @@
 package com.sven.cardesk.widget.host
 
+import android.os.Process
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,7 +16,23 @@ import java.util.concurrent.Executors
  */
 class WindowInputHelper(private val display: WindowDisplayController) {
 
-    private val executor = Executors.newSingleThreadExecutor()
+    /**
+     * 触摸注入专用线程。
+     *
+     * <p>每次手势会连续转发几十个 MOVE，线程若按普通优先级调度，容易被渲染 /
+     * 视频解码挤占，注入间隔抖动会直接改变目标 App 算出的甩动速度。提升到
+     * DISPLAY 优先级，让事件按宿主采样节奏尽快送出。</p>
+     */
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread({
+            // 必须在注入线程内部设置优先级；ThreadFactory 是在提交线程
+            // （通常是主线程）上执行的，在那里调用会改错线程。
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            runnable.run()
+        }, "WindowInput-${System.identityHashCode(this)}").apply {
+            isDaemon = true
+        }
+    }
 
     /** 把宿主 View 上的触摸事件换算成虚拟屏坐标并注入。 */
     fun forwardTouch(event: MotionEvent) {
@@ -34,11 +51,18 @@ class WindowInputHelper(private val display: WindowDisplayController) {
                 "forwardTouch displayId=$displayId view=${display.hostWidth}x${display.hostHeight} " +
                         "display=${display.displayWidth}x${display.displayHeight} " +
                         "viewPoint=(${event.x},${event.y}) " +
-                        "injectPoint=(${copy.x},${copy.y})"
+                        "injectPoint=(${copy.x},${copy.y}) gain=${display.touchVelocityGain}"
             )
         }
+        // 和 CarPhoneExtention 的 CarLinkCastHelper.getTouchData() 一样：
+        // 宿主事件带着本轮 DOWN 的原始时间，注入侧按 downTime + offTime
+        // 还原采样间隔；ShizukuApiHelper 会同时补发宿主合并掉的历史采样。
+        // 小窗口 density 低，像素速度不足以产生和手机一样的惯性距离；
+        // 注入时按窗口密度补偿拖动速度（点击 / 长按不补偿）。
+        val velocityGain = display.touchVelocityGain
+        val dragSlopPx = display.touchDragSlopPx
         executor.execute {
-            ShizukuApiHelper.touch(copy, displayId)
+            ShizukuApiHelper.touch(copy, displayId, velocityGain, dragSlopPx)
         }
     }
 

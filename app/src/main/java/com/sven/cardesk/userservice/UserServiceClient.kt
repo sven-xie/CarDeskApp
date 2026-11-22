@@ -166,15 +166,15 @@ object UserServiceClient {
             .onFailure { AppLog.logW("$TAG setVirtualDisplaySurface error: ${it.message}") }
     }
 
-    /** 通过 superServer shell 进程设置 displayId 并注入触摸。 */
-    fun injectTouch(event: android.view.MotionEvent, displayId: Int): Boolean {
-        val userService = get() ?: return false
-        return runCatching {
-            userService.injectTouch(event, displayId)
-        }.onFailure {
-            AppLog.logW("$TAG injectTouch error: ${it.message}")
-        }.getOrDefault(false)
-    }
+//    /** 通过 superServer shell 进程设置 displayId 并注入触摸。 */
+//    fun injectTouch(event: android.view.MotionEvent, displayId: Int): Boolean {
+//        val userService = get() ?: return false
+//        return runCatching {
+//            userService.injectTouch(event, displayId)
+//        }.onFailure {
+//            AppLog.logW("$TAG injectTouch error: ${it.message}")
+//        }.getOrDefault(false)
+//    }
 
     /** 通过 superServer shell 进程设置 displayId 并注入按键。 */
     fun injectKey(event: android.view.KeyEvent, displayId: Int): Boolean {

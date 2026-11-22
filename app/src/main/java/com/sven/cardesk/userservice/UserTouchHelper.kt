@@ -11,15 +11,21 @@ object UserTouchHelper {
 
     private const val TAG = "UserTouchHelper"
 
-    /** InputManager.INJECT_INPUT_EVENT_MODE_ASYNC */
+    /**
+     * InputManager.INJECT_INPUT_EVENT_MODE_ASYNC。
+     *
+     * <p>CarPhoneExtention 的实机结论：DOWN / UP 用 WAIT_FOR_FINISH 会让注入
+     * 线程阻塞在目标 App 主线程上，视频解码 / 页面切换时尤其明显，后续
+     * MOVE 与 UP 排队后一次性涌入，手感发滞且可能触发 ANR。APP 侧本来就
+     * 用单线程按顺序提交事件，ASYNC 不会打乱手势顺序。</p>
+     */
     const val INJECT_MODE_ASYNC = 0
-
-    /** InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH */
-    const val INJECT_MODE_WAIT_FOR_FINISH = 2
 
     private val displays = HashMap<Int, VirtualDisplay>()
     private var setDisplayIdMethod: Method? = null
     private var injectInputEventMethod: Method? = null
+    private var getDisplayIdMethod: Method? = null
+    private var getDisplayIdResolved = false
     private var inputManager: Any? = null
 
     /** 串行化注入：多个 Binder 线程同时注入会让 InputDispatcher 收到错乱的事件流。 */
@@ -48,15 +54,21 @@ object UserTouchHelper {
             }
             setDisplayId.invoke(event, displayId)
 
+            val action = when (event) {
+                is MotionEvent -> event.actionMasked
+                is KeyEvent -> event.action
+                else -> -1
+            }
+
             // 记录事件实际携带的 displayId 与虚拟屏尺寸：用于确认 setDisplayId
             // 是否真的生效，以及坐标是否落在了 display 边界之外。
+            // MOVE 频率高，这里跳过诊断代码（反射 / 同步取 VirtualDisplay），
+            // 否则每次滑动都要多花时间，注入线程更容易积压。
             var displayInfo = ""
-            if (event is MotionEvent) {
+            if (event is MotionEvent && action != MotionEvent.ACTION_MOVE) {
                 val display = synchronized(displays) { displays[displayId] }?.display
                 if (display != null) {
-                    val eventDisplayId = runCatching {
-                        InputEvent::class.java.getMethod("getDisplayId").invoke(event) as? Int
-                    }.getOrNull()
+                    val eventDisplayId = getEventDisplayId(event)
                     displayInfo = " eventDisplayId=$eventDisplayId" +
                             " display=${display.width}x${display.height}"
                     if (event.x < 0f || event.y < 0f ||
@@ -84,22 +96,18 @@ object UserTouchHelper {
                 this.inputManager = manager
                 this.injectInputEventMethod = inputMethod
             }
+            val mode = INJECT_MODE_ASYNC
             val result = synchronized(injectLock) {
-                inputMethod.invoke(inputManager, event, injectMode(event))
+                inputMethod.invoke(inputManager, event, mode)
             }
             // mode=ASYNC 时 result=true 只代表“事件已进入 InputDispatcher 队列”，
             // 不代表目标应用真的收到了。DOWN / UP 因此改用同步模式，
             // 让 result 反映系统真实的注入结果（false 表示事件被丢弃）。
-            val action = when (event) {
-                is MotionEvent -> event.actionMasked
-                is KeyEvent -> event.action
-                else -> -1
-            }
             if (result != true) {
                 Log.w(
                     TAG,
                     "injectInputEvent dropped displayId=$displayId action=$action " +
-                            "mode=${injectMode(event)} deviceId=${event.deviceId} " +
+                            "mode=$mode deviceId=${event.deviceId} " +
                             "source=0x${event.source.toString(16)}$displayInfo"
                 )
             } else if (event !is MotionEvent || action != MotionEvent.ACTION_MOVE) {
@@ -113,7 +121,7 @@ object UserTouchHelper {
                 Log.d(
                     TAG,
                     "injectInputEvent displayId=$displayId action=$action " +
-                            "mode=${injectMode(event)}$point result=true"
+                            "mode=$mode$point result=true"
                 )
             }
             result == true
@@ -123,19 +131,17 @@ object UserTouchHelper {
         }
     }
 
-    /**
-     * MOVE 用 ASYNC，避免每帧同步等待 InputDispatcher；
-     * DOWN / UP / CANCEL 用 WAIT_FOR_FINISH，等目标 App 真正处理完再返回。
-     *
-     * <p>这正是系统 `input` 命令使用的模式。只等“分发完成”（WAIT_FOR_RESULT）
-     * 时，快速点击在目标 App 主线程繁忙的情况下仍可能被 App 侧忽略；等 App
-     * 处理完成可以保证 DOWN / UP 严格按顺序被消费，点击不会丢。</p>
-     */
-    private fun injectMode(event: InputEvent): Int {
-        return if (event is MotionEvent && event.actionMasked == MotionEvent.ACTION_MOVE) {
-            INJECT_MODE_ASYNC
-        } else {
-            INJECT_MODE_WAIT_FOR_FINISH
+    /** 缓存 InputEvent.getDisplayId() 的反射方法，避免每个事件重复查找。 */
+    private fun getEventDisplayId(event: InputEvent): Int? {
+        var method = getDisplayIdMethod
+        if (!getDisplayIdResolved) {
+            method = runCatching {
+                InputEvent::class.java.getMethod("getDisplayId")
+            }.getOrNull()
+            getDisplayIdMethod = method
+            getDisplayIdResolved = true
         }
+        return runCatching { method?.invoke(event) as? Int }.getOrNull()
     }
+
 }
