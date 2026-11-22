@@ -9,10 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -87,6 +89,16 @@ class VoiceAssistantService : Service() {
 
     /** 打断唤醒启动失败次数，用于递增重试间隔，避免和 ASR 抢麦克风时死循环。 */
     private var interruptWakeFailures = 0
+
+    /** 识别期间被静音的本机音频流及原始音量，识别结束后恢复。 */
+    private var mutedStreamVolumes: MutableMap<Int, Int>? = null
+
+    /** 识别期间持续检查本机音频，防止播报 / 媒体在识别中途响起。 */
+    private var commandAudioGuard: Runnable? = null
+
+    /** 最近一次语音助手自己播报的文本，用于过滤 TTS 回声。 */
+    private var lastSpokenText: String? = null
+    private var lastSpokenAt = 0L
 
     /** “我在”播报卡住时的兜底，避免服务一直停在 WAKING。 */
     private var wakeTtsWatchdog: Runnable? = null
@@ -173,6 +185,8 @@ class VoiceAssistantService : Service() {
         tts.stop()
         island.hide()
         cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        restoreLocalAudioAfterAsr()
         state = State.IDLE
         updateNotification()
         scheduleWake(VoiceAssistantConfig.RESTART_DELAY_MS)
@@ -186,6 +200,7 @@ class VoiceAssistantService : Service() {
         serviceScope.cancel()
         audioFocus.abandon()
         interruptWakeRunning = false
+        restoreLocalAudioAfterAsr()
         SherpaKwsEngine.release()
         commandEngine.release()
         tts.shutdown()
@@ -196,7 +211,22 @@ class VoiceAssistantService : Service() {
     // ---------------------------------------------------------------- 本地唤醒
 
     private fun scheduleWake(delayMs: Long) {
-        if (!canListen() || state != State.IDLE) return
+        if (state != State.IDLE) return
+        if (!canListen()) {
+            // 通话 / VoIP 期间暂停唤醒，挂断后自动恢复。
+            if (isPhoneCallActive() && preferences.voiceAssistantEnabled &&
+                hasMicPermission(this) && !VoiceAssistantBus.externalMicBusy
+            ) {
+                startRunnable?.let { mainHandler.removeCallbacks(it) }
+                val retry = Runnable {
+                    startRunnable = null
+                    if (state == State.IDLE) scheduleWake(0L)
+                }
+                startRunnable = retry
+                mainHandler.postDelayed(retry, PHONE_CALL_RECHECK_MS)
+            }
+            return
+        }
         state = State.WAKE
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
@@ -204,6 +234,7 @@ class VoiceAssistantService : Service() {
             if (state != State.WAKE) return@Runnable
             if (!canListen()) {
                 state = State.IDLE
+                if (isPhoneCallActive()) scheduleWake(PHONE_CALL_RECHECK_MS)
                 return@Runnable
             }
             island.hide()
@@ -283,32 +314,46 @@ class VoiceAssistantService : Service() {
         SherpaKwsEngine.stop()
         stopInterruptWake()
         island.showReplying()
+        rememberSpoken(VoiceAssistantConfig.TTS_WAKE_REPLY)
         if (!preferences.voiceAssistantTtsReply) {
             startCommand()
             return
         }
-        // “我在”直接播放 xiao_ban_echo.mp3；播完立即开麦，被点击灵动岛 / 打断取消时不会回调。
+        // “我在”直接播放 xiao_ban_echo.mp3；必须等播完再开麦，
+        // 否则平板自己的播报会被 ASR 识别成指令。
         startWakeTtsWatchdog()
-        tts.speakWake { _ ->
+        tts.speakWake { spoken ->
             cancelWakeTtsWatchdog()
+            if (state != State.WAKING) return@speakWake
+            mainHandler.postDelayed({
+                if (state == State.WAKING) startCommand()
+            }, if (spoken) WAKE_TTS_TAIL_MS else 0L)
         }
-        mainHandler.postDelayed({
-            if (state == State.WAKING) {
-                startCommand()
-            }
-        }, 800)
     }
 
     // ---------------------------------------------------------------- 在线指令识别
 
     private fun startCommand() {
         if (state != State.WAKING) return
+        // 通话 / VoIP 开始后不再启动识别，避免把通话内容当成指令。
+        if (isPhoneCallActive()) {
+            AppLog.logW("VoiceAssistantService 通话中，取消本轮识别")
+            audioFocus.abandon()
+            island.hide()
+            state = State.IDLE
+            scheduleWake(0L)
+            return
+        }
+        // 视频 / 音乐继续播放，但识别期间把本机媒体音量静音，避免平板自己的声音进入 ASR。
+        // 识别结束后由 restoreLocalAudioAfterAsr() 恢复原音量。
+        muteLocalAudioForAsr()
         state = State.COMMAND
         // 若 TTS / 等待期间焦点被其他应用抢走，这里重新争取一次。
         audioFocus.request()
         island.showListening()
         commandEngine.start(commandSessionConfig, commandListener)
         scheduleCommandWatchdog()
+        scheduleCommandAudioGuard()
     }
 
     private fun scheduleCommandWatchdog() {
@@ -327,6 +372,36 @@ class VoiceAssistantService : Service() {
     private fun cancelCommandWatchdog() {
         commandWatchdog?.let { mainHandler.removeCallbacks(it) }
         commandWatchdog = null
+    }
+
+    /** 识别期间检测到本机开始播放声音时，立即终止本轮，避免把自己的声音当成指令。 */
+    private fun scheduleCommandAudioGuard() {
+        cancelCommandAudioGuard()
+        val runnable = Runnable {
+            commandAudioGuard = null
+            if (state != State.COMMAND) return@Runnable
+            if (isPhoneCallActive()) {
+                AppLog.logI("VoiceAssistantService 识别期间检测到通话，取消本轮识别")
+                cancelCommandWatchdog()
+                commandEngine.stop()
+                audioFocus.abandon()
+                restoreLocalAudioAfterAsr()
+                island.hide()
+                state = State.IDLE
+                scheduleWake(0L)
+                return@Runnable
+            }
+            // 其它应用可能重新调高媒体音量，这里持续压回静音，保证识别期间没有本机声音。
+            ensureLocalAudioMuted()
+            scheduleCommandAudioGuard()
+        }
+        commandAudioGuard = runnable
+        mainHandler.postDelayed(runnable, COMMAND_AUDIO_GUARD_MS)
+    }
+
+    private fun cancelCommandAudioGuard() {
+        commandAudioGuard?.let { mainHandler.removeCallbacks(it) }
+        commandAudioGuard = null
     }
 
     private val commandListener = object : VoiceAsrListener {
@@ -352,6 +427,8 @@ class VoiceAssistantService : Service() {
                 showCommandOutcome(null)
             } else {
                 cancelCommandWatchdog()
+                cancelCommandAudioGuard()
+                restoreLocalAudioAfterAsr()
                 // 识别错误后主动释放麦克风。
                 commandEngine.stop()
                 audioFocus.abandon()
@@ -373,6 +450,9 @@ class VoiceAssistantService : Service() {
 
     private fun showCommandOutcome(text: String?) {
         cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        // 识别结束立即恢复视频 / 音乐音量（视频本身从未暂停）。
+        restoreLocalAudioAfterAsr()
         if (text == null) {
             // 超时 / 无语音 / 识别错误：ASR 没有自然结束，必须主动停止并释放麦克风。
             commandEngine.stop()
@@ -383,6 +463,15 @@ class VoiceAssistantService : Service() {
         val commandText = TraditionalChineseConverter
             .toSimplified(this, text.orEmpty())
             .trim()
+        // 过滤语音助手自己播报被麦克风回收后形成的识别结果（例如“我在”）。
+        if (commandText.isNotBlank() && isSelfEcho(commandText)) {
+            AppLog.logI("VoiceAssistantService 忽略自身播报回声：$commandText")
+            audioFocus.abandon()
+            island.hide()
+            state = State.IDLE
+            scheduleWake(0L)
+            return
+        }
         if (commandText.isBlank()) {
             audioFocus.abandon()
             state = State.RESULT
@@ -435,6 +524,7 @@ class VoiceAssistantService : Service() {
             scheduleInterruptWake(0L)
         }
         audioFocus.request()
+        rememberSpoken(result.reply)
         tts.speak(result.reply) { spoken ->
             audioFocus.abandon()
             if (result.stopVoiceAssistant) {
@@ -483,6 +573,7 @@ class VoiceAssistantService : Service() {
         scheduleInterruptWake(0L)
         // AI 思考期间焦点可能已丢失，播报前重新争取，避免回答被视频 / 音乐盖住。
         audioFocus.request()
+        rememberSpoken(reply)
         tts.speak(reply) { spoken ->
             // 回答播报结束再释放焦点，让视频 / 音乐在 TTS 期间保持暂停。
             audioFocus.abandon()
@@ -560,6 +651,8 @@ class VoiceAssistantService : Service() {
         aiJob = null
         commandEngine.stop()
         cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        restoreLocalAudioAfterAsr()
         resultRunnable?.let { mainHandler.removeCallbacks(it) }
         resultRunnable = null
         tts.stop()
@@ -579,6 +672,8 @@ class VoiceAssistantService : Service() {
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         startRunnable = null
         cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        restoreLocalAudioAfterAsr()
         cancelWakeTtsWatchdog()
         resultRunnable?.let { mainHandler.removeCallbacks(it) }
         resultRunnable = null
@@ -655,6 +750,8 @@ class VoiceAssistantService : Service() {
                     commandEngine.stop()
                     tts.stop()
                     cancelCommandWatchdog()
+                    cancelCommandAudioGuard()
+                    restoreLocalAudioAfterAsr()
                     island.hide()
                     state = State.IDLE
                 }
@@ -681,7 +778,85 @@ class VoiceAssistantService : Service() {
     private fun canListen(): Boolean =
         preferences.voiceAssistantEnabled &&
                 hasMicPermission(this) &&
-                !VoiceAssistantBus.externalMicBusy
+                !VoiceAssistantBus.externalMicBusy &&
+                !isPhoneCallActive()
+
+    /**
+     * 识别期间静音本机媒体 / 通知 / 系统音量，视频和音乐继续播放，只是听不到声音。
+     * 这样华为在线 ASR 不会把平板自己的声音识别成指令，识别结束后立即恢复原音量。
+     */
+    private fun muteLocalAudioForAsr() {
+        if (mutedStreamVolumes != null) return
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        val saved = mutableMapOf<Int, Int>()
+        MUTED_STREAMS.forEach { stream ->
+            val volume = runCatching { manager.getStreamVolume(stream) }.getOrDefault(-1)
+            if (volume >= 0) {
+                saved[stream] = volume
+                runCatching { manager.setStreamVolume(stream, 0, 0) }
+            }
+        }
+        if (saved.isNotEmpty()) {
+            mutedStreamVolumes = saved
+            VoiceAudioState.asrMuting = true
+            AppLog.logI("VoiceAssistantService 识别期间已静音本机音频 streams=$saved")
+        }
+    }
+
+    /** 识别期间防止其它应用把音量重新调高。 */
+    private fun ensureLocalAudioMuted() {
+        val saved = mutedStreamVolumes ?: return
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        saved.keys.forEach { stream ->
+            runCatching { manager.setStreamVolume(stream, 0, 0) }
+        }
+    }
+
+    private fun restoreLocalAudioAfterAsr() {
+        val saved = mutedStreamVolumes
+        if (saved == null) {
+            VoiceAudioState.asrMuting = false
+            return
+        }
+        mutedStreamVolumes = null
+        val manager = getSystemService(AudioManager::class.java)
+        if (manager != null) {
+            saved.forEach { (stream, volume) ->
+                runCatching { manager.setStreamVolume(stream, volume, 0) }
+            }
+        }
+        VoiceAudioState.asrMuting = false
+        AppLog.logI("VoiceAssistantService 识别结束，已恢复本机音量 streams=$saved")
+    }
+
+    /**
+     * 是否处于电话 / VoIP 通话中。
+     *
+     * 车机通过蓝牙接听手机电话、或车机上的微信语音通话都会进入这些模式，
+     * 此时不启动唤醒和识别，避免把通话声音当成指令。
+     */
+    private fun isPhoneCallActive(): Boolean {
+        val manager = getSystemService(AudioManager::class.java) ?: return false
+        return manager.mode == AudioManager.MODE_IN_CALL ||
+                manager.mode == AudioManager.MODE_RINGTONE ||
+                manager.mode == AudioManager.MODE_IN_COMMUNICATION
+    }
+
+    private fun rememberSpoken(text: String) {
+        lastSpokenText = normalizeEchoText(text)
+        lastSpokenAt = SystemClock.elapsedRealtime()
+    }
+
+    /** 识别结果是否恰好是刚刚由语音助手自己播报的内容（TTS 回声）。 */
+    private fun isSelfEcho(text: String): Boolean {
+        val last = lastSpokenText ?: return false
+        if (SystemClock.elapsedRealtime() - lastSpokenAt > SELF_ECHO_WINDOW_MS) return false
+        val current = normalizeEchoText(text)
+        return current.isNotEmpty() && current == last
+    }
+
+    private fun normalizeEchoText(text: String): String =
+        text.replace(Regex("[\\s，。！？、,.!?；;：:\"'“”‘’（）()]"), "")
 
     private fun describeError(code: Int, message: String): String = when (code) {
         VoiceAsrErrors.ERROR_CONFIG -> message.ifBlank {
@@ -784,10 +959,29 @@ class VoiceAssistantService : Service() {
         private const val NO_TTS_RESULT_HOLD_MS = 10_000L
 
         /** 思考 / 播报期间启动打断唤醒的延迟，等 ASR 释放麦克风。 */
-        /** 识别结束立即启动打断唤醒；失败后按 200ms 递增重试。 */
+        /** 打断唤醒启动失败 / 重试间隔。 */
         private const val INTERRUPT_WAKE_DELAY_MS = 0L
         private const val INTERRUPT_WAKE_RETRY_MS = 200L
         private const val EXTERNAL_MIC_RESUME_DELAY_MS = 300L
+
+        /** “我在”播放结束后，留一点余音再开麦，避免 TTS 尾音被识别。 */
+        private const val WAKE_TTS_TAIL_MS = 150L
+
+        /** 识别期间静音本机媒体流，识别结束后恢复。 */
+        private const val COMMAND_AUDIO_GUARD_MS = 300L
+
+        /** 自身 TTS 回声过滤窗口。 */
+        private const val SELF_ECHO_WINDOW_MS = 8_000L
+
+        /** 通话期间恢复唤醒的检查间隔。 */
+        private const val PHONE_CALL_RECHECK_MS = 2_000L
+
+        /** 识别期间静音的本机音频流；不静音闹钟 / 通话，避免影响安全相关提醒。 */
+        private val MUTED_STREAMS = intArrayOf(
+            AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_SYSTEM
+        )
         private const val WAKE_ERROR_HOLD_MS = 3_500L
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
 

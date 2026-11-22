@@ -143,8 +143,17 @@ object SherpaKwsEngine {
      */
     private fun runSession(id: Int): Boolean {
         val context = appContext ?: return false
-        val mediaActive = VoiceMicSession.isMediaActive(context) || forceAec
-        val threshold = thresholdFor(sensitivity, mediaActive)
+        val localPlayback = VoiceMicSession.isMediaActive(context)
+        // 本机有声音时启用 AEC，尽量把自己扬声器 / TTS 的声音从输入里消掉；
+        // 打断唤醒（preferAec）则强制使用 AEC 通道。
+        val useAec = localPlayback || forceAec
+        // 打断唤醒使用常规阈值（AEC 已消掉自身播报）；普通媒体播放时使用更保守的阈值，
+        // 避免视频 / 音乐里的说话声把自己唤醒。
+        val threshold = if (forceAec) {
+            thresholdFor(sensitivity, mediaActive = false)
+        } else {
+            thresholdFor(sensitivity, mediaActive = localPlayback)
+        }
         val engine = ensureSpotter(threshold)
         if (engine == null) {
             notifyError(id, "本地唤醒模型初始化失败")
@@ -156,7 +165,7 @@ object SherpaKwsEngine {
             context = context,
             sampleRate = SAMPLE_RATE,
             bufferSamples = BUFFER_SAMPLES,
-            mediaActive = mediaActive
+            mediaActive = useAec
         )
         if (mic == null) {
             notifyError(id, "麦克风初始化失败")
@@ -196,7 +205,7 @@ object SherpaKwsEngine {
         Log.i(
             TAG,
             "麦克风已开始录音 wakeWord=$sessionWakeWord threshold=$threshold " +
-                    "mediaActive=$mediaActive"
+                    "aec=$useAec localPlayback=$localPlayback"
         )
 
         val buffer = ShortArray(BUFFER_SAMPLES)
@@ -216,16 +225,18 @@ object SherpaKwsEngine {
                 continue
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
-            // 小音量 / 远场时做软件自动增益：只在音量偏低时放大，正常音量保持不变，
-            // 避免声音小或环境有杂音时唤醒词特征过弱而漏唤醒。
-            levelNormalizer.apply(samples)
+            // 小音量 / 远场时做软件自动增益：只在音量偏低时放大，正常音量保持不变。
+            // 本机正在播放声音（AEC 模式）时不做软件增益，避免把残留回声 / 媒体声放大后误唤醒。
+            if (!useAec) {
+                levelNormalizer.apply(samples)
+            }
             keywordStream.acceptWaveform(samples, SAMPLE_RATE)
             while (engine.isReady(keywordStream)) {
                 engine.decode(keywordStream)
             }
             val result = engine.getResult(keywordStream)
             if (result != null && result.keyword.isNotBlank()) {
-                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} mediaActive=$mediaActive")
+                Log.i(TAG, "命中唤醒词 keyword=${result.keyword} aec=$useAec")
                 notifyWake(id)
                 break
             }
@@ -236,8 +247,8 @@ object SherpaKwsEngine {
             if (!forceAec && now - lastMediaCheckAt >= MEDIA_CHECK_INTERVAL_MS) {
                 lastMediaCheckAt = now
                 val active = VoiceMicSession.isMediaActive(context)
-                if (active != mediaActive) {
-                    Log.i(TAG, "媒体播放状态变化 mediaActive=$mediaActive->$active，重启唤醒采集")
+                if (active != localPlayback) {
+                    Log.i(TAG, "媒体播放状态变化 localPlayback=$localPlayback->$active，重启唤醒采集")
                     return true
                 }
             }
@@ -349,11 +360,12 @@ object SherpaKwsEngine {
      * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
      *
      * 车机使用远场麦克风，用户说话声音偏小、环境有杂音时，旧阈值（3 档 0.25）
-     * 容易漏唤醒。这里整体下调，并保持 1 档相对稳健：
+     * 容易漏唤醒。常规环境整体下调：
      * 1=0.30 / 2=0.22 / 3=0.16 / 4=0.10 / 5=0.06。
      *
-     * 视频 / 音乐播放时背景声会掩蔽唤醒词，这里额外下调一档；
-     * AEC 已把扬声器回声消掉，下调阈值主要用于补偿媒体声对麦克风的压制。
+     * 本机正在播放视频 / 音乐时，AEC 不能保证 100% 消掉媒体里的人声，
+     * 因此媒体场景使用更保守的阈值（3 档 0.22），优先避免平板自己的声音触发唤醒；
+     * TTS 播报期间的打断唤醒走 [forceAec] 分支，仍使用常规阈值，保证能随时打断。
      */
     private fun thresholdFor(level: Int, mediaActive: Boolean): Float {
         val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
@@ -367,11 +379,11 @@ object SherpaKwsEngine {
             }
         } else {
             when (safeLevel) {
-                1 -> 0.25f
-                2 -> 0.18f
-                3 -> 0.12f
-                4 -> 0.08f
-                else -> 0.05f
+                1 -> 0.36f
+                2 -> 0.28f
+                3 -> 0.22f
+                4 -> 0.15f
+                else -> 0.10f
             }
         }
     }

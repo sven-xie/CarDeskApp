@@ -7,15 +7,13 @@ import android.media.AudioManager
 import com.sven.cardesk.core.log.AppLog
 
 /**
- * 语音助手交互期间的短暂独占音频焦点。
+ * 语音助手交互期间的短暂音频焦点。
  *
- * 仅靠麦克风回声消除无法覆盖所有设备：部分平板的 AEC 只对通话通道生效，
- * 视频 / 音乐播放时仍有声音漏进麦克风。唤醒后请求
- * `AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`，让媒体播放器主动暂停，
- * 交互结束（ASR + TTS）后再释放，媒体会自动恢复播放。
+ * 使用 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`：视频 / 音乐只降低音量、不暂停，
+ * 满足“视频继续播放”的要求。识别期间还会显式静音本机媒体流，避免华为在线 ASR
+ * 把自己的播放声识别成指令；TTS 播报时其它播放器保持 duck 状态，视频继续播放。
  *
- * 这里与 `VoiceAssistantTts` 配合：焦点保持到 TTS 播报结束，
- * 避免视频声音在回答期间重新响起。
+ * 交互结束（ASR + TTS）后释放焦点，媒体恢复正常音量。
  */
 class VoiceAudioFocus(context: Context) {
 
@@ -31,7 +29,7 @@ class VoiceAudioFocus(context: Context) {
         val manager = audioManager ?: return
         if (held) return
         val request = focusRequest ?: AudioFocusRequest.Builder(
-            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
         )
             .setAudioAttributes(
                 AudioAttributes.Builder()

@@ -14,6 +14,7 @@ import android.speech.tts.UtteranceProgressListener
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.BaseBean
+import com.sven.cardesk.voice.VoiceAudioState
 import java.io.File
 import java.util.ArrayDeque
 import java.util.Locale
@@ -152,6 +153,10 @@ object MyMediaTTSHelper {
 
     /** 系统 TTS 是否可用；语音助手在不可用时回退到内置 sherpa 离线 TTS。 */
     fun isTtsReady(): Boolean = ttsReady && tts != null
+
+    /** 当前是否有指定类型的语音正在播放；type 为空时表示任意类型。 */
+    fun isTypePlaying(type: String? = null): Boolean =
+        isPlaying && (type == null || currentType == type)
 
     /** 停止新订单警示（只影响新订单语音，其它语音继续排队）。 */
     fun stopNewOrderAlarm() {
@@ -402,7 +407,11 @@ object MyMediaTTSHelper {
             return
         }
         try {
-            requestAudioFocus()
+            if (!VoiceAudioState.asrMuting) {
+                requestAudioFocus(
+                    allowDuck = type == TYPE_ASSISTANT || type == TYPE_ASSISTANT_WAKE
+                )
+            }
             boostVolume(type)
             releasePlayer()
 
@@ -501,23 +510,37 @@ object MyMediaTTSHelper {
 
     // ---------------------------------------------------------------- 音频焦点 / 音量
 
-    private fun requestAudioFocus() {
+    private fun requestAudioFocus(allowDuck: Boolean = false) {
         val manager = audioManager ?: return
-        val request = focusRequest ?: AudioFocusRequest
-            .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        abandonAudioFocus()
+        val request = AudioFocusRequest
+            .Builder(
+                if (allowDuck) {
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                } else {
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                }
+            )
             .setAudioAttributes(audioAttributes)
             .setOnAudioFocusChangeListener { }
             .build()
-            .also { focusRequest = it }
         runCatching { manager.requestAudioFocus(request) }
+        focusRequest = request
     }
 
     private fun abandonAudioFocus() {
         val manager = audioManager ?: return
         focusRequest?.let { runCatching { manager.abandonAudioFocusRequest(it) } }
+        focusRequest = null
     }
 
     private fun boostVolume(type: String) {
+        // 语音识别期间本机音频被强制静音；此时不要提升 / 记录音量，
+        // 由 VoiceAssistantService 在识别结束后统一恢复。
+        if (VoiceAudioState.asrMuting) {
+            oldStreamVolume = -1
+            return
+        }
         val manager = audioManager ?: return
         if (oldStreamVolume < 0) {
             oldStreamVolume = manager.getStreamVolume(STREAM_TYPE)
@@ -534,6 +557,11 @@ object MyMediaTTSHelper {
     }
 
     private fun restoreVolume() {
+        // ASR 静音期间不能恢复音量，否则会把 ASR 正在屏蔽的媒体声重新放出来。
+        if (VoiceAudioState.asrMuting) {
+            oldStreamVolume = -1
+            return
+        }
         val manager = audioManager ?: return
         if (oldStreamVolume < 0) return
         runCatching { manager.setStreamVolume(STREAM_TYPE, oldStreamVolume, 0) }
