@@ -194,6 +194,7 @@ object SherpaKwsEngine {
         )
 
         val buffer = ShortArray(BUFFER_SAMPLES)
+        val levelNormalizer = WakeLevelNormalizer()
         var lastResetAt = System.currentTimeMillis()
         var lastMediaCheckAt = System.currentTimeMillis()
         while (isCurrent(id)) {
@@ -209,6 +210,9 @@ object SherpaKwsEngine {
                 continue
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
+            // 小音量 / 远场时做软件自动增益：只在音量偏低时放大，正常音量保持不变，
+            // 避免声音小或环境有杂音时唤醒词特征过弱而漏唤醒。
+            levelNormalizer.apply(samples)
             keywordStream.acceptWaveform(samples, SAMPLE_RATE)
             while (engine.isReady(keywordStream)) {
                 engine.decode(keywordStream)
@@ -310,7 +314,9 @@ object SherpaKwsEngine {
             // 预置文件只放一个不可发音的 <unk> 占位词，避免默认唤醒词和自定义
             // 唤醒词同时生效；不能用 0 字节文件，sherpa-onnx 读取空资产会崩溃。
             keywordsFile = INTERNAL_KEYWORDS_ASSET,
-            keywordsScore = 1.0f,
+            // 关键词加权：1.0 为默认值。车机麦克风距离远、环境有杂音，
+            // 适当提高关键词得分，配合下面的低阈值提升小音量唤醒率。
+            keywordsScore = 2.0f,
             keywordsThreshold = threshold,
             numTrailingBlanks = 1
         )
@@ -335,6 +341,10 @@ object SherpaKwsEngine {
     /**
      * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
      *
+     * 车机使用远场麦克风，用户说话声音偏小、环境有杂音时，旧阈值（3 档 0.25）
+     * 容易漏唤醒。这里整体下调，并保持 1 档相对稳健：
+     * 1=0.30 / 2=0.22 / 3=0.16 / 4=0.10 / 5=0.06。
+     *
      * 视频 / 音乐播放时背景声会掩蔽唤醒词，这里额外下调一档；
      * AEC 已把扬声器回声消掉，下调阈值主要用于补偿媒体声对麦克风的压制。
      */
@@ -342,20 +352,67 @@ object SherpaKwsEngine {
         val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
         return if (!mediaActive) {
             when (safeLevel) {
-                1 -> 0.40f
-                2 -> 0.32f
-                3 -> 0.25f
-                4 -> 0.18f
-                else -> 0.12f
+                1 -> 0.30f
+                2 -> 0.22f
+                3 -> 0.16f
+                4 -> 0.10f
+                else -> 0.06f
             }
         } else {
             when (safeLevel) {
-                1 -> 0.32f
-                2 -> 0.25f
-                3 -> 0.18f
-                4 -> 0.12f
-                else -> 0.10f
+                1 -> 0.25f
+                2 -> 0.18f
+                3 -> 0.12f
+                4 -> 0.08f
+                else -> 0.05f
             }
+        }
+    }
+
+    /**
+     * KWS 输入的轻量软件自动增益。
+     *
+     * 系统 AGC 在部分车机上对 VOICE_RECOGNITION 不生效，小音量唤醒词进入模型后
+     * 特征过弱。这里按 100ms 音频块的 RMS 做平滑增益：
+     * - 音量已经足够（>= 0.08）时不放大；
+     * - 低于目标且高于噪声门限时最多放大 4 倍（约 +12dB）；
+     * - 接近静音时不放大，避免把底噪一起抬高导致误唤醒。
+     */
+    private class WakeLevelNormalizer {
+
+        private var gain = 1f
+
+        fun apply(samples: FloatArray) {
+            if (samples.isEmpty()) return
+            var sum = 0.0
+            for (sample in samples) {
+                sum += sample * sample
+            }
+            val rms = kotlin.math.sqrt(sum / samples.size).toFloat()
+            val target = if (rms <= NOISE_FLOOR) {
+                1f
+            } else {
+                (TARGET_RMS / rms).coerceIn(1f, MAX_GAIN)
+            }
+            // 起音快、释放慢，避免句首被吞掉、句尾增益突然变化。
+            gain += (target - gain) * if (target > gain) ATTACK_RATE else RELEASE_RATE
+            if (gain <= 1.01f) return
+            for (index in samples.indices) {
+                val value = samples[index] * gain
+                samples[index] = when {
+                    value > 1f -> 1f
+                    value < -1f -> -1f
+                    else -> value
+                }
+            }
+        }
+
+        private companion object {
+            const val TARGET_RMS = 0.08f
+            const val NOISE_FLOOR = 0.0015f
+            const val MAX_GAIN = 4.0f
+            const val ATTACK_RATE = 0.5f
+            const val RELEASE_RATE = 0.1f
         }
     }
 

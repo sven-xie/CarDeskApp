@@ -71,6 +71,8 @@ object MyMediaTTSHelper {
     private var appContext: Context? = null
     private var audioManager: AudioManager? = null
     private var tts: TextToSpeech? = null
+
+    @Volatile
     private var ttsReady = false
 
     private var mediaPlayer: MediaPlayer? = null
@@ -147,6 +149,9 @@ object MyMediaTTSHelper {
             }
         }
     }
+
+    /** 系统 TTS 是否可用；语音助手在不可用时回退到内置 sherpa 离线 TTS。 */
+    fun isTtsReady(): Boolean = ttsReady && tts != null
 
     /** 停止新订单警示（只影响新订单语音，其它语音继续排队）。 */
     fun stopNewOrderAlarm() {
