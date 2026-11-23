@@ -26,8 +26,8 @@ import com.k2fsa.sherpa.speaker.SpeakerVerifier
  * 模型为 3.3M 参数的中文 KWS 模型，持续监听 CPU 远低于完整流式 ASR。
  *
  * 常驻监听功耗优化：
- * - 静音门控：低于自适应本底噪声的音频块直接跳过模型推理，检测到人声时补喂
- *   最近 600ms 前导音频，安静环境可省掉大部分推理；
+ * - 噪音门控：持续学习车内噪声基线，只有明显高于基线（约 3.5dB）的人声才进入模型；
+ *   发动机 / 路噪等稳定噪音不跑推理，并补喂最近 1s 前导音频，保证唤醒词完整；
  * - 音频块 / 声纹缓冲复用，避免每 200ms 产生新的数组垃圾；
  * - 唤醒线程使用后台优先级，优先调度到小核 / 低频。
  */
@@ -62,6 +62,13 @@ object SherpaKwsEngine {
     private var forceAec = false
     private var verifySpeaker = false
     private var sessionId = 0
+
+    /**
+     * 噪声基线跨会话保留：每次唤醒交互后 KWS 会重启会话，如果每次都从初始值重新学习，
+     * 车内噪音需要约 30s 才能重新被跳过。这里保留上次的基线，重启后立即可用。
+     */
+    @Volatile
+    private var noiseFloorRms = INITIAL_NOISE_FLOOR_RMS
 
     /**
      * @param wakeWord 自定义唤醒词；必须是中文且能生成 KWS 拼音 token
@@ -117,6 +124,7 @@ object SherpaKwsEngine {
     fun release() {
         stop()
         listener = null
+        noiseFloorRms = INITIAL_NOISE_FLOOR_RMS
     }
 
     // ---------------------------------------------------------------- 常驻线程
@@ -229,6 +237,7 @@ object SherpaKwsEngine {
         // 复用同一块 Float 缓冲，避免每 200ms 分配一次 ShortArray / FloatArray，
         // 常驻运行时能显著减少 GC 次数（每次 3200 个采样点，约 5 次/秒）。
         val samples = FloatArray(BUFFER_SAMPLES)
+        val levelStats = LevelStats()
         // AEC 会把人声一起压低，媒体播放时仍做软件增益，但目标更低、上限更小，
         // 避免把残留回声放大；普通环境保持更大的增益上限。
         val levelNormalizer = if (useAec) {
@@ -240,10 +249,13 @@ object SherpaKwsEngine {
         // （放在软件增益之前，避免增益/削波影响声纹特征）。
         // 仅在启用声纹时维护，未启用时不复制、不占内存。
         val wakeRing = if (verifySpeaker) AudioChunkRing(MAX_WAKE_CHUNKS) else null
-        // 静音门控：低于本底噪声的音频块不送进 KWS 模型，只保留最近几块作为前导，
-        // 检测到人声时连同前导一起补解码，避免吞掉唤醒词的起音。
+        // 噪音门控：车内持续噪音（发动机 / 路噪）只做“基线学习”，不送进模型；
+        // 只有明显高于基线的人声才解码，并保留最近 1s 前导音频，避免吞掉唤醒词起音。
+        // 媒体播放时继续门控（AEC 已消掉外放回声，音乐本身的动态会自然打开门控）；
+        // 只有 TTS 播报中的打断唤醒（forceAec，短会话）保持全量解码，优先保证唤醒率。
+        val gateEnabled = !forceAec
         val preRoll = AudioChunkRing(MAX_PREROLL_CHUNKS)
-        var noiseFloorRms = INITIAL_NOISE_FLOOR_RMS
+        var speechHoldUntil = 0L
         var gatedChunks = 0L
         var decodedChunks = 0L
         var gateStatsSince = SystemClock.elapsedRealtime()
@@ -265,24 +277,40 @@ object SherpaKwsEngine {
             for (index in 0 until read) {
                 samples[index] = buffer[index] / 32768.0f
             }
-            val rms = computeRms(samples, read)
+            computeLevels(samples, read, levelStats)
+            val rms = levelStats.rms
+            // 门控使用预加重后的能量：车内发动机 / 路噪集中在低频，预加重能压掉低频
+            // 轰鸣，避免低频噪声占满 RMS、把中高频人声的增量淹没掉。
+            val gateLevel = levelStats.gateRms
             // 声纹校验缓冲区：保存未经软件增益的原始 AEC 输出。
             wakeRing?.push(samples, read, MAX_WAKE_BUFFER_SAMPLES)
-            // 自适应本底噪声：只在“非人声块”更新，人声不会把门限越抬越高；
-            // 环境噪声变大时门限随之关闭静音跳过，保证唤醒率不会被牺牲。
-            val gateRms = (noiseFloorRms * SPEECH_GATE_MULTIPLIER)
-                .coerceIn(MIN_SPEECH_GATE_RMS, MAX_SPEECH_GATE_RMS)
-            val isSpeech = rms >= gateRms
-            if (!isSpeech) {
-                noiseFloorRms += (rms - noiseFloorRms) * NOISE_FLOOR_ADAPT_RATE
-                // 门限下的音频块不跑模型，只保留最近几块前导（已做软件增益）。
+            val now = SystemClock.elapsedRealtime()
+            // 噪声基线：回落快（约 1s 跟上噪声降低），上升慢（约 30s 学习持续噪音）。
+            // 这样车内稳定的发动机 / 路噪会快速被学到并跳过，而 1s 左右的唤醒词
+            // 只会让基线轻微上升，不会盖过人声本身。
+            var aboveGate = true
+            if (gateEnabled) {
+                noiseFloorRms = updateNoiseFloor(noiseFloorRms, gateLevel)
+                val gateRms = maxOf(MIN_SPEECH_GATE_RMS, noiseFloorRms * SPEECH_RMS_RATIO)
+                aboveGate = gateLevel >= gateRms
+                if (aboveGate) {
+                    // 人声出现后保持一段时间全量解码：覆盖唤醒词尾音和模型判定所需的
+                    // 尾随静音，也避免说话中间换气 / 短停顿被门控切断。
+                    speechHoldUntil = now + SPEECH_HOLD_MS
+                }
+            }
+            val feedModel = aboveGate || now < speechHoldUntil
+            if (!feedModel) {
+                // 噪声块不跑模型，只保留最近 1s 前导（已做软件增益）。
                 levelNormalizer.apply(samples, read, rms)
                 preRoll.push(samples, read)
                 gatedChunks++
-                val now = SystemClock.elapsedRealtime()
                 if (now - gateStatsSince >= GATE_LOG_INTERVAL_MS) {
-                    Log.i(TAG, "KWS 静音门控：最近 ${(now - gateStatsSince) / 1000}s " +
-                            "跳过 $gatedChunks 块 / 解码 $decodedChunks 块")
+                    Log.i(
+                        TAG, "KWS 噪音门控：最近 ${(now - gateStatsSince) / 1000}s " +
+                                "跳过 $gatedChunks 块 / 解码 $decodedChunks 块 " +
+                                "floor=${(noiseFloorRms * 10_000).toInt() / 10_000f}"
+                    )
                     gatedChunks = 0L
                     decodedChunks = 0L
                     gateStatsSince = now
@@ -295,7 +323,7 @@ object SherpaKwsEngine {
                 }
                 continue
             }
-            // 从静音切到人声：先补喂最近的前导音频，保证唤醒词起音完整。
+            // 从噪音切到人声：先补喂最近的前导音频，保证唤醒词起音完整。
             preRoll.feedTo(keywordStream, SAMPLE_RATE)
             // 小音量 / 远场时做软件自动增益：媒体播放 + AEC 模式下也保留，
             // 只是上限更低，兼顾“媒体中也能唤醒”和“不放大残留回声”。
@@ -311,22 +339,23 @@ object SherpaKwsEngine {
             }
             val result = engine.getResult(keywordStream)
             if (result.keyword.isNotBlank()) {
-                // 声纹校验：只接受已录入用户的声音，电视 / 手机 / 其他人声直接丢弃。
-                val speakerOk = if (wakeRing != null) {
-                    SpeakerVerifier.verify(
-                        context,
-                        wakeRing.recent(WAKE_VERIFY_SAMPLES),
-                        SAMPLE_RATE
-                    )
-                } else {
-                    true
-                }
-                if (!speakerOk) {
-                    Log.w(TAG, "唤醒声纹不匹配，忽略本次唤醒 keyword=${result.keyword}")
-                    engine.reset(keywordStream)
-                    wakeRing?.clear()
-                    continue
-                }
+                // 去掉声纹校验；暂时不用声纹检测；
+//                // 声纹校验：只接受已录入用户的声音，电视 / 手机 / 其他人声直接丢弃。
+//                val speakerOk = if (wakeRing != null) {
+//                    SpeakerVerifier.verify(
+//                        context,
+//                        wakeRing.recent(WAKE_VERIFY_SAMPLES),
+//                        SAMPLE_RATE
+//                    )
+//                } else {
+//                    true
+//                }
+//                if (!speakerOk) {
+//                    Log.w(TAG, "唤醒声纹不匹配，忽略本次唤醒 keyword=${result.keyword}")
+//                    engine.reset(keywordStream)
+//                    wakeRing?.clear()
+//                    continue
+//                }
                 Log.i(
                     TAG,
                     "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()} " +
@@ -335,7 +364,6 @@ object SherpaKwsEngine {
                 notifyWake(id)
                 break
             }
-            val now = SystemClock.elapsedRealtime()
             // 视频 / 音乐开始或停止后切换录音音源与唤醒阈值：
             // 播放时走 AEC 通道并降低阈值，停止后恢复常规远场灵敏度。
             // 打断唤醒强制 AEC 时不做这项重启，避免 TTS 开始 / 结束触发多余重建。
@@ -367,15 +395,52 @@ object SherpaKwsEngine {
         return false
     }
 
-    /** 计算一块音频的 RMS（0~1），用于静音门控与软件增益。 */
-    private fun computeRms(samples: FloatArray, count: Int): Float {
-        if (count <= 0) return 0f
-        var sum = 0.0
+    /** 一块音频的能量统计，复用对象避免每 200ms 产生临时对象。 */
+    private class LevelStats {
+        /** 全频带 RMS：用于软件自动增益。 */
+        @JvmField
+        var rms: Float = 0f
+
+        /** 预加重后的 RMS：用于噪音门控，削弱车内低频轰鸣的影响。 */
+        @JvmField
+        var gateRms: Float = 0f
+    }
+
+    /**
+     * 一次性计算全频带 RMS 与高通后 RMS，只遍历一遍采样点。
+     *
+     * 门控使用约 200Hz 的一阶高通能量：车内发动机 / 路噪的低频轰鸣会被压低，
+     * 而 300~3400Hz 的人声基本保留，这样噪音能量再大也不会淹没“人声增量”。
+     */
+    private fun computeLevels(samples: FloatArray, count: Int, out: LevelStats) {
+        if (count <= 0) {
+            out.rms = 0f
+            out.gateRms = 0f
+            return
+        }
+        var total = 0.0
+        var highPassEnergy = 0.0
+        var lowPass = 0f
         for (index in 0 until count) {
             val value = samples[index]
-            sum += value * value
+            total += value * value
+            lowPass += (value - lowPass) * GATE_HIGHPASS_ALPHA
+            val high = value - lowPass
+            highPassEnergy += high * high
         }
-        return kotlin.math.sqrt(sum / count).toFloat()
+        out.rms = kotlin.math.sqrt(total / count).toFloat()
+        out.gateRms = kotlin.math.sqrt(highPassEnergy / count).toFloat()
+    }
+
+    /**
+     * 更新噪声基线：噪声变小快速跟随，噪声变大缓慢学习。
+     *
+     * 车内持续噪音会被收敛到的基线挡住（不送模型）；而唤醒词只有约 1s，
+     * 在上升缓慢的基线上不会把自己“学成噪声”。
+     */
+    private fun updateNoiseFloor(current: Float, rms: Float): Float {
+        val rate = if (rms < current) NOISE_FLOOR_FALL_RATE else NOISE_FLOOR_RISE_RATE
+        return current + (rms - current) * rate
     }
 
     private fun isCurrent(id: Int): Boolean = running && id == sessionId
@@ -389,15 +454,16 @@ object SherpaKwsEngine {
     private class AudioChunkRing(private val maxChunks: Int) {
 
         private val chunks = ArrayDeque<FloatArray>()
+        private val pool = ArrayDeque<FloatArray>()
         private var sampleCount = 0
 
         /** 追加一块音频；[maxSamples] > 0 时同时限制总采样点数。 */
         fun push(samples: FloatArray, count: Int, maxSamples: Int = 0) {
             if (count <= 0) return
-            val reused = if (chunks.size >= maxChunks) {
-                chunks.removeFirst().also { sampleCount -= it.size }
-            } else {
-                null
+            val reused = when {
+                chunks.size >= maxChunks -> chunks.removeFirst().also { sampleCount -= it.size }
+                pool.isNotEmpty() -> pool.removeFirst()
+                else -> null
             }
             val target = if (reused != null && reused.size >= count) reused else FloatArray(count)
             System.arraycopy(samples, 0, target, 0, count)
@@ -409,10 +475,12 @@ object SherpaKwsEngine {
             }
         }
 
-        /** 按时间顺序把所有音频块喂给 KWS 并清空。 */
+        /** 按时间顺序把所有音频块喂给 KWS 并清空；数组放回池中复用。 */
         fun feedTo(stream: OnlineStream, sampleRate: Int) {
             while (chunks.isNotEmpty()) {
-                stream.acceptWaveform(chunks.removeFirst(), sampleRate)
+                val chunk = chunks.removeFirst()
+                stream.acceptWaveform(chunk, sampleRate)
+                if (pool.size < maxChunks) pool.addLast(chunk)
             }
             sampleCount = 0
         }
@@ -615,6 +683,7 @@ object SherpaKwsEngine {
 
     private const val SAMPLE_RATE = 16_000
     private const val FEATURE_DIM = 80
+
     // 200ms 一块：减少 AudioRecord / KWS 解码循环次数，降低常驻唤醒功耗；
     // 唤醒延迟最多增加约 100ms。
     private const val BUFFER_SAMPLES = 3_200
@@ -623,19 +692,29 @@ object SherpaKwsEngine {
     private const val WAKE_VERIFY_SAMPLES = SAMPLE_RATE * 2
 
     /**
-     * 静音门控：低于门限的音频块不送进 KWS 模型，常驻监听可省下大量解码功耗。
+     * 噪音门控：车内发动机 / 路噪这类持续噪音不送进 KWS 模型。
      *
-     * 门限跟随本底噪声：初始 0.0010（约 -60 dBFS），最终限制在
-     * [MIN_SPEECH_GATE_RMS, MAX_SPEECH_GATE_RMS] 之间，最高只有 -48 dBFS，
-     * 正常说话（远场也在 0.01 以上）不会被跳过；同时保留最近 [MAX_PREROLL_CHUNKS]
-     * 块（600ms）前导音频，人声出现时补解码，避免吞掉唤醒词起音。
+     * 做法是持续学习“噪声基线”，只有当前块能量明显高于基线（约 3dB）才判定为
+     * 人声并解码。基线下降快、上升慢：
+     * - 噪声变小（停车 / 关窗）时约 1s 跟上，避免高门限压住小声唤醒；
+     * - 噪声变大（加速 / 开窗）时约 30s 学习，1s 左右的唤醒词只会让基线轻微上升，
+     *   不会把门限抬到和人声一样高。
+     * 同时在人声后保持 [SPEECH_HOLD_MS] 全量解码，覆盖唤醒词尾音、换气停顿和模型
+     * 判定所需的尾随静音；并保留最近 [MAX_PREROLL_CHUNKS] 块（1s）前导音频，
+     * 人声出现时补解码，避免吞掉唤醒词起音。
      */
-    private const val INITIAL_NOISE_FLOOR_RMS = 0.0010f
-    private const val SPEECH_GATE_MULTIPLIER = 1.6f
-    private const val MIN_SPEECH_GATE_RMS = 0.0010f
-    private const val MAX_SPEECH_GATE_RMS = 0.0040f
-    private const val NOISE_FLOOR_ADAPT_RATE = 0.05f
-    private const val MAX_PREROLL_CHUNKS = 3
+    private const val INITIAL_NOISE_FLOOR_RMS = 0.0005f
+    private const val SPEECH_RMS_RATIO = 1.4f
+
+    // 绝对下限只用于安静环境挡住麦克风底噪（约 -66 dBFS），避免漏掉小声远场唤醒。
+    private const val MIN_SPEECH_GATE_RMS = 0.0005f
+
+    // 门控能量的高通系数：16000Hz 采样时约 200Hz 拐点，过滤车内低频轰鸣。
+    private const val GATE_HIGHPASS_ALPHA = 0.08f
+    private const val NOISE_FLOOR_FALL_RATE = 0.25f
+    private const val NOISE_FLOOR_RISE_RATE = 0.02f
+    private const val SPEECH_HOLD_MS = 2_500L
+    private const val MAX_PREROLL_CHUNKS = 5
     private const val GATE_LOG_INTERVAL_MS = 60_000L
 
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
