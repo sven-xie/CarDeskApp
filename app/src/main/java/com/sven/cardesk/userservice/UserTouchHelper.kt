@@ -67,10 +67,13 @@ object UserTouchHelper {
             var displayInfo = ""
             if (event is MotionEvent && action != MotionEvent.ACTION_MOVE) {
                 val display = synchronized(displays) { displays[displayId] }?.display
+                val pointerInfo = " pointers=${event.pointerCount}" +
+                        " ids=${(0 until event.pointerCount).joinToString { event.getPointerId(it).toString() }}" +
+                        " index=${event.actionIndex}"
                 if (display != null) {
                     val eventDisplayId = getEventDisplayId(event)
                     displayInfo = " eventDisplayId=$eventDisplayId" +
-                            " display=${display.width}x${display.height}"
+                            " display=${display.width}x${display.height}" + pointerInfo
                     if (event.x < 0f || event.y < 0f ||
                         event.x > display.width || event.y > display.height
                     ) {
@@ -81,6 +84,8 @@ object UserTouchHelper {
                                     "display=${display.width}x${display.height}"
                         )
                     }
+                } else {
+                    displayInfo = pointerInfo
                 }
             }
 

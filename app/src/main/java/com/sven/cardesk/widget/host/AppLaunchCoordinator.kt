@@ -64,6 +64,13 @@ class AppLaunchCoordinator(
     private var pendingWindowRestore: String? = null
     private var pendingServerRestart = false
 
+    /** 上一次“触摸卡死”恢复动作的时间，避免连续失败时反复拉起应用。 */
+    private var lastRefocusAt = 0L
+
+    /** 触摸卡死上报计数窗口，用于判断是否需要重建虚拟屏。 */
+    private var touchStuckWindowStart = 0L
+    private var touchStuckCount = 0
+
     val currentPackageName: String?
         get() = currentPackage ?: requestedPackage
 
@@ -143,6 +150,68 @@ class AppLaunchCoordinator(
         val packageName = pendingWindowRestore ?: return
         pendingWindowRestore = null
         launchApp(packageName)
+    }
+
+    /**
+     * 触摸注入卡死回调（主线程）。
+     *
+     * <p>先用轻量方式把当前应用重新带回虚拟屏前台；如果短时间内反复卡死，
+     * 说明该虚拟屏的输入通道已经彻底失效（例如触摸状态卡在“有手指按下”），
+     * 只能重建虚拟屏（关闭再打开应用）。</p>
+     */
+    fun onTouchInjectionStuck() {
+        val packageName = currentPackage ?: return
+        if (display.virtualDisplayDisplayId <= 0) return
+        val now = SystemClock.uptimeMillis()
+        if (now - touchStuckWindowStart > TOUCH_STUCK_WINDOW_MS) {
+            touchStuckWindowStart = now
+            touchStuckCount = 0
+        }
+        touchStuckCount++
+        if (touchStuckCount >= TOUCH_STUCK_ESCALATE_COUNT) {
+            touchStuckCount = 0
+            touchStuckWindowStart = now
+            AppLog.logW(
+                "AppWindowHostView 触摸注入持续卡死，重建虚拟屏 package=$packageName"
+            )
+            restartApp(packageName)
+            return
+        }
+        refocusCurrentApp()
+    }
+
+    /**
+     * 触摸注入卡死时的轻量恢复：把当前应用重新带回虚拟屏前台。
+     *
+     * <p>只重新投递 launch intent，不释放虚拟屏。系统会把该应用已有的 Task
+     * 提到前台，从而重建该 display 的输入焦点 / 触摸状态。注入通道卡死时
+     * 这是唯一不需要重启应用的恢复手段，因此用力要轻、并且节流。</p>
+     */
+    private fun refocusCurrentApp() {
+        val packageName = currentPackage ?: return
+        val displayId = display.virtualDisplayDisplayId
+        if (displayId <= 0) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastRefocusAt < REFOCUS_MIN_INTERVAL_MS) {
+            AppLog.logW(
+                "AppWindowHostView 触摸注入卡死，恢复动作节流中 package=$packageName"
+            )
+            return
+        }
+        lastRefocusAt = now
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        AppLog.logW(
+            "AppWindowHostView 触摸注入卡死，重新把 $packageName 带回前台 displayId=$displayId"
+        )
+        launchExecutor.execute {
+            runCatching { UserServiceClient.startActivity(context, launchIntent, displayId) }
+                .onFailure {
+                    AppLog.logW(
+                        "AppWindowHostView 触摸注入恢复失败 package=$packageName: $it"
+                    )
+                }
+        }
     }
 
     /**
@@ -231,6 +300,8 @@ class AppLaunchCoordinator(
         if (!isRetry) {
             firstFrameRetryCount = 0
             displayCreateRetryCount = 0
+            touchStuckCount = 0
+            touchStuckWindowStart = 0L
         }
         pendingServerRestart = false
         launchGeneration++
@@ -452,5 +523,14 @@ class AppLaunchCoordinator(
         /** 虚拟屏创建失败后的自动重试次数与间隔。 */
         const val MAX_DISPLAY_CREATE_RETRY = 1
         const val DISPLAY_CREATE_RETRY_DELAY_MS = 500L
+
+        /** 触摸注入卡死恢复的最小间隔，避免连续失败时反复拉起应用。 */
+        const val REFOCUS_MIN_INTERVAL_MS = 5_000L
+
+        /** 触摸卡死统计窗口：窗口内反复卡死才升级为重建虚拟屏。 */
+        const val TOUCH_STUCK_WINDOW_MS = 30_000L
+
+        /** 触摸卡死窗口内上报多少次后重建虚拟屏。 */
+        const val TOUCH_STUCK_ESCALATE_COUNT = 3
     }
 }

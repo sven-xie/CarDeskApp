@@ -126,6 +126,21 @@ class WindowDisplayController(
             return 8f * density / 160f
         }
 
+    /**
+     * 触摸注入连续被系统丢弃、补发 CANCEL 也无效时的回调。
+     *
+     * <p>由窗口层把当前应用重新带回该虚拟屏前台，让系统重建输入焦点 /
+     * 触摸状态。回调由 [notifyTouchInjectionStuck] 从注入线程切回主线程。</p>
+     */
+    var onTouchInjectionStuck: (() -> Unit)? = null
+
+    /** 注入线程发现 display 触摸卡死时调用，切回主线程通知窗口层恢复。 */
+    fun notifyTouchInjectionStuck() {
+        mainHandler.post {
+            onTouchInjectionStuck?.invoke()
+        }
+    }
+
     private var creatingVirtualDisplay = false
     private var displayCreateGeneration = 0
     private var outputSurface: Surface? = null

@@ -43,6 +43,9 @@ class WindowInputHelper(private val display: WindowDisplayController) {
 
         // 统一通过 ShizukuApiHelper.touch 注入：ShizukuBinderWrapper 把
         // IInputManager.injectInputEvent 转发到 MySuperServer 的 shell 进程执行。
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            bindTouchStuckListener(displayId)
+        }
         val copy = display.transformToDisplay(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 记录“手指在宿主 View 上的坐标”和“换算后注入到虚拟屏的坐标”，
@@ -64,6 +67,27 @@ class WindowInputHelper(private val display: WindowDisplayController) {
         executor.execute {
             ShizukuApiHelper.touch(copy, displayId, velocityGain, dragSlopPx)
         }
+    }
+
+    /** 已经注册过卡死监听的 displayId。 */
+    private var stuckListenerDisplayId = -1
+
+    /** 稳定的监听实例，避免每轮手势重复创建闭包。 */
+    private val touchStuckListener: () -> Unit = { display.notifyTouchInjectionStuck() }
+
+    /**
+     * 触摸注入卡死监听按 displayId 注册。
+     *
+     * <p>每次手势开始都重新注册：虚拟屏释放时 ShizukuApiHelper 会清掉监听，
+     * 而 displayId 又可能被新虚拟屏复用，不能只靠“id 变了才注册”。
+     * 回调由 [WindowDisplayController.notifyTouchInjectionStuck] 切回主线程。</p>
+     */
+    private fun bindTouchStuckListener(displayId: Int) {
+        if (stuckListenerDisplayId != displayId && stuckListenerDisplayId > 0) {
+            ShizukuApiHelper.setTouchStuckListener(stuckListenerDisplayId, null)
+        }
+        stuckListenerDisplayId = displayId
+        ShizukuApiHelper.setTouchStuckListener(displayId, touchStuckListener)
     }
 
     fun tap(x: Float, y: Float): Boolean {

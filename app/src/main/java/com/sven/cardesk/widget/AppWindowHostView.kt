@@ -157,6 +157,13 @@ class AppWindowHostView @JvmOverloads constructor(
         )
 
         inputHelper = WindowInputHelper(displayController)
+
+        // 触摸注入被系统连续丢弃（典型场景：双指手势的 UP 被丢弃后该
+        // display 一直停留在“有手指按下”）时，把当前应用重新带回前台，
+        // 让系统重建输入焦点，避免窗口触摸永久失效。
+        displayController.onTouchInjectionStuck = {
+            launchCoordinator.onTouchInjectionStuck()
+        }
     }
 
     // ------------------------------------------------------------------ 窗口 API
