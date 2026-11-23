@@ -14,7 +14,8 @@ object AppConfig {
     const val WECHAT_APP_ID = "wxff87750afe334225"
     const val WECHAT_SCOPE = "snsapi_userinfo"
 
-    private const val DEFAULT_BASE_URL = "https://www.imycar.cn/"
+    const val PRODUCTION_BASE_URL = "https://www.imycar.cn/"
+    private const val DEFAULT_BASE_URL = PRODUCTION_BASE_URL
     private const val TEST_SERVER_PORT = 8090
 
     /**
@@ -23,6 +24,10 @@ object AppConfig {
      */
     val LOGIN_BASE_URL: String
         get() = resolveBaseUrl()
+
+    /** 调试包是否正在使用用户配置的测试服务器。 */
+    val isUsingTestServer: Boolean
+        get() = BuildConfig.DEBUG && resolveBaseUrl() != PRODUCTION_BASE_URL
 
     /**
      * 解析接口 baseUrl。

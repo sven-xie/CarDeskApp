@@ -3,14 +3,19 @@ package com.sven.cardesk.member
 import android.content.Context
 import android.provider.Settings
 import com.google.gson.Gson
+import com.sven.cardesk.account.AppConfig
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.utils.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 object MemberRepository {
 
     private val gson = Gson()
+
+    private const val CONFIG_CACHE_PREFS = "cardesk_config_cache"
+    private const val CONFIG_CACHE_KEY_PREFIX = "config_json_"
 
     /** 每次调用重新创建，保证用户切换测试服务器后立即生效。 */
     private fun api(): MemberApi = MemberApi.create()
@@ -98,21 +103,84 @@ object MemberRepository {
 
     suspend fun loadConfig(): MemberConfig? = loadConfigByKey("my_car_config")
 
-    suspend fun loadConfigByKey(configKey: String): MemberConfig? = withContext(Dispatchers.IO) {
-        val envelope = runCatching {
-            api().getConfig(ConfigRequest(configKey))
-        }.onFailure {
-            AppLog.logW("MemberRepository 加载配置失败($configKey)：${it.message}")
-        }.getOrNull()
-        val json = envelope?.takeIf { it.code == 200 }?.data
+    /**
+     * 会员价格配置：配置参数接口读取失败且当前使用测试服务器时，回退正式服务器。
+     */
+    suspend fun loadMemberConfig(): MemberConfig? =
+        loadConfigByKey("my_car_config", fallbackToProduction = true)
+
+    /**
+     * 读取配置参数接口（`car/getConfigByKey`）并解析会员价格等参数。
+     *
+     * 参考之前会员价格的加载方式，配置结果会缓存到本地：
+     * 1. 优先使用当前接口地址（调试包可能是测试服务器）；
+     * 2. [fallbackToProduction] 为 true 且测试服务器不可用时，回退正式服务器的同一配置；
+     * 3. 网络仍失败时使用上次成功保存的缓存，避免购买页价格直接空白。
+     */
+    suspend fun loadConfigByKey(
+        configKey: String,
+        fallbackToProduction: Boolean = false
+    ): MemberConfig? = withContext(Dispatchers.IO) {
+        var json = fetchConfigJson(configKey, AppConfig.LOGIN_BASE_URL)
+        if (json.isNullOrBlank() && fallbackToProduction && AppConfig.isUsingTestServer) {
+            AppLog.logW("MemberRepository 测试服务器配置不可用，回退正式服务器($configKey)")
+            json = fetchConfigJson(configKey, AppConfig.PRODUCTION_BASE_URL)
+        }
         if (json.isNullOrBlank()) {
-            AppLog.logW("MemberRepository 配置为空($configKey)：code=${envelope?.code} msg=${envelope?.msg}")
-            return@withContext null
+            json = cachedConfigJson(configKey)
+            if (json.isNullOrBlank()) {
+                AppLog.logW("MemberRepository 配置不可用且无本地缓存($configKey)")
+                return@withContext null
+            }
+            AppLog.logI("MemberRepository 使用本地缓存配置($configKey)")
+        } else {
+            cacheConfigJson(configKey, json)
         }
         runCatching { gson.fromJson(json, MemberConfig::class.java) }
             .onFailure { AppLog.logW("MemberRepository 解析配置失败($configKey)：${it.message}") }
             .getOrNull()
     }
+
+    /** 请求配置参数接口，返回 data 中的配置 JSON 字符串。 */
+    private suspend fun fetchConfigJson(configKey: String, baseUrl: String): String? {
+        val envelope = runCatching {
+            MemberApi.create(baseUrl).getConfig(ConfigRequest(configKey))
+        }.onFailure {
+            AppLog.logW("MemberRepository 加载配置失败($configKey, $baseUrl)：${it.message}")
+        }.getOrNull()
+        val json = envelope?.takeIf { it.code == 200 }?.data
+        if (json.isNullOrBlank()) {
+            AppLog.logW(
+                "MemberRepository 配置为空($configKey, $baseUrl)：" +
+                        "code=${envelope?.code} msg=${envelope?.msg}"
+            )
+            return null
+        }
+        return json
+    }
+
+    private fun configCacheKey(configKey: String): String =
+        CONFIG_CACHE_KEY_PREFIX + configKey
+
+    private fun cacheConfigJson(configKey: String, json: String) {
+        runCatching {
+            Utils.getContext()
+                .getSharedPreferences(CONFIG_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(configCacheKey(configKey), json)
+                .apply()
+        }.onFailure {
+            AppLog.logW("MemberRepository 保存配置缓存失败($configKey)：${it.message}")
+        }
+    }
+
+    private fun cachedConfigJson(configKey: String): String? = runCatching {
+        Utils.getContext()
+            .getSharedPreferences(CONFIG_CACHE_PREFS, Context.MODE_PRIVATE)
+            .getString(configCacheKey(configKey), null)
+    }.onFailure {
+        AppLog.logW("MemberRepository 读取配置缓存失败($configKey)：${it.message}")
+    }.getOrNull()
 
     suspend fun createOrder(
         context: Context,

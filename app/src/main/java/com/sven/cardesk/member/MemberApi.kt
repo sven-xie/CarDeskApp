@@ -179,7 +179,7 @@ interface MemberApi {
     ): LogoutEnvelope
 
     companion object {
-        fun create(): MemberApi = ApiClient.retrofit(AppConfig.LOGIN_BASE_URL)
-            .create(MemberApi::class.java)
+        fun create(baseUrl: String = AppConfig.LOGIN_BASE_URL): MemberApi =
+            ApiClient.retrofit(baseUrl).create(MemberApi::class.java)
     }
 }

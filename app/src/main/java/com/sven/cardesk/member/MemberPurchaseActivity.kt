@@ -2,7 +2,7 @@ package com.sven.cardesk.member
 
 import android.content.Context
 import android.content.Intent
- import android.graphics.Color
+import android.graphics.Color
 import android.os.Bundle
 import android.text.Html
 import android.text.SpannableString
@@ -169,16 +169,16 @@ class MemberPurchaseActivity : AppCompatActivity() {
     private fun setupBenefits() {
         val benefits = listOf(
             MemberBenefit(
-                getString(R.string.member_benefit_multi_window_title),
-                getString(R.string.member_benefit_multi_window_desc),
-                R.drawable.ic_member_multi_window,
+                getString(R.string.member_benefit_single_window_title),
+                getString(R.string.member_benefit_single_window_desc),
+                R.drawable.ic_voice_assistant,
                 R.color.accent_purple
             ),
             MemberBenefit(
-                getString(R.string.member_benefit_single_window_title),
-                getString(R.string.member_benefit_single_window_desc),
-                R.drawable.ic_member_single_window,
-                R.color.accent_cyan
+                getString(R.string.member_benefit_multi_window_title),
+                getString(R.string.member_benefit_multi_window_desc),
+                R.drawable.ic_order_assistant_robot,
+                R.color.accent_purple
             ),
             MemberBenefit(
                 getString(R.string.member_benefit_no_ads_title),
@@ -238,7 +238,7 @@ class MemberPurchaseActivity : AppCompatActivity() {
 
     private fun loadPrices() {
         lifecycleScope.launch {
-            val config = MemberRepository.loadConfig()
+            val config = MemberRepository.loadMemberConfig()
             val info = MemberStore.get(this@MemberPurchaseActivity)
             // 被推荐用户使用服务端下发的代理价；否则使用普通价格配置。
             val agentPrices = info?.agentPrices
@@ -294,7 +294,12 @@ class MemberPurchaseActivity : AppCompatActivity() {
         binding.memberPayButton.setText(R.string.settings_member_paying)
 
         lifecycleScope.launch {
-            val order = MemberRepository.createOrder(this@MemberPurchaseActivity, price, payType, agentStatus)
+            val order = MemberRepository.createOrder(
+                this@MemberPurchaseActivity,
+                price,
+                payType,
+                agentStatus
+            )
             if (order == null) {
                 onPayFailed(R.string.settings_member_order_failed)
                 return@launch
