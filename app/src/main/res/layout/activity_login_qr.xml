@@ -91,7 +91,7 @@
                         android:textAllCaps="false"
                         android:textColor="@color/white"
                         app:backgroundTint="@color/common_main_btn_bg"
-                        app:cornerRadius="14dp" />
+                        app:cornerRadius="@dimen/button_corner_radius" />
                 </LinearLayout>
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>

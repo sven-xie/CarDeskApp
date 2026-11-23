@@ -134,7 +134,7 @@
             app:autoSizeMaxTextSize="13sp"
             app:autoSizeMinTextSize="6sp"
             app:autoSizeTextType="uniform"
-            app:cornerRadius="12dp"
+            app:cornerRadius="@dimen/button_corner_radius"
             tools:visibility="visible" />
 
     </LinearLayout>

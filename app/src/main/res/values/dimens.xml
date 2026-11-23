@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 所有按钮统一圆角；设置页、弹窗及后续新增按钮均使用该值。 -->
+    <dimen name="button_corner_radius">13dp</dimen>
+</resources>

@@ -250,7 +250,7 @@
                 android:textColor="@color/white"
                 android:textSize="13sp"
                 app:backgroundTint="@color/common_main_btn_bg"
-                app:cornerRadius="14dp" />
+                app:cornerRadius="@dimen/button_corner_radius" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/clearCommonApps"

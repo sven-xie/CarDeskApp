@@ -167,6 +167,6 @@
             android:textSize="16sp"
             android:textStyle="bold"
             app:backgroundTint="@color/common_main_btn_bg"
-            app:cornerRadius="16dp" />
+            app:cornerRadius="@dimen/button_corner_radius" />
     </LinearLayout>
 </LinearLayout>

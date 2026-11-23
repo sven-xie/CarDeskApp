@@ -92,7 +92,7 @@
                 android:textSize="15sp"
                 android:textStyle="bold"
                 app:backgroundTint="@color/common_main_btn_bg"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:iconTint="@color/white" />
 
             <com.google.android.material.button.MaterialButton
@@ -106,7 +106,7 @@
                 android:textStyle="normal"
                 android:visibility="gone"
                 app:backgroundTint="@color/card_surface_alt"
-                app:cornerRadius="8dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:iconTint="@color/white" />
         </LinearLayout>
 
@@ -168,7 +168,7 @@
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     app:backgroundTint="@color/card_surface_alt"
-                    app:cornerRadius="14dp"
+                    app:cornerRadius="@dimen/button_corner_radius"
                     app:icon="@drawable/ic_qr_code"
                     app:iconGravity="textStart"
                     app:iconPadding="6dp"
@@ -185,7 +185,7 @@
                     android:textColor="@color/white"
                     android:textSize="14sp"
                     app:backgroundTint="@color/common_main_btn_bg"
-                    app:cornerRadius="14dp" />
+                    app:cornerRadius="@dimen/button_corner_radius" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -74,7 +74,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
 
             <com.google.android.material.button.MaterialButton
@@ -90,7 +90,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
 
             <com.google.android.material.button.MaterialButton
@@ -106,7 +106,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
         </LinearLayout>
 
@@ -244,7 +244,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
 
             <com.google.android.material.button.MaterialButton
@@ -260,7 +260,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
 
             <com.google.android.material.button.MaterialButton
@@ -276,7 +276,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="@dimen/button_corner_radius"
                 app:strokeColor="@color/card_stroke" />
         </LinearLayout>
     </LinearLayout>

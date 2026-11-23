@@ -332,11 +332,12 @@ class VoiceAssistantService : Service() {
         startWakeTtsWatchdog()
         tts.speakWake { spoken ->
             cancelWakeTtsWatchdog()
-            if (state != State.WAKING) return@speakWake
-            mainHandler.postDelayed({
-                if (state == State.WAKING) startCommand()
-            }, if (spoken) WAKE_TTS_TAIL_MS else 0L)
         }
+        mainHandler.postDelayed({
+            if (state == State.WAKING) {
+                startCommand()
+            }
+        }, 800)
     }
 
     // ---------------------------------------------------------------- 在线指令识别
@@ -420,7 +421,12 @@ class VoiceAssistantService : Service() {
         override fun onPartial(text: String) {
             if (state != State.COMMAND) return
             // 繁体识别结果实时转简体后再展示，保持和大模型 / 快捷指令入参一致。
-            island.showPartial(TraditionalChineseConverter.toSimplified(this@VoiceAssistantService, text))
+            island.showPartial(
+                TraditionalChineseConverter.toSimplified(
+                    this@VoiceAssistantService,
+                    text
+                )
+            )
         }
 
         override fun onResult(text: String) {

@@ -34,18 +34,21 @@
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="backgroundTint">@color/common_main_btn_bg</item>
+        <item name="cornerRadius">@dimen/button_corner_radius</item>
     </style>
 
     <style name="Widget.MyCarDesk.Button.Outlined" parent="Widget.MaterialComponents.Button.OutlinedButton">
         <item name="android:minHeight">0dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">@dimen/button_corner_radius</item>
     </style>
 
     <style name="Widget.MyCarDesk.Button.Text" parent="Widget.MaterialComponents.Button.TextButton">
         <item name="android:minHeight">0dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">@dimen/button_corner_radius</item>
     </style>
 
     <!-- 全局提示弹窗：全屏透明容器 + 居中卡片，实际尺寸/背景在代码中配置。 -->

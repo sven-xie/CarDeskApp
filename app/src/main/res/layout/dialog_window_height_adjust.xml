@@ -96,7 +96,7 @@
             android:textColor="@color/white"
             android:textSize="15sp"
             app:backgroundTint="@android:color/transparent"
-            app:cornerRadius="18dp"
+            app:cornerRadius="@dimen/button_corner_radius"
             app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp" />
 
@@ -111,7 +111,7 @@
             android:textColor="@color/white"
             android:textSize="15sp"
             app:backgroundTint="@color/common_main_btn_bg"
-            app:cornerRadius="18dp"
+            app:cornerRadius="@dimen/button_corner_radius"
             app:elevation="0dp" />
     </LinearLayout>
 </FrameLayout>
