@@ -76,6 +76,9 @@ class MemberPurchaseActivity : AppCompatActivity() {
         binding.memberPurchaseBack.setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
+        binding.memberPurchaseTitle.setOnClickListener {
+            onBackPressedDispatcher.onBackPressed()
+        }
         binding.memberStatusText.text = getString(
             R.string.member_page_status,
             MemberStore.memberTimeText(this, MemberStore.get(this))

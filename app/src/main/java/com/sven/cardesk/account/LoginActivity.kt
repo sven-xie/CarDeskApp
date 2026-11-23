@@ -45,6 +45,7 @@ class LoginActivity : AppCompatActivity() {
         applyResponsiveLayout()
 
         binding.loginBack.setOnClickListener { finish() }
+        binding.loginTitle.setOnClickListener { finish() }
         binding.loginWechatButton.setOnClickListener {
             ensureAgreement { performWechatLogin() }
         }

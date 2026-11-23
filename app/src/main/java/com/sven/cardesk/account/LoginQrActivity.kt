@@ -36,6 +36,7 @@ class LoginQrActivity : AppCompatActivity() {
         setContentView(binding.root)
         applyResponsiveLayout()
         binding.loginBack.setOnClickListener { finish() }
+        binding.qrPageTitle.setOnClickListener { finish() }
         binding.qrRetry.setOnClickListener { loadTicket() }
         loadTicket()
     }
