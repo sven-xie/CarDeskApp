@@ -15,7 +15,7 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.SettingsSectionAccountBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
-import com.sven.cardesk.member.MemberPurchaseDialog
+import com.sven.cardesk.member.MemberPurchaseActivity
 import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.member.QrCodeGenerator
@@ -311,14 +311,9 @@ class AccountSettingsHelper(
 
     private fun showMemberPurchase() {
         val info = MemberStore.get(activity)
-        MemberPurchaseDialog(activity, MemberStore.isPaid(info)) { updated ->
-            lastMemberRefreshAt = 0L
-            if (updated != null) {
-                updateMemberUi()
-            } else {
-                refreshMemberInfo(force = true)
-            }
-        }.show()
+        // 购买页支付成功后返回设置页时立即刷新会员状态。
+        lastMemberRefreshAt = 0L
+        MemberPurchaseActivity.start(activity, MemberStore.isPaid(info))
     }
 
     private companion object {

@@ -1,22 +1,25 @@
 package com.sven.cardesk.member
 
-import android.graphics.Color
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.text.Html
-import android.view.LayoutInflater
 import android.view.View
-import android.widget.FrameLayout
-import androidx.fragment.app.FragmentActivity
+import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.alipay.sdk.app.PayTask
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.account.WeChatAuthManager
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.databinding.DialogMemberPurchaseBinding
+import com.sven.cardesk.databinding.ActivityMemberPurchaseBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.utils.ToastUtils
@@ -28,61 +31,104 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 购买会员底部面板。
- * 交互参考 CarPhoneExtention 的 dialog_pay：价格档位 + 支付宝/微信支付 + 协议勾选。
+ * 会员购买页（原底部支付弹窗改为独立页面）。
+ *
+ * 左侧以瀑布流展示会员权益，右侧为套餐、支付方式与支付按钮；
+ * 支付逻辑沿用原底部支付面板。
  */
-class MemberPurchaseDialog(
-    private val activity: FragmentActivity,
-    private val isMember: Boolean,
-    private val onUpdated: (MemberInfo?) -> Unit
-) {
+class MemberPurchaseActivity : AppCompatActivity() {
 
-    private val binding =
-        DialogMemberPurchaseBinding.inflate(LayoutInflater.from(activity))
-    private val dialog = BottomSheetDialog(activity)
+    private lateinit var binding: ActivityMemberPurchaseBinding
 
     private var selectedPrice: MemberPrice? = null
     private var payType = PAY_TYPE_ALIPAY
     private var agentStatus = 0
     private var paying = false
+    private var isMember = false
 
-    fun show() {
+    private lateinit var backCallback: OnBackPressedCallback
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        binding = ActivityMemberPurchaseBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        isMember = intent.getBooleanExtra(EXTRA_IS_MEMBER, false)
         binding.memberPurchaseTitle.setText(
             if (isMember) R.string.settings_member_renew_title
             else R.string.settings_member_purchase_title
         )
-        setupPayMethods()
+        binding.memberPurchaseBack.setOnClickListener {
+            onBackPressedDispatcher.onBackPressed()
+        }
+        binding.memberStatusText.text = getString(
+            R.string.member_page_status,
+            MemberStore.memberTimeText(this, MemberStore.get(this))
+        )
+
+        setupBackCallback()
+        setupBenefits()
         setupPriceList()
+        setupPayMethods()
         binding.memberAgreementCheck.isChecked = false
         binding.memberPayButton.setOnClickListener { pay() }
-
-        dialog.setContentView(binding.root)
-        dialog.setOnShowListener {
-            val bottomSheet = dialog.findViewById<FrameLayout>(
-                com.google.android.material.R.id.design_bottom_sheet
-            ) ?: return@setOnShowListener
-            bottomSheet.setBackgroundColor(Color.TRANSPARENT)
-            BottomSheetBehavior.from(bottomSheet).apply {
-                isFitToContents = false
-                state = BottomSheetBehavior.STATE_EXPANDED
-                skipCollapsed = true
-            }
-        }
-        dialog.setOnDismissListener {
-            WeChatAuthManager.clearPayListener()
-        }
-        dialog.show()
         loadPrices()
     }
 
+    private fun setupBackCallback() {
+        backCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (paying) return
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, backCallback)
+    }
+
+    private fun setupBenefits() {
+        val benefits = listOf(
+            MemberBenefit(
+                getString(R.string.member_benefit_multi_window_title),
+                getString(R.string.member_benefit_multi_window_desc),
+                R.drawable.ic_member_multi_window,
+                R.color.accent_purple
+            ),
+            MemberBenefit(
+                getString(R.string.member_benefit_single_window_title),
+                getString(R.string.member_benefit_single_window_desc),
+                R.drawable.ic_member_single_window,
+                R.color.accent_cyan
+            ),
+            MemberBenefit(
+                getString(R.string.member_benefit_no_ads_title),
+                getString(R.string.member_benefit_no_ads_desc),
+                R.drawable.ic_member_no_ads,
+                R.color.accent_blue
+            )
+        )
+        binding.memberBenefitList.layoutManager = StaggeredGridLayoutManager(
+            2,
+            StaggeredGridLayoutManager.VERTICAL
+        )
+        binding.memberBenefitList.itemAnimator = null
+        binding.memberBenefitList.adapter = MemberBenefitAdapter(benefits)
+    }
+
     private fun setupPriceList() {
-        binding.memberPriceList.layoutManager =
-            LinearLayoutManager(activity, RecyclerView.HORIZONTAL, false)
+        binding.memberPriceList.layoutManager = GridLayoutManager(this, 2)
         binding.memberPriceList.itemAnimator = null
     }
 
     private fun setupPayMethods() {
-        val info = MemberStore.get(activity)
+        val info = MemberStore.get(this)
         val onlyWechat = info?.payStatus == -1
         if (onlyWechat) {
             payType = PAY_TYPE_WECHAT
@@ -101,6 +147,12 @@ class MemberPurchaseDialog(
 
     private fun updatePayMethodUi() {
         val alipaySelected = payType == PAY_TYPE_ALIPAY
+        binding.memberPayAlipay.setBackgroundResource(
+            if (alipaySelected) R.drawable.bg_pay_method_selected else R.drawable.bg_pay_method
+        )
+        binding.memberPayWechat.setBackgroundResource(
+            if (alipaySelected) R.drawable.bg_pay_method else R.drawable.bg_pay_method_selected
+        )
         binding.memberPayAlipayCheck.setImageResource(
             if (alipaySelected) R.drawable.ic_multi_check_checked
             else R.drawable.bg_multi_check_unchecked
@@ -112,21 +164,20 @@ class MemberPurchaseDialog(
     }
 
     private fun loadPrices() {
-        activity.lifecycleScope.launch {
+        lifecycleScope.launch {
             val config = MemberRepository.loadConfig()
-            val info = MemberStore.get(activity)
+            val info = MemberStore.get(this@MemberPurchaseActivity)
             // 被推荐用户使用服务端下发的代理价；否则使用普通价格配置。
             val agentPrices = info?.agentPrices
             val useAgentPrices = info?.payStatus == -1 && !agentPrices.isNullOrEmpty()
             val list = if (useAgentPrices) agentPrices else config?.prices
+            if (isFinishing || isDestroyed) return@launch
             if (list.isNullOrEmpty()) {
-                if (!dialog.isShowing) return@launch
                 binding.memberPriceLoading.setText(R.string.settings_member_config_failed)
                 binding.memberPriceList.visibility = View.GONE
                 binding.memberPayButton.isEnabled = false
                 return@launch
             }
-            if (!dialog.isShowing) return@launch
             agentStatus = if (useAgentPrices) 1 else (config?.agentStatus ?: 0)
             selectedPrice = list.first()
             binding.memberPriceLoading.visibility = View.GONE
@@ -142,7 +193,7 @@ class MemberPurchaseDialog(
 
     private fun updatePayButton() {
         val price = selectedPrice ?: return
-        binding.memberPayButton.text = activity.getString(
+        binding.memberPayButton.text = getString(
             R.string.settings_member_pay_now,
             price.price.orEmpty()
         )
@@ -152,28 +203,25 @@ class MemberPurchaseDialog(
         if (paying) return
         val price = selectedPrice
         if (price == null) {
-            ToastUtils.show(activity, R.string.settings_member_config_failed)
+            ToastUtils.show(this, R.string.settings_member_config_failed)
             return
         }
         if (!binding.memberAgreementCheck.isChecked) {
             showAgreementDialog()
             return
         }
-        if (LoginStore.token(activity).isNullOrBlank() || LoginStore.userName(activity)
-                .isNullOrBlank()
-        ) {
-            ToastUtils.show(activity, R.string.settings_member_login_required)
+        if (LoginStore.token(this).isNullOrBlank() || LoginStore.userName(this).isNullOrBlank()) {
+            ToastUtils.show(this, R.string.settings_member_login_required)
             return
         }
 
         paying = true
+        backCallback.isEnabled = true
         binding.memberPayButton.isEnabled = false
         binding.memberPayButton.setText(R.string.settings_member_paying)
-        dialog.setCancelable(false)
-        dialog.setCanceledOnTouchOutside(false)
 
-        activity.lifecycleScope.launch {
-            val order = MemberRepository.createOrder(activity, price, payType, agentStatus)
+        lifecycleScope.launch {
+            val order = MemberRepository.createOrder(this@MemberPurchaseActivity, price, payType, agentStatus)
             if (order == null) {
                 onPayFailed(R.string.settings_member_order_failed)
                 return@launch
@@ -189,21 +237,24 @@ class MemberPurchaseDialog(
     private fun payWithAlipay(order: MemberOrderData) {
         val orderStr = order.orderId
         if (orderStr.isNullOrBlank()) {
-            AppLog.logW("MemberPurchaseDialog 支付宝支付串为空")
+            AppLog.logW("MemberPurchaseActivity 支付宝支付串为空")
             onPayFailed(R.string.settings_member_order_failed)
             return
         }
-        activity.lifecycleScope.launch {
+        lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { PayTask(activity).payV2(orderStr, true) }
-                    .onFailure { AppLog.logW("MemberPurchaseDialog 支付宝支付异常：${it.message}") }
+                runCatching { PayTask(this@MemberPurchaseActivity).payV2(orderStr, true) }
+                    .onFailure { AppLog.logW("MemberPurchaseActivity 支付宝支付异常：${it.message}") }
                     .getOrNull()
             }
+            if (isFinishing || isDestroyed) return@launch
             when (result?.get("resultStatus")) {
                 "9000" -> onPaySuccess()
                 "6001" -> onPayFailed(R.string.settings_member_pay_cancel)
                 else -> {
-                    AppLog.logW("MemberPurchaseDialog 支付宝支付失败：${result?.get("resultStatus")}")
+                    AppLog.logW(
+                        "MemberPurchaseActivity 支付宝支付失败：${result?.get("resultStatus")}"
+                    )
                     onPayFailed(R.string.settings_member_pay_failed)
                 }
             }
@@ -212,7 +263,7 @@ class MemberPurchaseDialog(
 
     private fun payWithWechat(order: MemberOrderData) {
         if (order.prepayId.isNullOrBlank() || order.sign.isNullOrBlank()) {
-            AppLog.logW("MemberPurchaseDialog 微信支付参数不完整")
+            AppLog.logW("MemberPurchaseActivity 微信支付参数不完整")
             onPayFailed(R.string.settings_member_order_failed)
             return
         }
@@ -226,7 +277,8 @@ class MemberPurchaseDialog(
             sign = order.sign
         }
         val sent = WeChatAuthManager.sendPay(request) { errCode ->
-            activity.runOnUiThread {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 when (errCode) {
                     BaseResp.ErrCode.ERR_OK -> onPaySuccess()
                     BaseResp.ErrCode.ERR_USER_CANCEL ->
@@ -243,16 +295,16 @@ class MemberPurchaseDialog(
 
     private fun showAgreementDialog() {
         val message = Html.fromHtml(
-            activity.getString(R.string.settings_member_agree_message),
+            getString(R.string.settings_member_agree_message),
             Html.FROM_HTML_MODE_LEGACY
         )
         AppDialogManager.showConfirm(
-            activity,
+            this,
             AppDialogConfig(
-                title = activity.getString(R.string.settings_member_agree_title),
+                title = getString(R.string.settings_member_agree_title),
                 message = message,
-                cancelText = activity.getString(R.string.settings_member_agree_cancel),
-                confirmText = activity.getString(R.string.settings_member_agree_continue)
+                cancelText = getString(R.string.settings_member_agree_cancel),
+                confirmText = getString(R.string.settings_member_agree_continue)
             ),
             onConfirm = {
                 binding.memberAgreementCheck.isChecked = true
@@ -263,33 +315,45 @@ class MemberPurchaseDialog(
 
     private fun onPaySuccess() {
         paying = false
-        ToastUtils.show(activity, R.string.settings_member_pay_success)
-        activity.lifecycleScope.launch {
+        backCallback.isEnabled = false
+        ToastUtils.show(this, R.string.settings_member_pay_success)
+        lifecycleScope.launch {
             // 支付回调可能比客户端结果稍晚，最多重试两次拉取最新会员时间。
             delay(1500)
-            var info = MemberRepository.refresh(activity)
+            var info = MemberRepository.refresh(this@MemberPurchaseActivity)
             if (info == null) {
                 delay(2000)
-                info = MemberRepository.refresh(activity)
+                info = MemberRepository.refresh(this@MemberPurchaseActivity)
             }
-            if (dialog.isShowing) {
-                dialog.dismiss()
-            }
-            onUpdated(info)
+            if (isFinishing || isDestroyed) return@launch
+            setResult(RESULT_OK)
+            finish()
         }
     }
 
     private fun onPayFailed(messageRes: Int) {
         paying = false
+        backCallback.isEnabled = false
         binding.memberPayButton.isEnabled = true
-        dialog.setCancelable(true)
-        dialog.setCanceledOnTouchOutside(true)
         updatePayButton()
-        ToastUtils.show(activity, messageRes)
+        ToastUtils.show(this, messageRes)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        WeChatAuthManager.clearPayListener()
     }
 
     companion object {
+        private const val EXTRA_IS_MEMBER = "extra_is_member"
         private const val PAY_TYPE_ALIPAY = 0
         private const val PAY_TYPE_WECHAT = 1
+
+        fun start(context: Context, isMember: Boolean) {
+            context.startActivity(
+                Intent(context, MemberPurchaseActivity::class.java)
+                    .putExtra(EXTRA_IS_MEMBER, isMember)
+            )
+        }
     }
 }

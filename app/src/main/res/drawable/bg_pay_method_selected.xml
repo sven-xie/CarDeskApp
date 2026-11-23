@@ -5,5 +5,5 @@
     <corners android:radius="@dimen/button_corner_radius" />
     <stroke
         android:width="2dp"
-        android:color="@color/accent_orange" />
+        android:color="@color/accent_blue" />
 </shape>
