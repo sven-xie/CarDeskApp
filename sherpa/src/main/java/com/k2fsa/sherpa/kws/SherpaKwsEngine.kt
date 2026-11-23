@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioRecord
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.audio.VoiceMicSession
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -22,6 +24,12 @@ import com.k2fsa.sherpa.speaker.SpeakerVerifier
  * - App 只传入 Context / 灵敏度 / 回调，不感知 sherpa-onnx API。
  *
  * 模型为 3.3M 参数的中文 KWS 模型，持续监听 CPU 远低于完整流式 ASR。
+ *
+ * 常驻监听功耗优化：
+ * - 静音门控：低于自适应本底噪声的音频块直接跳过模型推理，检测到人声时补喂
+ *   最近 600ms 前导音频，安静环境可省掉大部分推理；
+ * - 音频块 / 声纹缓冲复用，避免每 200ms 产生新的数组垃圾；
+ * - 唤醒线程使用后台优先级，优先调度到小核 / 低频。
  */
 object SherpaKwsEngine {
 
@@ -114,6 +122,10 @@ object SherpaKwsEngine {
     // ---------------------------------------------------------------- 常驻线程
 
     private fun workerLoop() {
+        // 常驻唤醒线程常年占用 CPU：降到后台优先级，让调度器优先使用小核 / 低频，
+        // 避免为了等唤醒词把大核拉满，降低发热与功耗。200ms 音频块 + AudioRecord
+        // 缓冲留有余量，短暂调度延迟不会丢音。
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         try {
             while (true) {
                 val id: Int
@@ -214,6 +226,9 @@ object SherpaKwsEngine {
         )
 
         val buffer = ShortArray(BUFFER_SAMPLES)
+        // 复用同一块 Float 缓冲，避免每 200ms 分配一次 ShortArray / FloatArray，
+        // 常驻运行时能显著减少 GC 次数（每次 3200 个采样点，约 5 次/秒）。
+        val samples = FloatArray(BUFFER_SAMPLES)
         // AEC 会把人声一起压低，媒体播放时仍做软件增益，但目标更低、上限更小，
         // 避免把残留回声放大；普通环境保持更大的增益上限。
         val levelNormalizer = if (useAec) {
@@ -223,11 +238,18 @@ object SherpaKwsEngine {
         }
         // 保存最近几秒原始麦克风音频，唤醒命中后用于声纹校验
         // （放在软件增益之前，避免增益/削波影响声纹特征）。
-        val wakeBuffer = ArrayDeque<FloatArray>()
-        var wakeSampleCount = 0
+        // 仅在启用声纹时维护，未启用时不复制、不占内存。
+        val wakeRing = if (verifySpeaker) AudioChunkRing(MAX_WAKE_CHUNKS) else null
+        // 静音门控：低于本底噪声的音频块不送进 KWS 模型，只保留最近几块作为前导，
+        // 检测到人声时连同前导一起补解码，避免吞掉唤醒词的起音。
+        val preRoll = AudioChunkRing(MAX_PREROLL_CHUNKS)
+        var noiseFloorRms = INITIAL_NOISE_FLOOR_RMS
+        var gatedChunks = 0L
+        var decodedChunks = 0L
+        var gateStatsSince = SystemClock.elapsedRealtime()
         var mediaInactiveSince = 0L
-        var lastResetAt = System.currentTimeMillis()
-        var lastMediaCheckAt = System.currentTimeMillis()
+        var lastResetAt = SystemClock.elapsedRealtime()
+        var lastMediaCheckAt = SystemClock.elapsedRealtime()
         while (isCurrent(id)) {
             val read = mic.record.read(buffer, 0, buffer.size)
             if (read <= 0) {
@@ -240,37 +262,69 @@ object SherpaKwsEngine {
                 }
                 continue
             }
-            val samples = FloatArray(read) { buffer[it] / 32768.0f }
-            // 声纹校验缓冲区：保存未经软件增益的原始 AEC 输出。
-            wakeBuffer.addLast(samples.copyOf())
-            wakeSampleCount += samples.size
-            while (wakeSampleCount > MAX_WAKE_BUFFER_SAMPLES && wakeBuffer.isNotEmpty()) {
-                wakeSampleCount -= wakeBuffer.removeFirst().size
+            for (index in 0 until read) {
+                samples[index] = buffer[index] / 32768.0f
             }
+            val rms = computeRms(samples, read)
+            // 声纹校验缓冲区：保存未经软件增益的原始 AEC 输出。
+            wakeRing?.push(samples, read, MAX_WAKE_BUFFER_SAMPLES)
+            // 自适应本底噪声：只在“非人声块”更新，人声不会把门限越抬越高；
+            // 环境噪声变大时门限随之关闭静音跳过，保证唤醒率不会被牺牲。
+            val gateRms = (noiseFloorRms * SPEECH_GATE_MULTIPLIER)
+                .coerceIn(MIN_SPEECH_GATE_RMS, MAX_SPEECH_GATE_RMS)
+            val isSpeech = rms >= gateRms
+            if (!isSpeech) {
+                noiseFloorRms += (rms - noiseFloorRms) * NOISE_FLOOR_ADAPT_RATE
+                // 门限下的音频块不跑模型，只保留最近几块前导（已做软件增益）。
+                levelNormalizer.apply(samples, read, rms)
+                preRoll.push(samples, read)
+                gatedChunks++
+                val now = SystemClock.elapsedRealtime()
+                if (now - gateStatsSince >= GATE_LOG_INTERVAL_MS) {
+                    Log.i(TAG, "KWS 静音门控：最近 ${(now - gateStatsSince) / 1000}s " +
+                            "跳过 $gatedChunks 块 / 解码 $decodedChunks 块")
+                    gatedChunks = 0L
+                    decodedChunks = 0L
+                    gateStatsSince = now
+                }
+                // 空闲期重置解码状态，避免人声出现后的第一块音频刚解码完就被重置，
+                // 把唤醒词起音（前导音频）一起丢掉。
+                if (now - lastResetAt > STREAM_RESET_INTERVAL_MS) {
+                    engine.reset(keywordStream)
+                    lastResetAt = now
+                }
+                continue
+            }
+            // 从静音切到人声：先补喂最近的前导音频，保证唤醒词起音完整。
+            preRoll.feedTo(keywordStream, SAMPLE_RATE)
             // 小音量 / 远场时做软件自动增益：媒体播放 + AEC 模式下也保留，
             // 只是上限更低，兼顾“媒体中也能唤醒”和“不放大残留回声”。
-            levelNormalizer.apply(samples)
-            keywordStream.acceptWaveform(samples, SAMPLE_RATE)
+            levelNormalizer.apply(samples, read, rms)
+            if (read == samples.size) {
+                keywordStream.acceptWaveform(samples, SAMPLE_RATE)
+            } else {
+                keywordStream.acceptWaveform(samples.copyOf(read), SAMPLE_RATE)
+            }
+            decodedChunks++
             while (engine.isReady(keywordStream)) {
                 engine.decode(keywordStream)
             }
             val result = engine.getResult(keywordStream)
             if (result.keyword.isNotBlank()) {
                 // 声纹校验：只接受已录入用户的声音，电视 / 手机 / 其他人声直接丢弃。
-                val speakerOk = if (verifySpeaker) {
-                    val verifySamples = collectRecentSamples(
-                        wakeBuffer,
-                        WAKE_VERIFY_SAMPLES
+                val speakerOk = if (wakeRing != null) {
+                    SpeakerVerifier.verify(
+                        context,
+                        wakeRing.recent(WAKE_VERIFY_SAMPLES),
+                        SAMPLE_RATE
                     )
-                    SpeakerVerifier.verify(context, verifySamples, SAMPLE_RATE)
                 } else {
                     true
                 }
                 if (!speakerOk) {
                     Log.w(TAG, "唤醒声纹不匹配，忽略本次唤醒 keyword=${result.keyword}")
                     engine.reset(keywordStream)
-                    wakeBuffer.clear()
-                    wakeSampleCount = 0
+                    wakeRing?.clear()
                     continue
                 }
                 Log.i(
@@ -281,7 +335,7 @@ object SherpaKwsEngine {
                 notifyWake(id)
                 break
             }
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
             // 视频 / 音乐开始或停止后切换录音音源与唤醒阈值：
             // 播放时走 AEC 通道并降低阈值，停止后恢复常规远场灵敏度。
             // 打断唤醒强制 AEC 时不做这项重启，避免 TTS 开始 / 结束触发多余重建。
@@ -313,20 +367,74 @@ object SherpaKwsEngine {
         return false
     }
 
+    /** 计算一块音频的 RMS（0~1），用于静音门控与软件增益。 */
+    private fun computeRms(samples: FloatArray, count: Int): Float {
+        if (count <= 0) return 0f
+        var sum = 0.0
+        for (index in 0 until count) {
+            val value = samples[index]
+            sum += value * value
+        }
+        return kotlin.math.sqrt(sum / count).toFloat()
+    }
+
     private fun isCurrent(id: Int): Boolean = running && id == sessionId
 
-    /** 从滚动缓冲区中取出最近 [targetSamples] 个采样点。 */
-    private fun collectRecentSamples(buffer: ArrayDeque<FloatArray>, targetSamples: Int): FloatArray {
-        if (targetSamples <= 0) return FloatArray(0)
-        val result = FloatArray(targetSamples)
-        var writeIndex = targetSamples
-        for (chunk in buffer.reversed()) {
-            val copyCount = minOf(chunk.size, writeIndex)
-            writeIndex -= copyCount
-            System.arraycopy(chunk, chunk.size - copyCount, result, writeIndex, copyCount)
-            if (writeIndex == 0) break
+    /**
+     * 定长音频块环形缓冲。
+     *
+     * 常驻唤醒每 200ms 产生一块音频，长时间运行不能反复分配数组：
+     * 队列满时直接复用最老的数组；同时支持按总采样点数裁剪。
+     */
+    private class AudioChunkRing(private val maxChunks: Int) {
+
+        private val chunks = ArrayDeque<FloatArray>()
+        private var sampleCount = 0
+
+        /** 追加一块音频；[maxSamples] > 0 时同时限制总采样点数。 */
+        fun push(samples: FloatArray, count: Int, maxSamples: Int = 0) {
+            if (count <= 0) return
+            val reused = if (chunks.size >= maxChunks) {
+                chunks.removeFirst().also { sampleCount -= it.size }
+            } else {
+                null
+            }
+            val target = if (reused != null && reused.size >= count) reused else FloatArray(count)
+            System.arraycopy(samples, 0, target, 0, count)
+            // 复用数组可能比当前块长，截断时复制一次，保证送进模型的长度准确。
+            chunks.addLast(if (target.size == count) target else target.copyOf(count))
+            sampleCount += count
+            while (maxSamples > 0 && sampleCount > maxSamples && chunks.isNotEmpty()) {
+                sampleCount -= chunks.removeFirst().size
+            }
         }
-        return if (writeIndex == 0) result else result.copyOfRange(writeIndex, targetSamples)
+
+        /** 按时间顺序把所有音频块喂给 KWS 并清空。 */
+        fun feedTo(stream: OnlineStream, sampleRate: Int) {
+            while (chunks.isNotEmpty()) {
+                stream.acceptWaveform(chunks.removeFirst(), sampleRate)
+            }
+            sampleCount = 0
+        }
+
+        /** 取最近 [targetSamples] 个采样点（按时间顺序）。 */
+        fun recent(targetSamples: Int): FloatArray {
+            if (targetSamples <= 0) return FloatArray(0)
+            val result = FloatArray(targetSamples)
+            var writeIndex = targetSamples
+            for (chunk in chunks.reversed()) {
+                val copyCount = minOf(chunk.size, writeIndex)
+                writeIndex -= copyCount
+                System.arraycopy(chunk, chunk.size - copyCount, result, writeIndex, copyCount)
+                if (writeIndex == 0) break
+            }
+            return if (writeIndex == 0) result else result.copyOfRange(writeIndex, targetSamples)
+        }
+
+        fun clear() {
+            chunks.clear()
+            sampleCount = 0
+        }
     }
 
     private fun notifyWake(id: Int) {
@@ -468,13 +576,9 @@ object SherpaKwsEngine {
 
         private var gain = 1f
 
-        fun apply(samples: FloatArray) {
-            if (samples.isEmpty()) return
-            var sum = 0.0
-            for (sample in samples) {
-                sum += sample * sample
-            }
-            val rms = kotlin.math.sqrt(sum / samples.size).toFloat()
+        /** [rms] 由调用方统计算好，避免同一块音频重复遍历。 */
+        fun apply(samples: FloatArray, count: Int, rms: Float) {
+            if (count <= 0) return
             val target = if (rms <= NOISE_FLOOR) {
                 1f
             } else {
@@ -483,7 +587,7 @@ object SherpaKwsEngine {
             // 起音快、释放慢，避免句首被吞掉、句尾增益突然变化。
             gain += (target - gain) * if (target > gain) ATTACK_RATE else RELEASE_RATE
             if (gain <= 1.01f) return
-            for (index in samples.indices) {
+            for (index in 0 until count) {
                 val value = samples[index] * gain
                 samples[index] = when {
                     value > 1f -> 1f
@@ -515,7 +619,25 @@ object SherpaKwsEngine {
     // 唤醒延迟最多增加约 100ms。
     private const val BUFFER_SAMPLES = 3_200
     private const val MAX_WAKE_BUFFER_SAMPLES = SAMPLE_RATE * 3
+    private const val MAX_WAKE_CHUNKS = MAX_WAKE_BUFFER_SAMPLES / BUFFER_SAMPLES
     private const val WAKE_VERIFY_SAMPLES = SAMPLE_RATE * 2
+
+    /**
+     * 静音门控：低于门限的音频块不送进 KWS 模型，常驻监听可省下大量解码功耗。
+     *
+     * 门限跟随本底噪声：初始 0.0010（约 -60 dBFS），最终限制在
+     * [MIN_SPEECH_GATE_RMS, MAX_SPEECH_GATE_RMS] 之间，最高只有 -48 dBFS，
+     * 正常说话（远场也在 0.01 以上）不会被跳过；同时保留最近 [MAX_PREROLL_CHUNKS]
+     * 块（600ms）前导音频，人声出现时补解码，避免吞掉唤醒词起音。
+     */
+    private const val INITIAL_NOISE_FLOOR_RMS = 0.0010f
+    private const val SPEECH_GATE_MULTIPLIER = 1.6f
+    private const val MIN_SPEECH_GATE_RMS = 0.0010f
+    private const val MAX_SPEECH_GATE_RMS = 0.0040f
+    private const val NOISE_FLOOR_ADAPT_RATE = 0.05f
+    private const val MAX_PREROLL_CHUNKS = 3
+    private const val GATE_LOG_INTERVAL_MS = 60_000L
+
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
     private const val MEDIA_CHECK_INTERVAL_MS = 500L
     private const val MEDIA_STOP_SETTLE_MS = 2_000L

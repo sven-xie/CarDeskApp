@@ -37,7 +37,7 @@ class VoiceMicSession private constructor(
         // 少数设备必须在录音启动后才能挂载输入音效，这里补一次尝试。
         synchronized(effects) {
             if (effects.isEmpty()) {
-                val lateEffects = attachEffects(record.audioSessionId)
+                val lateEffects = attachEffects(record.audioSessionId, mediaActive)
                 if (lateEffects.isNotEmpty()) {
                     effects.addAll(lateEffects)
                     Log.i(TAG, "录音启动后补充音效 effects=${lateEffects.size}")
@@ -87,7 +87,9 @@ class VoiceMicSession private constructor(
                 Log.w(TAG, "无效的最小缓冲区大小：$minBuffer")
                 return null
             }
-            val bufferBytes = maxOf(minBuffer * 2, bufferSamples * 2 * 2)
+            // 预留约 800ms 的硬件缓冲：KWS 线程以后台优先级运行，短暂被调度延迟时
+            // 不会因为缓冲不足丢音（丢音会直接降低唤醒率）。读取按块返回，不增加延迟。
+            val bufferBytes = maxOf(minBuffer * 2, bufferSamples * 2 * 4)
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(sampleRate)
@@ -123,7 +125,7 @@ class VoiceMicSession private constructor(
                     runCatching { record.release() }
                     continue
                 }
-                val effects = attachEffects(record.audioSessionId)
+                val effects = attachEffects(record.audioSessionId, mediaActive)
                 Log.i(
                     TAG,
                     "录音初始化 source=${sourceName(source)} mediaActive=$mediaActive " +
@@ -152,16 +154,19 @@ class VoiceMicSession private constructor(
         private fun isExternalAudioRoute(manager: AudioManager): Boolean =
             manager.isBluetoothA2dpOn || manager.isWiredHeadsetOn
 
-        private fun attachEffects(sessionId: Int): MutableList<AudioEffect> {
+        private fun attachEffects(sessionId: Int, enableAec: Boolean): MutableList<AudioEffect> {
             if (sessionId <= 0) return mutableListOf()
             Log.i(
                 TAG,
                 "音效可用性 AEC=${AcousticEchoCanceler.isAvailable()} " +
-                        "NS=${NoiseSuppressor.isAvailable()} " +
+                        "enableAec=$enableAec NS=${NoiseSuppressor.isAvailable()} " +
                         "AGC=${AutomaticGainControl.isAvailable()} sessionId=$sessionId"
             )
             val effects = mutableListOf<AudioEffect>()
-            if (AcousticEchoCanceler.isAvailable()) {
+            // 没有本机外放（普通远场唤醒）时不需要回声消除：AEC 是输入音效里最耗
+            // DSP / CPU 的一个，常驻监听关闭它能明显降低功耗，也避免削弱远场人声。
+            // NS / AGC 与回声无关，继续启用。
+            if (enableAec && AcousticEchoCanceler.isAvailable()) {
                 runCatching { AcousticEchoCanceler.create(sessionId) }
                     .onFailure { Log.w(TAG, "AEC 创建失败：${it.message}") }
                     .getOrNull()

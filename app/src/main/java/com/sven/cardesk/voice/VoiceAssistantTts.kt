@@ -22,11 +22,25 @@ class VoiceAssistantTts(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** 延迟预热离线 TTS 的定时任务，服务销毁时取消。 */
+    private var preloadRunnable: Runnable? = null
+
     fun init() {
-        // 与接单助手共用系统 TTS 合成 + MediaPlayer 播放链路；
-        // 同时后台预热内置 sherpa-onnx 离线 TTS（车机没有系统 TTS 时使用）。
+        preloadRunnable?.let { mainHandler.removeCallbacks(it) }
+        preloadRunnable = null
+        // 与接单助手共用系统 TTS 合成 + MediaPlayer 播放链路。
         MyMediaTTSHelper.init(appContext)
-        SherpaOfflineTts.init(appContext)
+        // 只有设备没有可用系统 TTS 时才预热内置 sherpa-onnx 离线模型：
+        // 该模型约 20MB，加载时占用大量 CPU / 内存；有系统 TTS 的车机完全用不到，
+        // 提前加载只会增加语音助手开启瞬间的功耗。
+        val runnable = Runnable {
+            preloadRunnable = null
+            if (MyMediaTTSHelper.isTtsReady()) return@Runnable
+            AppLog.logI("VoiceAssistantTts 系统 TTS 不可用，预加载内置离线 TTS")
+            SherpaOfflineTts.init(appContext)
+        }
+        preloadRunnable = runnable
+        mainHandler.postDelayed(runnable, OFFLINE_TTS_PRELOAD_DELAY_MS)
     }
 
     /** 播报一段文本；实际播放完成回调 true，未就绪/启动失败回调 false。 */
@@ -74,6 +88,8 @@ class VoiceAssistantTts(context: Context) {
     }
 
     fun shutdown() {
+        preloadRunnable?.let { mainHandler.removeCallbacks(it) }
+        preloadRunnable = null
         stop()
         SherpaOfflineTts.release()
     }
@@ -83,5 +99,10 @@ class VoiceAssistantTts(context: Context) {
         SherpaOfflineTts.speak(appContext, text) { spoken ->
             mainHandler.post { onDone(spoken) }
         }
+    }
+
+    private companion object {
+        /** 等系统 TTS 初始化完成后再决定是否加载离线模型。 */
+        const val OFFLINE_TTS_PRELOAD_DELAY_MS = 2_000L
     }
 }

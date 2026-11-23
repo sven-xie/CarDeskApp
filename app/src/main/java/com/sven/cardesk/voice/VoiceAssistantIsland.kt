@@ -233,7 +233,13 @@ class VoiceAssistantIsland(
 
             else -> {}
         }
-        view.voiceWave.start()
+        // 只在指示器可见时启动 60fps 无限动画；结果 / 错误状态已经隐藏它，
+        // 继续跑动画会让主线程和 Choreographer 无谓地持续唤醒。
+        if (view.voiceWave.visibility == View.VISIBLE) {
+            view.voiceWave.start()
+        } else {
+            view.voiceWave.stop()
+        }
 //        animateWidth(
 //            if (expanded) VoiceAssistantConfig.ISLAND_EXPANDED_WIDTH_DP
 //            else VoiceAssistantConfig.ISLAND_COMPACT_WIDTH_DP
