@@ -436,6 +436,7 @@
     <string name="settings_agreement_user">用户协议</string>
     <string name="settings_agreement_privacy">隐私协议</string>
     <string name="settings_agreement_member">会员协议</string>
+    <string name="settings_agreement_purchase">购买协议</string>
     <string name="settings_agreement_user_url">https://www.imycar.cn/userhost</string>
     <string name="settings_agreement_privacy_url">https://imycar.cn/privacyhost</string>
     <string name="settings_agreement_member_url">https://imycar.cn/buyhost</string>

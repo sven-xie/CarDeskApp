@@ -260,17 +260,36 @@
                             android:src="@drawable/bg_multi_check_unchecked" />
                     </LinearLayout>
 
-                    <com.google.android.material.checkbox.MaterialCheckBox
-                        android:id="@+id/memberAgreementCheck"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:gravity="center_vertical"
-                        android:minHeight="0dp"
-                        android:text="@string/settings_member_agreement"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp"
-                        app:buttonTint="@color/accent_cyan" />
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:id="@+id/memberAgreementCheck"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/settings_member_agreement"
+                            android:minHeight="0dp"
+                            android:minWidth="0dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="4dp"
+                            app:buttonTint="@color/accent_cyan" />
+
+                        <TextView
+                            android:id="@+id/memberAgreementText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/settings_member_agreement"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/memberPayButton"

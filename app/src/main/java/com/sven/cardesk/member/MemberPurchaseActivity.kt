@@ -2,12 +2,19 @@ package com.sven.cardesk.member
 
 import android.content.Context
 import android.content.Intent
+ import android.graphics.Color
 import android.os.Bundle
 import android.text.Html
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,6 +29,7 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.databinding.ActivityMemberPurchaseBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.ui.WebViewActivity
 import com.sven.cardesk.utils.ToastUtils
 import com.tencent.mm.opensdk.modelbase.BaseResp
 import com.tencent.mm.opensdk.modelpay.PayReq
@@ -77,9 +85,71 @@ class MemberPurchaseActivity : AppCompatActivity() {
         setupBenefits()
         setupPriceList()
         setupPayMethods()
-        binding.memberAgreementCheck.isChecked = false
+        setupAgreement()
         binding.memberPayButton.setOnClickListener { pay() }
         loadPrices()
+    }
+
+    /** 协议文字中的“用户协议 / 购买协议”可点击，使用内置 WebView 打开对应链接。 */
+    private fun setupAgreement() {
+        binding.memberAgreementCheck.isChecked = false
+        val fullText = getString(R.string.settings_member_agreement)
+        val spannable = SpannableString(fullText)
+        val linkColor = ContextCompat.getColor(this, R.color.accent_blue)
+
+        addAgreementLink(
+            spannable,
+            fullText,
+            getString(R.string.settings_agreement_user),
+            getString(R.string.settings_agreement_user),
+            getString(R.string.settings_agreement_user_url),
+            linkColor
+        )
+        addAgreementLink(
+            spannable,
+            fullText,
+            getString(R.string.settings_agreement_purchase),
+            getString(R.string.settings_agreement_purchase),
+            getString(R.string.settings_agreement_member_url),
+            linkColor
+        )
+
+        binding.memberAgreementText.text = spannable
+        binding.memberAgreementText.movementMethod = LinkMovementMethod.getInstance()
+        binding.memberAgreementText.highlightColor = Color.TRANSPARENT
+        // 点击非链接文字也等同于勾选 / 取消勾选协议。
+        binding.memberAgreementText.setOnClickListener {
+            binding.memberAgreementCheck.toggle()
+        }
+    }
+
+    private fun addAgreementLink(
+        spannable: SpannableString,
+        fullText: String,
+        label: String,
+        title: String,
+        url: String,
+        linkColor: Int
+    ) {
+        val start = fullText.indexOf(label)
+        if (start < 0) return
+        val end = start + label.length
+        spannable.setSpan(
+            object : ClickableSpan() {
+                override fun onClick(widget: View) {
+                    WebViewActivity.start(this@MemberPurchaseActivity, title, url)
+                }
+
+                override fun updateDrawState(ds: TextPaint) {
+                    super.updateDrawState(ds)
+                    ds.color = linkColor
+                    ds.isUnderlineText = false
+                }
+            },
+            start,
+            end,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
     }
 
     private fun setupBackCallback() {
