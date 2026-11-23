@@ -397,7 +397,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         actionBarUi.onReturnHome = { openSystemHome() }
         actionBarUi.onOrderAssistantSettings = { orderAssistantQuickSettings.show() }
         actionBarUi.onVoiceAssistantSettings = { voiceAssistantQuickSettings.show() }
-        actionBarUi.onWindowHeightAdjust = { windowUi.showWindowHeightAdjust() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
 

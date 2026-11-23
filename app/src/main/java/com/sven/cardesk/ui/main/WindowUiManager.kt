@@ -626,10 +626,10 @@ class WindowUiManager(
         }.getOrNull()
         val actions = listOf(
             WindowAction(
-                label = activity.getString(R.string.window_fullscreen),
-                iconRes = R.drawable.ic_fullscreen,
+                label = activity.getString(R.string.window_height_title),
+                iconRes = R.drawable.ic_window_height,
                 iconColorRes = R.color.accent_cyan
-            ) { openWindowOnDefaultDisplay(index) },
+            ) { showWindowHeightAdjust() },
             WindowAction(
                 label = activity.getString(R.string.window_close),
                 iconRes = R.drawable.ic_close,
