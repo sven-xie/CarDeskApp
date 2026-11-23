@@ -39,7 +39,7 @@ class OrderAssistantQuickSettingsDialog(
             activity,
             AppDialogConfig(
                 cancelText = activity.getString(R.string.apps_close),
-                widthDp = 680
+                widthDp = appPickerWidthDp()
             ),
             content = { inflater, _ ->
                 val scroll = MaxHeightScrollView(activity).apply {
@@ -86,7 +86,13 @@ class OrderAssistantQuickSettingsDialog(
         }
     }
 
+    private fun appPickerWidthDp(): Int {
+        val metrics = activity.resources.displayMetrics
+        return (metrics.widthPixels * APP_PICKER_WIDTH_RATIO / metrics.density).toInt()
+    }
+
     private companion object {
         const val MAX_HEIGHT_RATIO = 0.7f
+        const val APP_PICKER_WIDTH_RATIO = 0.85f
     }
 }

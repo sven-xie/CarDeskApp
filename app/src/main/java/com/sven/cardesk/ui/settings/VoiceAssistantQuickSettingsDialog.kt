@@ -36,7 +36,7 @@ class VoiceAssistantQuickSettingsDialog(
             activity,
             AppDialogConfig(
                 cancelText = activity.getString(R.string.apps_close),
-                widthDp = 680
+                widthDp = appPickerWidthDp()
             ),
             content = { inflater, _ ->
                 val scroll = MaxHeightScrollView(activity).apply {
@@ -50,6 +50,7 @@ class VoiceAssistantQuickSettingsDialog(
                     false
                 )
                 stripSettingsCardStyle(section)
+                hideVoiceprintSection(section)
                 scroll.addView(section.root)
                 binding = section
                 panel.setup()
@@ -83,7 +84,20 @@ class VoiceAssistantQuickSettingsDialog(
         }
     }
 
+    /** 快捷设置弹窗不提供声纹录入与声纹唤醒，设置页仍保留该分组。 */
+    private fun hideVoiceprintSection(section: SettingsSectionVoiceAssistantBinding) {
+        section.voiceAssistantVoiceprintSection.visibility = View.GONE
+        section.voiceAssistantVoiceprintDivider.visibility = View.GONE
+    }
+
+    /** 与应用选择弹窗保持一致：屏幕宽度的 85%。 */
+    private fun appPickerWidthDp(): Int {
+        val metrics = activity.resources.displayMetrics
+        return (metrics.widthPixels * APP_PICKER_WIDTH_RATIO / metrics.density).toInt()
+    }
+
     private companion object {
         const val MAX_HEIGHT_RATIO = 0.7f
+        const val APP_PICKER_WIDTH_RATIO = 0.85f
     }
 }
