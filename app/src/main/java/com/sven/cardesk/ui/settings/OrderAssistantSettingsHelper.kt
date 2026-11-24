@@ -124,6 +124,12 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantChooseDisabled.setOnClickListener {
             showDisabledAppPicker()
         }
+        // 总开关关闭时整块设置区变灰且不可操作，点击时统一提示先打开总开关。
+        binding.orderAssistantOptions.setOnClickListener {
+            if (!preferences.orderAssistantEnabled) {
+                toast(activity.getString(R.string.order_assistant_enable_first))
+            }
+        }
 
         updateUi()
     }
@@ -135,18 +141,24 @@ class OrderAssistantSettingsHelper(
     private fun updateUi() {
         val binding = bindingProvider() ?: return
         val enabled = preferences.orderAssistantEnabled
-        binding.orderAssistantAutoManageSwitch.isEnabled = enabled
-        binding.orderAssistantVoiceSwitch.isEnabled = enabled
-        binding.orderAssistantAutoConfirmPhoneSwitch.isEnabled =
+        binding.orderAssistantOptions.alpha =
+            if (enabled) 1f else DISABLED_OPTIONS_ALPHA
+        binding.orderAssistantMasterHint.visibility =
+            if (enabled) View.GONE else View.VISIBLE
+        setSettingEnabled(binding.orderAssistantAutoManageSwitch, enabled)
+        setSettingEnabled(binding.orderAssistantVoiceSwitch, enabled)
+        setSettingEnabled(
+            binding.orderAssistantAutoConfirmPhoneSwitch,
             enabled && preferences.orderAssistantVoiceInput
-        binding.orderAssistantTtsSwitch.isEnabled = enabled
+        )
+        setSettingEnabled(binding.orderAssistantTtsSwitch, enabled)
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
-        binding.orderAssistantTopTipStyleButton.isEnabled = enabled
+        setSettingEnabled(binding.orderAssistantTopTipStyleButton, enabled)
         binding.orderAssistantTopTipStyleButton.text =
             topTipStyleLabels()[preferences.orderAssistantTopTipStyle]
-        binding.orderAssistantEditWelcome.isEnabled = enabled
-        binding.orderAssistantChooseDisabled.isEnabled = enabled
+        setSettingEnabled(binding.orderAssistantEditWelcome, enabled)
+        setSettingEnabled(binding.orderAssistantChooseDisabled, enabled)
         binding.orderAssistantWelcomeValue.text =
             preferences.orderAssistantWelcomeText.ifBlank {
                 activity.getString(R.string.order_assistant_welcome_disabled)
@@ -273,12 +285,24 @@ class OrderAssistantSettingsHelper(
         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
 
+    /**
+     * 总开关关闭时：控件同时置灰并取消 clickable。
+     *
+     * 取消 clickable 后，点击事件会冒泡到 `orderAssistantOptions` 容器，
+     * 由容器统一提示“请先打开接单助手总开关”，而不是毫无反应。
+     */
+    private fun setSettingEnabled(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        view.isClickable = enabled
+    }
+
     private fun toast(message: String) {
         ToastUtils.show(activity, message)
     }
 
     private companion object {
         const val SWITCH_REFRESH_DELAY_MS = 500L
+        const val DISABLED_OPTIONS_ALPHA = 0.4f
 
         val TOP_TIP_STYLE_IDS = intArrayOf(
             R.id.topTipStyleDetailed,

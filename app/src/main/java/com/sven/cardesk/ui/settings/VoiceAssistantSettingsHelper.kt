@@ -1,6 +1,7 @@
 package com.sven.cardesk.ui.settings
 
 import android.Manifest
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.SeekBar
@@ -41,6 +42,7 @@ class VoiceAssistantSettingsHelper(
             preferences.voiceAssistantEnabled = false
             bindingProvider()?.voiceAssistantSwitch?.isChecked = false
             toast(activity.getString(R.string.settings_voice_assistant_mic_missing))
+            updateOptionsEnabled()
         }
     }
 
@@ -82,6 +84,7 @@ class VoiceAssistantSettingsHelper(
             } else {
                 VoiceAssistantService.stop(activity)
             }
+            updateOptionsEnabled()
         }
         binding.voiceAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.voiceAssistantTtsReply = checked
@@ -105,9 +108,16 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantVoiceprintEnroll.setOnClickListener {
             confirmVoiceprintEnrollment()
         }
+        // 总开关关闭时整块设置区变灰且不可操作，点击时统一提示先打开总开关。
+        binding.voiceAssistantOptions.setOnClickListener {
+            if (!preferences.voiceAssistantEnabled) {
+                toast(activity.getString(R.string.settings_voice_assistant_enable_first))
+            }
+        }
         setupSensitivity(binding)
         updateWakeWordUi()
         updateVoiceprintUi()
+        updateOptionsEnabled()
     }
 
     fun onResume() {
@@ -126,6 +136,32 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantSensitivitySeek.progress =
             preferences.voiceAssistantWakeSensitivity
         updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
+        updateOptionsEnabled()
+    }
+
+    /**
+     * 总开关关闭时：整块设置区变灰，交互控件同时禁用并取消 clickable。
+     *
+     * 取消 clickable 后点击事件会冒泡到 `voiceAssistantOptions` 容器，
+     * 由容器统一提示“请先打开语音助手总开关”。
+     */
+    private fun updateOptionsEnabled() {
+        val binding = bindingProvider() ?: return
+        val enabled = preferences.voiceAssistantEnabled
+        binding.voiceAssistantOptions.alpha =
+            if (enabled) 1f else DISABLED_OPTIONS_ALPHA
+        binding.voiceAssistantMasterHint.visibility =
+            if (enabled) View.GONE else View.VISIBLE
+        setSettingEnabled(binding.voiceAssistantTtsSwitch, enabled)
+        setSettingEnabled(binding.voiceAssistantVoiceprintSwitch, enabled)
+        setSettingEnabled(binding.voiceAssistantWakeWordEdit, enabled)
+        setSettingEnabled(binding.voiceAssistantVoiceprintEnroll, enabled)
+        setSettingEnabled(binding.voiceAssistantSensitivitySeek, enabled)
+    }
+
+    private fun setSettingEnabled(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        view.isClickable = enabled
     }
 
     // ---------------------------------------------------------------- 唤醒词
@@ -317,5 +353,6 @@ class VoiceAssistantSettingsHelper(
         const val WAKE_WORD_KEYBOARD_DELAY_MS = 250L
         const val VOICEPRINT_PROMPT_DELAY_MS = 500L
         const val VOICEPRINT_RECORD_MS = 3_000L
+        const val DISABLED_OPTIONS_ALPHA = 0.4f
     }
 }

@@ -477,6 +477,8 @@
     <string name="order_assistant_summary">自动管理多个网约车平台的听单状态，减少来单时其他平台仍在听单造成的冲突。</string>
     <string name="order_assistant_switch">开启接单助手</string>
     <string name="order_assistant_switch_summary">识别到行程开始后自动暂停其他平台听单，行程结束后自动恢复。</string>
+    <string name="order_assistant_master_hint">接单助手总开关未打开，其他设置暂不可用；请先开启“开启接单助手”。</string>
+    <string name="order_assistant_enable_first">请先打开接单助手总开关</string>
     <string name="order_assistant_auto_manage">自动收车 / 出车</string>
     <string name="order_assistant_auto_manage_summary">自动点击其他平台的收车与出车按钮；关闭后仅提示，不自动操作。</string>
     <string name="order_assistant_voice_input">语音识别自动输入</string>
@@ -517,6 +519,8 @@
     <string name="settings_voice_assistant_summary">本地离线唤醒，语音指令由 AI 回答，顶部灵动岛展示并通过 TTS 播报</string>
     <string name="settings_voice_assistant_enable">语音唤醒</string>
     <string name="settings_voice_assistant_enable_summary">使用本地离线模型持续监听，不依赖网络和系统语音服务</string>
+    <string name="settings_voice_assistant_master_hint">语音助手总开关未打开，其他设置暂不可用；请先开启“语音唤醒”。</string>
+    <string name="settings_voice_assistant_enable_first">请先打开语音助手总开关</string>
     <string name="settings_voice_assistant_wake_word">唤醒词</string>
     <string name="settings_voice_assistant_wake_word_value">小伴小伴</string>
     <string name="settings_voice_assistant_wake_word_hint">本地离线识别，支持同音字；嘈杂环境下建议靠近车机说话</string>

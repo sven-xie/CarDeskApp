@@ -75,22 +75,38 @@
             android:layout_marginVertical="18dp"
             android:background="@color/divider" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/orderAssistantMasterHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginBottom="14dp"
+            android:text="@string/order_assistant_master_hint"
+            android:textColor="@color/accent_red"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/orderAssistantOptions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="@string/order_assistant_auto_manage"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/order_assistant_auto_manage"
                     android:textColor="@color/text_primary"
                     android:textSize="17sp" />
 
@@ -355,6 +371,8 @@
             android:textSize="13sp"
             app:backgroundTint="@color/common_main_btn_bg"
             app:cornerRadius="@dimen/button_corner_radius" />
+
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
