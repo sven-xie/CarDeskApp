@@ -7,16 +7,15 @@ import android.widget.EditText
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
-import com.sven.cardesk.core.base.CommonUtils
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.AppExit
 import com.sven.cardesk.databinding.SettingsSectionAboutBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.ui.FeedbackActivity
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.ui.WebViewActivity
-import com.sven.cardesk.ui.helper.AppFloatingBubble
 import com.sven.cardesk.update.AppUpdatePrompt
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -209,9 +208,7 @@ class AboutSettingsHelper(
                 cancelText = activity.getString(R.string.common_dialog_cancel_text),
             ),
             onConfirm = {
-                // 用户主动退出 APP：不要在桌面再弹出悬浮球入口。
-                AppFloatingBubble.suppress()
-                CommonUtils.exitApp()
+                AppExit.exit(activity)
             }
         )
     }

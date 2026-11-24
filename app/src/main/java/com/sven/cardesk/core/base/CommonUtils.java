@@ -4,7 +4,7 @@ import android.graphics.drawable.Drawable;
 
 import androidx.core.content.ContextCompat;
 
-import com.sven.cardesk.utils.LifecycleUtils;
+import com.sven.cardesk.core.system.AppExit;
 import com.sven.cardesk.utils.Utils;
 
 public class CommonUtils {
@@ -27,6 +27,7 @@ public class CommonUtils {
 
 
     public static void exitApp() {
-        LifecycleUtils.INSTANCE.finishAll();
+        // 兼容旧调用点：统一走 AppExit，停止全部 Service / Activity 并结束进程。
+        AppExit.INSTANCE.exit(Utils.getContext());
     }
 }

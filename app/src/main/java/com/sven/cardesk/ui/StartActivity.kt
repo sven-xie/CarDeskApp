@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.sven.cardesk.R
 import com.sven.cardesk.core.AppInitializer
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.AppExit
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityStartBinding
 import com.sven.cardesk.dialog.AppDialogConfig
@@ -72,7 +73,7 @@ class StartActivity : AppCompatActivity() {
             ),
             onCancel = {
                 AppLog.logI("StartActivity 用户拒绝隐私协议，退出应用")
-                finishAffinity()
+                AppExit.exit(this)
             },
             onConfirm = {
                 preferences.privacyAgreed = true

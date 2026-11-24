@@ -1,5 +1,6 @@
 package com.sven.cardesk.orderassistant
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,6 +20,20 @@ object OrderAccessibilityHelper {
         ComponentName(context.packageName, OrderAccessibilityService::class.java.name)
 
     fun isServiceConnected(): Boolean = OrderAccessibilityService.instance != null
+
+    /**
+     * 主动退出 APP 时断开无障碍服务。
+     *
+     * 无障碍服务由系统绑定，直接杀进程后系统会重新连接并拉起 APP；
+     * 退出前调用 [AccessibilityService.disableSelf] 让系统不再重连。
+     * 下次打开 APP 时 [ensureEnabled] 会按需重新开启。
+     */
+    fun disableSelf() {
+        val service = OrderAccessibilityService.instance ?: return
+        runCatching { service.disableSelf() }
+            .onSuccess { AppLog.logI("OrderAccessibilityHelper 已断开无障碍服务") }
+            .onFailure { AppLog.logW("OrderAccessibilityHelper 断开无障碍服务失败：${it.message}") }
+    }
 
     fun isEnabled(context: Context): Boolean {
         return runCatching {

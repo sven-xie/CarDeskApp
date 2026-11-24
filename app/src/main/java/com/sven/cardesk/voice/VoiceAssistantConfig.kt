@@ -21,7 +21,7 @@ object VoiceAssistantConfig {
 
     /** 指令识别：唤醒后最多等待 10s 开口，静音 900ms 后结束。 */
     const val COMMAND_START_MUTE_MS = 10_000
-    const val COMMAND_END_MUTE_MS = 900
+    const val COMMAND_END_MUTE_MS = 1000
 
     /** 指令识别的兜底超时，避免 SDK 不回调时一直占用麦克风。 */
     const val COMMAND_WATCHDOG_MS = 25_000L

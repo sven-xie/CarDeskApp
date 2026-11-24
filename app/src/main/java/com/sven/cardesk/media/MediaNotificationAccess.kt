@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import com.sven.cardesk.core.log.AppLog
 
 object MediaNotificationAccess {
 
@@ -29,6 +31,20 @@ object MediaNotificationAccess {
         return enabled.split(':').any { entry ->
             entry.isNotBlank() && ComponentName.unflattenFromString(entry) == target
         }
+    }
+
+    /**
+     * 主动退出 APP 时解绑通知监听。
+     *
+     * 通知监听服务由系统绑定，进程退出后系统可能重新连接并拉起 APP；
+     * 退出前调用 [NotificationListenerService.requestUnbind] 断开。
+     * 没有已连接实例时无需处理。
+     */
+    fun unbindSelf() {
+        val service = MediaNotificationListenerService.instance ?: return
+        runCatching { service.requestUnbind() }
+            .onSuccess { AppLog.logI("MediaNotificationAccess 已解绑通知监听") }
+            .onFailure { AppLog.logW("MediaNotificationAccess 解绑通知监听失败：${it.message}") }
     }
 
     fun openSettings(context: Context) {
