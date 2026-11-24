@@ -12,10 +12,10 @@ import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.location.CityResolver
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.text.TraditionalChineseConverter
-import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.core.transport.TransportArrivalData
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
@@ -109,8 +109,8 @@ class VoiceQuickCommandManager(
             return true
         }
 
-        // 主题切换。
-        handleTheme(normalized)?.let {
+        // 护眼模式开关。
+        handleEyeCare(normalized)?.let {
             callback(VoiceQuickCommandResult(it))
             return true
         }
@@ -216,18 +216,20 @@ class VoiceQuickCommandManager(
         return numbers.joinToString("").toIntOrNull()?.coerceIn(0, 100)
     }
 
-    private fun handleTheme(text: String): String? = when {
-        text.contains("白天") || text.contains("日间") || text.contains("浅色") -> {
-            ThemeController.setDarkTheme(context, false)
-            "已切换到白天模式"
+    private fun handleEyeCare(text: String): String? {
+        if (!text.contains("护眼")) return null
+        val preferences = DesktopPreferences(context)
+        val close = text.contains("关闭") || text.contains("关掉") || text.contains("取消")
+        val open = text.contains("打开") || text.contains("开启") || text.contains("启用")
+        val enabled = when {
+            close -> false
+            open -> true
+            else -> return null
         }
-
-        text.contains("夜晚") || text.contains("夜间") || text.contains("深色") -> {
-            ThemeController.setDarkTheme(context, true)
-            "已切换到夜晚模式"
-        }
-
-        else -> null
+        preferences.eyeCareEnabled = enabled
+        EyeCareController.notifyChanged()
+        AppLog.logI("语音快捷指令${if (enabled) "打开" else "关闭"}护眼模式")
+        return if (enabled) "已打开护眼模式" else "已关闭护眼模式"
     }
 
     // ---------------------------------------------------------------- 开关

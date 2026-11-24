@@ -18,6 +18,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.core.background.DesktopBackgroundController
+import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.AppExit
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
@@ -81,6 +82,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     /** 上次应用背景的标识，用于避免每次返回首页都重建全屏磨砂底图。 */
     private var lastBackgroundKey: String? = null
 
+    /** 上次护眼遮罩透明度，避免定时任务重复设置 View。 */
+    private var lastEyeCareAlpha = -1f
+
+    private val eyeCareListener: () -> Unit = { refreshEyeCareOverlay() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 全局准则：所有插件初始化都必须在隐私协议同意后进行。
@@ -100,6 +106,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         setContentView(binding.root)
 
         preferences = DesktopPreferences(this)
+        EyeCareController.addListener(eyeCareListener)
+        refreshEyeCareOverlay()
         orderAssistantQuickSettings = OrderAssistantQuickSettingsDialog(this, preferences)
         voiceAssistantQuickSettings = VoiceAssistantQuickSettingsDialog(this, preferences)
         backgroundController = DesktopBackgroundController(
@@ -155,6 +163,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         lastBackgroundKey = backgroundKey
         backgroundController.apply(preferences)
         updateBackgroundPlayback()
+        refreshEyeCareOverlay()
         topBarUi.applyConfig()
         // 背景与布局未变化时复用现有磨砂底图，避免每次返回首页都创建全屏 Bitmap；
         // 视频背景会周期性变化，仍需立即刷新一次。
@@ -271,6 +280,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     override fun onDestroy() {
         super.onDestroy()
         AppUpdatePrompt.onActivityDestroyed(this)
+        EyeCareController.removeListener(eyeCareListener)
         if (VoiceQuickCommandUiBridge.handler === this) {
             VoiceQuickCommandUiBridge.handler = null
         }
@@ -311,6 +321,29 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     override fun onClockChanged(time: String, date: String) {
         topBarUi.renderClock(time, date)
+        refreshEyeCareOverlay()
+    }
+
+    /** 定时检查日出 / 日落边界，自动开关护眼遮罩。 */
+    override fun onEyeCareTick() {
+        refreshEyeCareOverlay()
+    }
+
+    /**
+     * 按当前设置刷新主页面最上层的护眼遮罩。
+     *
+     * 透明度直接使用 View.alpha：0 表示不显示，1 表示纯黑。
+     * 这里缓存上次的值，避免定时任务重复触发 View 重绘。
+     */
+    private fun refreshEyeCareOverlay() {
+        if (!privacyReady || !::binding.isInitialized || !::preferences.isInitialized) return
+        val alpha = EyeCareController.resolveAlpha(preferences)
+        if (alpha == lastEyeCareAlpha) return
+        lastEyeCareAlpha = alpha
+        binding.eyeCareOverlay.apply {
+            visibility = if (alpha > 0f) View.VISIBLE else View.GONE
+            this.alpha = alpha
+        }
     }
 
     override fun onConnectivityChanged(status: ConnectivityStatus) {

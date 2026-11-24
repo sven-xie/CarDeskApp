@@ -447,7 +447,7 @@
                 <TextView
                     android:layout_width="64dp"
                     android:layout_height="wrap_content"
-                    android:text="@string/voice_quick_commands_theme_label"
+                    android:text="@string/voice_quick_commands_eye_care_label"
                     android:textColor="@color/accent_cyan"
                     android:textSize="13sp" />
 
@@ -455,7 +455,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/voice_quick_commands_theme"
+                    android:text="@string/voice_quick_commands_eye_care"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>

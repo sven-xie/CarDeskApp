@@ -248,4 +248,15 @@
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 
+    <!-- 护眼模式遮罩：位于主页面最上层，不影响触摸与焦点。 -->
+    <View
+        android:id="@+id/eyeCareOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
 </FrameLayout>

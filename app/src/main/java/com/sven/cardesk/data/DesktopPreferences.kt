@@ -10,10 +10,46 @@ class DesktopPreferences(context: Context) {
     private val preferences: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    var isDarkTheme: Boolean
-        get() = preferences.getBoolean(KEY_DARK_THEME, true)
+    // ---------------------------------------------------------------- 护眼模式
+
+    /** 是否开启护眼模式（主页面最上层深色遮罩）。 */
+    var eyeCareEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EYE_CARE_ENABLED, false)
         set(value) {
-            preferences.edit().putBoolean(KEY_DARK_THEME, value).apply()
+            preferences.edit().putBoolean(KEY_EYE_CARE_ENABLED, value).apply()
+        }
+
+    /** 护眼遮罩强度 / 透明度，0~100，数值越大遮罩越深。 */
+    var eyeCareIntensity: Int
+        get() = preferences.getInt(KEY_EYE_CARE_INTENSITY, DEFAULT_EYE_CARE_INTENSITY)
+            .coerceIn(0, 100)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_EYE_CARE_INTENSITY, value.coerceIn(0, 100))
+                .apply()
+        }
+
+    /** 是否启用按时段自动切换：日出至日落期间自动关闭，其余时间自动开启。 */
+    var eyeCareAutoTimeEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EYE_CARE_AUTO_TIME_ENABLED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_EYE_CARE_AUTO_TIME_ENABLED, value).apply()
+        }
+
+    /** 日出时间（HH:mm），该时间之后至日落前自动关闭护眼模式。 */
+    var eyeCareSunriseTime: String
+        get() = preferences.getString(KEY_EYE_CARE_SUNRISE_TIME, DEFAULT_EYE_CARE_SUNRISE_TIME)
+            ?: DEFAULT_EYE_CARE_SUNRISE_TIME
+        set(value) {
+            preferences.edit().putString(KEY_EYE_CARE_SUNRISE_TIME, value).apply()
+        }
+
+    /** 日落时间（HH:mm），该时间之后自动开启护眼模式。 */
+    var eyeCareSunsetTime: String
+        get() = preferences.getString(KEY_EYE_CARE_SUNSET_TIME, DEFAULT_EYE_CARE_SUNSET_TIME)
+            ?: DEFAULT_EYE_CARE_SUNSET_TIME
+        set(value) {
+            preferences.edit().putString(KEY_EYE_CARE_SUNSET_TIME, value).apply()
         }
 
     var backgroundUri: String?
@@ -467,7 +503,15 @@ class DesktopPreferences(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "my_car_desk"
-        private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_EYE_CARE_ENABLED = "eye_care_enabled"
+        private const val KEY_EYE_CARE_INTENSITY = "eye_care_intensity"
+        private const val KEY_EYE_CARE_AUTO_TIME_ENABLED = "eye_care_auto_time_enabled"
+        private const val KEY_EYE_CARE_SUNRISE_TIME = "eye_care_sunrise_time"
+        private const val KEY_EYE_CARE_SUNSET_TIME = "eye_care_sunset_time"
+
+        const val DEFAULT_EYE_CARE_INTENSITY = 40
+        const val DEFAULT_EYE_CARE_SUNRISE_TIME = "07:00"
+        const val DEFAULT_EYE_CARE_SUNSET_TIME = "18:00"
         private const val KEY_BACKGROUND_URI = "background_uri"
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"

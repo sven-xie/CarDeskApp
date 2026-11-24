@@ -10,13 +10,14 @@ import android.provider.OpenableColumns
 import android.util.Size
 import android.view.View
 import android.widget.ImageView
+import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
+import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
 import com.sven.cardesk.ui.SettingsActivity
@@ -30,7 +31,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 外观设置分组：深浅色主题与桌面背景（图片 / 视频）。
+ * 外观设置分组：护眼模式与桌面背景（图片 / 视频）。
+ *
+ * 主题固定为深色模式，不再提供深浅色切换。
  */
 class AppearanceSettingsHelper(
     activity: SettingsActivity,
@@ -57,13 +60,13 @@ class AppearanceSettingsHelper(
     private var previewJob: Job? = null
 
     fun setup() {
-        setupTheme()
+        setupEyeCare()
         setupBackground()
         updateBackgroundUi()
     }
 
     fun onResume() {
-        binding.themeSwitch.isChecked = preferences.isDarkTheme
+        refreshEyeCareUi()
         updateBackgroundUi()
     }
 
@@ -71,11 +74,132 @@ class AppearanceSettingsHelper(
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
     }
 
-    private fun setupTheme() {
-        binding.themeSwitch.isChecked = preferences.isDarkTheme
-        binding.themeSwitch.setOnCheckedChangeListener { _, checked ->
-            ThemeController.setDarkTheme(activity, checked)
+    // ---------------------------------------------------------------- 护眼模式
+
+    private fun setupEyeCare() {
+        binding.eyeCareSeekBar.max = 100
+        binding.eyeCareSwitch.setOnClickListener {
+            preferences.eyeCareEnabled = binding.eyeCareSwitch.isChecked
+            AppLog.logI("SettingsActivity 护眼模式：${if (preferences.eyeCareEnabled) "开启" else "关闭"}")
+            refreshEyeCareUi()
+            EyeCareController.notifyChanged()
         }
+        binding.eyeCareSeekBar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    preferences.eyeCareIntensity = progress
+                    updateEyeCareIntensityLabel(progress)
+                    EyeCareController.notifyChanged()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            }
+        )
+        binding.eyeCareAutoTimeSwitch.setOnClickListener {
+            if (!preferences.eyeCareEnabled) {
+                // 未开启护眼模式时不允许单独开启定时切换。
+                binding.eyeCareAutoTimeSwitch.isChecked = false
+                return@setOnClickListener
+            }
+            preferences.eyeCareAutoTimeEnabled = binding.eyeCareAutoTimeSwitch.isChecked
+            AppLog.logI(
+                "SettingsActivity 护眼定时切换：${if (preferences.eyeCareAutoTimeEnabled) "开启" else "关闭"}"
+            )
+            refreshEyeCareUi()
+            EyeCareController.notifyChanged()
+        }
+        binding.eyeCareStartTimeGroup.setOnClickListener {
+            if (!canEditEyeCareTime()) return@setOnClickListener
+            showEyeCareTimePicker(sunrise = true)
+        }
+        binding.eyeCareEndTimeGroup.setOnClickListener {
+            if (!canEditEyeCareTime()) return@setOnClickListener
+            showEyeCareTimePicker(sunrise = false)
+        }
+        refreshEyeCareUi()
+    }
+
+    private fun canEditEyeCareTime(): Boolean =
+        preferences.eyeCareEnabled && preferences.eyeCareAutoTimeEnabled
+
+    private fun refreshEyeCareUi() {
+        val enabled = preferences.eyeCareEnabled
+        val autoTime = preferences.eyeCareAutoTimeEnabled
+        val intensity = preferences.eyeCareIntensity
+
+        binding.eyeCareSwitch.isChecked = enabled
+        binding.eyeCareSwitch.jumpDrawablesToCurrentState()
+
+        binding.eyeCareOptions.alpha = if (enabled) 1f else 0.4f
+        binding.eyeCareSeekBar.isEnabled = enabled
+        binding.eyeCareSeekBar.progress = intensity
+        updateEyeCareIntensityLabel(intensity)
+
+        binding.eyeCareAutoTimeSwitch.isEnabled = enabled
+        binding.eyeCareAutoTimeSwitch.isChecked = enabled && autoTime
+
+        val timeEditable = enabled && autoTime
+        binding.eyeCareTimeRow.alpha = if (timeEditable) 1f else 0.4f
+        binding.eyeCareStartTimeGroup.isEnabled = timeEditable
+        binding.eyeCareEndTimeGroup.isEnabled = timeEditable
+        binding.eyeCareStartTime.text = preferences.eyeCareSunriseTime
+        binding.eyeCareEndTime.text = preferences.eyeCareSunsetTime
+
+        binding.eyeCareSummary.text = when {
+            !enabled -> activity.getString(R.string.settings_eye_care_summary)
+            autoTime -> activity.getString(R.string.settings_eye_care_summary_auto)
+            else -> activity.getString(R.string.settings_eye_care_summary_active, intensity)
+        }
+    }
+
+    private fun updateEyeCareIntensityLabel(progress: Int) {
+        binding.eyeCareIntensityValue.text =
+            activity.getString(R.string.settings_eye_care_intensity_value, progress)
+    }
+
+    private fun showEyeCareTimePicker(sunrise: Boolean) {
+        val titleRes = if (sunrise) {
+            R.string.settings_eye_care_sunrise
+        } else {
+            R.string.settings_eye_care_sunset
+        }
+        val current = if (sunrise) {
+            preferences.eyeCareSunriseTime
+        } else {
+            preferences.eyeCareSunsetTime
+        }
+        val invalidRes = if (sunrise) {
+            R.string.settings_eye_care_sunrise_invalid
+        } else {
+            R.string.settings_eye_care_sunset_invalid
+        }
+        EyeCareTimePickerDialog(
+            context = activity,
+            title = activity.getString(titleRes),
+            initialTime = current,
+            validate = { hour, minute ->
+                val time = EyeCareController.formatTime(hour, minute)
+                if (sunrise) {
+                    EyeCareController.isSunriseTimeValid(time)
+                } else {
+                    EyeCareController.isSunsetTimeValid(time)
+                }
+            },
+            invalidMessage = activity.getString(invalidRes),
+            onConfirm = { time ->
+                AppLog.logI("SettingsActivity 护眼${activity.getString(titleRes)} -> $time")
+                if (sunrise) {
+                    preferences.eyeCareSunriseTime = time
+                } else {
+                    preferences.eyeCareSunsetTime = time
+                }
+                refreshEyeCareUi()
+                EyeCareController.notifyChanged()
+            }
+        ).show()
     }
 
     private fun setupBackground() {

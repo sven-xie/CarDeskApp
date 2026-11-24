@@ -17,7 +17,7 @@ class MyApplication : Application() {
         LifecycleUtils.init(this)
         AppForegroundTracker.init(this)
         AppLog.init(this)
-        ThemeController.applyStoredTheme(this)
+        ThemeController.applyFixedDarkTheme()
         AppLog.logI("MyApplication 基础初始化完成")
     }
 }

@@ -62,6 +62,13 @@
         <item name="materialButtonStyle">@style/Widget.MyCarDesk.Button</item>
     </style>
 
+    <!-- 护眼时间选择弹窗中的系统时间滚轮：固定使用深色主题下的浅色文字。 -->
+    <style name="ThemeOverlay.MyCarDesk.TimePicker" parent="ThemeOverlay.MaterialComponents.Dark">
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="colorControlActivated">@color/accent_cyan</item>
+    </style>
+
     <!-- 更新下载进度弹窗：居中浮层卡片 -->
     <style name="Theme.MyCarDesk.Dialog.Progress" parent="Theme.MaterialComponents.DayNight.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>

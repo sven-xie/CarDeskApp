@@ -65,6 +65,9 @@ class DesktopMonitorManager(
         fun onLyricTick() = Unit
         fun onVideoBackgroundTick() = Unit
 
+        /** 定时检查护眼模式的日出 / 日落边界。 */
+        fun onEyeCareTick() = Unit
+
         /** 没有播放中的媒体时无需每 250ms 唤醒主线程刷新歌词。 */
         fun shouldTickLyrics(): Boolean = true
     }
@@ -170,6 +173,15 @@ class DesktopMonitorManager(
         }
     }
 
+    /** 护眼模式按时段自动开关：每 30 秒检查一次日出 / 日落边界即可。 */
+    private val eyeCareTask = object : Runnable {
+        override fun run() {
+            if (!running) return
+            notifyListener { onEyeCareTick() }
+            workerHandler.postDelayed(this, EYE_CARE_REFRESH_MS)
+        }
+    }
+
     /** 车辆停车 60 秒后暂停红绿灯轮询；行驶时立即恢复。红灯短停不会暂停。 */
     private fun updateTrafficPolling(speedKmh: Float) {
         if (speedKmh > TRAFFIC_MOVING_SPEED_KMH) {
@@ -210,6 +222,7 @@ class DesktopMonitorManager(
 
             workerHandler.postDelayed(lyricTask, LYRIC_SYNC_INTERVAL_MS)
             workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
+            workerHandler.postDelayed(eyeCareTask, EYE_CARE_REFRESH_MS)
             requestCurrentLocation()
             scheduleWeather(0L)
         }
@@ -228,6 +241,7 @@ class DesktopMonitorManager(
             workerHandler.removeCallbacks(statusTask)
             workerHandler.removeCallbacks(lyricTask)
             workerHandler.removeCallbacks(videoBackgroundTask)
+            workerHandler.removeCallbacks(eyeCareTask)
             stopGnssUpdates()
             MySpeedMonitor.removeListener(speedListener)
             TrafficLightManager.stop()
@@ -554,6 +568,7 @@ class DesktopMonitorManager(
         const val LYRIC_SYNC_INTERVAL_MS = 250L
         const val LYRIC_IDLE_INTERVAL_MS = 1_500L
         const val VIDEO_BACKGROUND_REFRESH_MS = 5_000L
+        const val EYE_CARE_REFRESH_MS = 30_000L
         const val WIFI_LEVEL_COUNT = 4
         const val TRAFFIC_MOVING_SPEED_KMH = 3f
         const val TRAFFIC_POLL_PAUSE_DELAY_MS = 180_000L
