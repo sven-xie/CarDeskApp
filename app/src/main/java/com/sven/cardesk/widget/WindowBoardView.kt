@@ -11,6 +11,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.Gravity
@@ -818,18 +820,88 @@ class WindowBoardView @JvmOverloads constructor(
         }
         updateDragHandleVisibility(item)
         binding.windowDragHandle.setOnClickListener {
-            AppLog.logI("WindowBoardView 选中窗口 index=${items.indexOf(item)} packageName=${binding.appWindowHost.currentPackageName}")
-            onWindowClick?.invoke(items.indexOf(item), binding)
+            openWindowOptions(item)
         }
-        binding.windowDragHandle.setOnLongClickListener {
-            if (fullscreenIndex != null || dragging) return@setOnLongClickListener true
-            val position = items.indexOf(item)
-            if (isQuickLaunchIndex(position)) return@setOnLongClickListener true
-            val holder = recycler.findViewHolderForAdapterPosition(position)
-                ?: return@setOnLongClickListener true
-            setDragging(true)
-            itemTouchHelper.startDrag(holder)
+        bindDragHandleGestures(item)
+    }
+
+    private fun openWindowOptions(item: WindowItem) {
+        AppLog.logI(
+            "WindowBoardView 点击窗口拖动点 index=${items.indexOf(item)} " +
+                    "packageName=${item.binding.appWindowHost.currentPackageName}"
+        )
+        onWindowClick?.invoke(items.indexOf(item), item.binding)
+    }
+
+    private fun startWindowDrag(item: WindowItem): Boolean {
+        if (fullscreenIndex != null || dragging) return false
+        val position = items.indexOf(item)
+        if (isQuickLaunchIndex(position)) return false
+        val holder = recycler.findViewHolderForAdapterPosition(position) ?: return false
+        setDragging(true)
+        itemTouchHelper.startDrag(holder)
+        return true
+    }
+
+    /**
+     * 窗口顶部三个点：
+     * - 单击：打开窗口选项；
+     * - 长按：拖动窗口调整位置；
+     * - 左右滑动：让窗口内应用返回上一级。
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindDragHandleGestures(item: WindowItem) {
+        val handle = item.binding.windowDragHandle
+        var swipeTriggered = false
+        val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean {
+                swipeTriggered = false
+                return true
+            }
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (!swipeTriggered) openWindowOptions(item)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                startWindowDrag(item)
+            }
+
+            override fun onScroll(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                distanceX: Float,
+                distanceY: Float
+            ): Boolean {
+                if (swipeTriggered) return true
+                val start = e1 ?: return false
+                val totalX = e2.x - start.x
+                val totalY = e2.y - start.y
+                if (abs(totalX) >= dp(SWIPE_BACK_THRESHOLD_DP) &&
+                    abs(totalX) > abs(totalY) * 1.5f
+                ) {
+                    swipeTriggered = true
+                    triggerWindowBack(item)
+                    return true
+                }
+                return false
+            }
+        })
+        handle.setOnTouchListener { _, event ->
+            detector.onTouchEvent(event)
             true
+        }
+    }
+
+    private fun triggerWindowBack(item: WindowItem) {
+        val index = items.indexOf(item)
+        AppLog.logI(
+            "WindowBoardView 拖动点左右滑动返回 index=$index " +
+                    "packageName=${item.binding.appWindowHost.currentPackageName}"
+        )
+        if (item.binding.appWindowHost.sendBackKey()) {
+            recycler.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
 
@@ -1369,5 +1441,8 @@ class WindowBoardView @JvmOverloads constructor(
         const val THREE_FINGER_DEMO_DURATION_MS = 2400L
         const val SHADOW_STEPS = 6
         const val SHADOW_ALPHA = 9
+
+        /** 顶部三个点左右滑动触发返回的最小水平距离（dp）。 */
+        const val SWIPE_BACK_THRESHOLD_DP = 14
     }
 }

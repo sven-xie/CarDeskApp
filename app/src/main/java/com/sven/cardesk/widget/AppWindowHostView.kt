@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
@@ -170,6 +172,13 @@ class AppWindowHostView @JvmOverloads constructor(
 
     fun launchApp(packageName: String, label: String? = null) {
         launchCoordinator.launchApp(packageName, label)
+    }
+
+    /** 向当前窗口内的应用发送一次返回键。 */
+    fun sendBackKey(): Boolean {
+        val packageName = currentPackageName?.takeIf { it.isNotBlank() } ?: return false
+        AppLog.logI("AppWindowHostView 窗口返回 packageName=$packageName")
+        return inputHelper.keyTap(KeyEvent.KEYCODE_BACK)
     }
 
     fun clearApp() {

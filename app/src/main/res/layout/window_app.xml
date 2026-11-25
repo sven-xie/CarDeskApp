@@ -49,8 +49,8 @@
                 android:elevation="1.5dp" />
 
             <View
-                android:layout_width="4dp"
-                android:layout_height="4dp"
+                android:layout_width="5dp"
+                android:layout_height="5dp"
                 android:layout_margin="2dp"
                 android:background="@drawable/bg_drag_dot_light"
                 android:elevation="1.5dp" />
