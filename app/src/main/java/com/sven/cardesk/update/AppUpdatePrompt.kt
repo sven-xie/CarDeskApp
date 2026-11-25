@@ -72,7 +72,7 @@ object AppUpdatePrompt {
     }
 
     private fun isForce(info: UpdateInfo, current: Long): Boolean =
-        info.force || (info.forceVersionCode > 0L && current < info.forceVersionCode)
+        info.forceVersionCode > 0L && current < info.forceVersionCode
 
     private fun showUpdateDialog(
         activity: FragmentActivity,
@@ -83,8 +83,7 @@ object AppUpdatePrompt {
         if (activity.isFinishing || activity.isDestroyed) return
         updateDialog?.dismissSafely()
 
-        val versionLabel = info.versionName?.takeIf { it.isNotBlank() }
-            ?: info.versionCode.toString()
+        val versionLabel = info.versionCode.toString()
         val callbacks = object : UpdateDialog.Callbacks {
             override fun onLater() {
                 if (force) return

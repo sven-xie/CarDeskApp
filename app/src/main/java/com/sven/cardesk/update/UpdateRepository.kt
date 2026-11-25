@@ -52,13 +52,10 @@ object UpdateRepository {
         CheckResult.Available(
             UpdateInfo(
                 versionCode = update.versionCode,
-                versionName = update.versionName,
                 downloadUrl = downloadUrl,
-                sha256 = update.sha256,
                 changelog = update.changelog,
                 fileSize = update.fileSize,
                 forceVersionCode = update.forceVersionCode,
-                force = update.force
             )
         )
     }

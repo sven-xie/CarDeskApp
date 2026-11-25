@@ -62,13 +62,10 @@ data class MemberConfig(
  */
 data class UpdateConfigInfo(
     val versionCode: Long = 0,
-    val versionName: String? = null,
     val downloadUrl: String? = null,
-    val sha256: String? = null,
     val changelog: String? = null,
     val forceVersionCode: Long = 0,
     val fileSize: String? = null,
-    val force: Boolean = false
 ) : BaseBean()
 
 data class MemberPrice(
