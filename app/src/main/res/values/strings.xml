@@ -379,7 +379,7 @@
     <string name="settings_top_bar_show_date">日期</string>
     <string name="settings_top_bar_show_weather">天气</string>
     <string name="settings_top_bar_show_distance">总距离</string>
-    <string name="settings_top_bar_show_speed">当前时速</string>
+    <string name="settings_top_bar_show_speed">时速</string>
     <string name="settings_top_bar_show_traffic_light">红绿灯</string>
     <string name="settings_top_bar_show_cpu">CPU</string>
     <string name="settings_top_bar_show_memory">内存</string>

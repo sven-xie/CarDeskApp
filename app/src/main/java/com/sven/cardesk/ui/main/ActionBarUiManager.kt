@@ -210,6 +210,8 @@ class ActionBarUiManager(
 
             setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
             setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
+            // 同步更新快捷启动区宽度，保证媒体模块位置不随异步数据加载跳动。
+            applyQuickLaunchMetrics()
             val horizontalPadding = dp(10f * scale)
             binding.dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
         }
@@ -353,6 +355,8 @@ class ActionBarUiManager(
             isNestedScrollingEnabled = false
             clipToPadding = false
         }
+        // 首帧就为快捷启动预留宽度，避免应用图标尚未加载时媒体模块向左滑动。
+        applyQuickLaunchMetrics()
         addModule(bar, actions.root, marginStart = 6, marginEnd = 10)
         addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
         addModule(bar, controls.root, marginStart = 12, marginEnd = 12)
@@ -659,6 +663,17 @@ class ActionBarUiManager(
 
     private fun renderDockCommonApps(allApps: List<AppInfo>) {
         if (!::dockCommonApps.isInitialized) return
+        applyQuickLaunchMetrics()
+        quickLaunchAdapter.submit(dockQuickLaunchApps(allApps).filterNotNull())
+    }
+
+    /**
+     * 提前计算并应用快捷启动区的最小宽度。
+     * 必须同步执行：首帧应用列表还没加载时也要占住位置，
+     * 否则右侧媒体控制按钮会先出现在快捷启动左侧，加载完成后再跳回右侧。
+     */
+    private fun applyQuickLaunchMetrics() {
+        if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
         val iconSize = dp((44f * scale).roundToInt())
         val itemPadding = dp((3f * scale).roundToInt())
@@ -673,7 +688,6 @@ class ActionBarUiManager(
             itemPaddingPx = itemPadding,
             gapPx = gap
         )
-        quickLaunchAdapter.submit(dockQuickLaunchApps(allApps).filterNotNull())
     }
 
     private fun renderCommonAppChips(apps: List<AppInfo>) {

@@ -8,6 +8,8 @@
     <color name="card_surface_alt">#F1EEE8</color>
     <color name="settings_option_row_primary">#F3F0EA</color>
     <color name="settings_option_row_secondary">#FAF8F3</color>
+    <color name="settings_option_cell_left">#336C5CE7</color>
+    <color name="settings_option_cell_right">#3314A89C</color>
     <color name="card_stroke">#1A000000</color>
     <color name="dock_surface">#FCFBF8</color>
     <color name="settings_background">#F2F0EB</color>
