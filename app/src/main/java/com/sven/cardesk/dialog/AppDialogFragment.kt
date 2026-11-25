@@ -18,6 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import androidx.fragment.app.DialogFragment
 import com.sven.cardesk.R
 import com.sven.cardesk.databinding.DialogAppConfirmBinding
@@ -183,8 +184,45 @@ class AppDialogFragment : DialogFragment() {
         } else {
             cardParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
             binding.appDialogMessageScroll.maxHeight = (screenHeight * 0.72f).toInt()
+            // 平板高度较小时，标题 + 正文 + 自定义内容 + 按钮可能超出屏幕，
+            // 布局完成后按剩余空间重新限制正文滚动区，保证底部按钮始终可见。
+            binding.appDialogCard.doOnLayout {
+                val availableHeight = binding.appDialogRoot.height.takeIf { it > 0 }
+                    ?: screenHeight
+                clampAutoHeightToScreen(availableHeight, verticalMargin)
+            }
         }
         card.layoutParams = cardParams
+    }
+
+    /**
+     * 自动高度模式下，把正文滚动区高度限制在「可用高度 - 其他固定内容高度」内，
+     * 避免按钮被挤出屏幕。
+     */
+    private fun clampAutoHeightToScreen(availableHeight: Int, verticalMargin: Int) {
+        if (_binding == null) return
+        val scroll = binding.appDialogMessageScroll
+        if (scroll.visibility != View.VISIBLE) return
+        val container = binding.appDialogContainer
+
+        var fixedHeight = container.paddingTop + container.paddingBottom
+        for (index in 0 until container.childCount) {
+            val child = container.getChildAt(index)
+            if (child === scroll || child.visibility == View.GONE) continue
+            val params = child.layoutParams as? LinearLayout.LayoutParams
+            fixedHeight += child.measuredHeight +
+                    (params?.topMargin ?: 0) + (params?.bottomMargin ?: 0)
+        }
+        // 滚动区自身的外边距也要计入固定高度。
+        (scroll.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+            fixedHeight += params.topMargin + params.bottomMargin
+        }
+
+        val maxCardHeight = (availableHeight - verticalMargin * 2).coerceAtLeast(dp(120))
+        val maxMessageHeight = (maxCardHeight - fixedHeight).coerceAtLeast(dp(48))
+        if (maxMessageHeight < scroll.maxHeight) {
+            scroll.maxHeight = maxMessageHeight
+        }
     }
 
     private fun applyBackground(@ColorInt backgroundColor: Int) {
