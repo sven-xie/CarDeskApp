@@ -92,10 +92,10 @@ object AppUpdateManager {
                 return@withContext DownloadResult.Failed("下载更新包失败：更新信息缺少下载地址")
             }
         val resolvedUrl = UpdateRepository.resolveDownloadUrl(downloadUrl)
-        if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
-            AppLog.logW("AppUpdateManager 拒绝非 HTTPS 的更新地址")
-            return@withContext DownloadResult.Failed("下载更新包失败：拒绝非 HTTPS 的更新地址")
-        }
+//        if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
+//            AppLog.logW("AppUpdateManager 拒绝非 HTTPS 的更新地址")
+//            return@withContext DownloadResult.Failed("下载更新包失败：拒绝非 HTTPS 的更新地址")
+//        }
 
         val apk = File(appContext.cacheDir, UpdateConfig.APK_NAME)
         if (apk.exists()) apk.delete()
