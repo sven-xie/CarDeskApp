@@ -26,6 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.children
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -51,6 +52,7 @@ import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.QuickLaunchAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -86,7 +88,11 @@ class ActionBarUiManager(
     private lateinit var quickLaunchAdapter: QuickLaunchAdapter
     private val dockDividerList = mutableListOf<View>()
     private var dockScale = 1f
-    private var lastAppliedHeightPx = -1
+    private var lastAppliedScale = -1f
+
+    /** 高度换算出的缩放可能让底部栏超出屏幕宽度，这里保存按宽度收敛后的上限。 */
+    private var widthFitScale = 1f
+    private var quickLaunchHiddenForWidth = false
     private var dockTextPrimaryColor = Color.WHITE
     private var dockTextSecondaryColor = Color.WHITE
     private var lastDockApps: List<AppInfo>? = null
@@ -150,16 +156,23 @@ class ActionBarUiManager(
             root.layoutParams = params
             root.requestLayout()
         }
+        // 高度或屏幕宽度变化时重新评估宽度适配上限。
+        widthFitScale = 1f
+        if (quickLaunchHiddenForWidth && ::dockCommonApps.isInitialized) {
+            quickLaunchHiddenForWidth = false
+            dockCommonApps.visibility = View.VISIBLE
+        }
         root.post { applyScale() }
     }
 
     fun applyScale() {
         if (!::dockBindings.isInitialized) return
         val heightPx = dp(preferences.bottomBarHeightDp)
-        val scale = (heightPx / dpFloat(70f)).coerceIn(0.4f, 2.0f)
+        val heightScale = (heightPx / dpFloat(70f)).coerceIn(MIN_DOCK_SCALE, MAX_DOCK_SCALE)
+        val scale = minOf(heightScale, widthFitScale)
         dockScale = scale
-        val scaleChanged = heightPx != lastAppliedHeightPx
-        lastAppliedHeightPx = heightPx
+        val scaleChanged = abs(scale - lastAppliedScale) > 0.001f
+        lastAppliedScale = scale
 
         if (scaleChanged) {
             resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
@@ -209,6 +222,50 @@ class ActionBarUiManager(
             if (::dockBindings.isInitialized) {
                 updateMediaContentVisibility(dockBindings.media.root.width)
             }
+        }
+        // 高度过高时内容可能超出屏幕宽度，导致右侧按钮被裁掉；
+        // 布局完成后检查并按需缩小整体缩放，优先保证右侧按钮可见、可点击。
+        binding.dock.dockBar.doOnLayout { ensureRightActionsVisible() }
+    }
+
+    private fun ensureRightActionsVisible() {
+        if (!::dockBindings.isInitialized) return
+        val bar = binding.dock.dockBar
+        val rightActions = dockBindings.rightActions.root
+        val barWidth = bar.width
+        if (barWidth <= 0 || rightActions.width <= 0) return
+        val contentLeft = bar.paddingLeft
+        val contentRight = barWidth - bar.paddingRight
+        val rightEdge = rightActions.right
+        // 留 1dp 容差，避免亚像素测量误差触发不必要的缩放。
+        if (rightEdge <= contentRight + dp(1)) return
+
+        val used = (rightEdge - contentLeft).coerceAtLeast(1)
+        val available = (contentRight - contentLeft).coerceAtLeast(1)
+        val ratio = available.toFloat() / used.toFloat()
+        // 留一点余量，避免测量误差导致刚好贴边被裁切。
+        val target = (dockScale * ratio * 0.98f)
+            .coerceAtLeast(MIN_DOCK_SCALE)
+            .coerceAtMost(MAX_DOCK_SCALE)
+        if (target < widthFitScale - 0.002f) {
+            AppLog.logI(
+                "ActionBarUiManager 底部栏宽度不足，缩放 %.2f → %.2f 保证右侧按钮可见"
+                    .format(dockScale, target)
+            )
+            widthFitScale = target
+            applyScale()
+            return
+        }
+
+        // 已缩到下限仍放不下时，隐藏中间的快捷启动，确保右侧按钮完整显示。
+        if (dockScale <= MIN_DOCK_SCALE + 0.001f &&
+            !quickLaunchHiddenForWidth &&
+            ::dockCommonApps.isInitialized
+        ) {
+            AppLog.logI("ActionBarUiManager 底部栏仍超宽，隐藏快捷启动以保证右侧按钮可见")
+            quickLaunchHiddenForWidth = true
+            dockCommonApps.visibility = View.GONE
+            applyScale()
         }
     }
 
@@ -986,10 +1043,13 @@ class ActionBarUiManager(
     private companion object {
         const val SECONDARY_ALPHA = 153
 
+        const val MIN_DOCK_SCALE = 0.4f
+        const val MAX_DOCK_SCALE = 2.0f
+
         /** 媒体标题至少能显示 8 个字时才展示标题。 */
-        const val MIN_TITLE_CHARS = 8
+        const val MIN_TITLE_CHARS = 5
 
         /** 隐藏标题后，副标题（歌手 / 歌词）至少能显示 2 个字。 */
-        const val MIN_ARTIST_CHARS = 2
+        const val MIN_ARTIST_CHARS = 5
     }
 }
