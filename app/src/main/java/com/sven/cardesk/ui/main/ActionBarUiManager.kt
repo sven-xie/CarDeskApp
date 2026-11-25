@@ -51,6 +51,7 @@ import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.QuickLaunchAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -108,6 +109,7 @@ class ActionBarUiManager(
     fun setup() {
         setupModules()
         setupListeners()
+        setupMediaResponsiveLayout()
         glass.setDockGlass(binding.dock.dockGlass)
         renderMediaState()
     }
@@ -202,6 +204,11 @@ class ActionBarUiManager(
         applyStyle()
         if (scaleChanged && ::dockCommonApps.isInitialized) {
             dockCommonApps.post { renderDockCommonApps(allAppsProvider?.invoke().orEmpty()) }
+        }
+        dockBindings.media.root.post {
+            if (::dockBindings.isInitialized) {
+                updateMediaContentVisibility(dockBindings.media.root.width)
+            }
         }
     }
 
@@ -652,6 +659,61 @@ class ActionBarUiManager(
 
     // ------------------------------------------------------------ 媒体 / 歌词
 
+    /**
+     * 监听媒体模块宽度变化，按可用空间动态隐藏标题 / 封面：
+     * 1. 标题可用宽度不足 8 个字时隐藏标题；
+     * 2. 连封面都放不下时隐藏封面；
+     * 3. 播放 / 暂停、上一曲、下一曲按钮始终显示。
+     */
+    private fun setupMediaResponsiveLayout() {
+        dockBindings.media.root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            updateMediaContentVisibility(right - left)
+        }
+    }
+
+    private fun updateMediaContentVisibility(totalWidth: Int) {
+        if (!::dockBindings.isInitialized) return
+        val width = if (totalWidth > 0) totalWidth else dockBindings.media.root.width
+        if (width <= 0) return
+        val media = dockBindings.media
+
+        // 三个播放控制按钮始终保留（包含播放按钮左右外边距）。
+        val controlsWidth = layoutWidth(media.dockPrevious, 40) +
+                layoutWidth(media.dockPlayPause, 42) +
+                layoutWidth(media.dockNext, 40) +
+                horizontalMargins(media.dockPlayPause)
+        val albumSize = layoutWidth(media.dockAlbumArt, 40)
+        val textMargin = dp(8)
+        val remaining = (width - controlsWidth).coerceAtLeast(0)
+
+        val artworkFits = remaining >= albumSize + textMargin
+        media.dockAlbumArt.visibility = if (artworkFits) View.VISIBLE else View.GONE
+
+        val textWidth = (remaining - textMargin -
+                if (artworkFits) albumSize else 0).coerceAtLeast(0)
+        val titleFits = textWidth >= measureTextWidth(media.dockMediaTitle, MIN_TITLE_CHARS)
+        media.dockMediaTitle.visibility = if (titleFits) View.VISIBLE else View.GONE
+        val artistFits = textWidth >= measureTextWidth(media.dockMediaArtist, MIN_ARTIST_CHARS)
+        media.dockMediaArtist.visibility = if (artistFits) View.VISIBLE else View.GONE
+    }
+
+    private fun layoutWidth(view: View, fallbackDp: Int): Int {
+        val params = view.layoutParams
+        if (params != null && params.width > 0) return params.width
+        return view.width.takeIf { it > 0 } ?: dp((fallbackDp * dockScale).roundToInt())
+    }
+
+    private fun horizontalMargins(view: View): Int {
+        val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return 0
+        return params.marginStart + params.marginEnd
+    }
+
+    /** 按当前字号测量指定数量的汉字宽度，用于判断文字能否完整显示。 */
+    private fun measureTextWidth(view: TextView, charCount: Int): Int {
+        if (charCount <= 0) return 0
+        return ceil(view.paint.measureText("测") * charCount).toInt()
+    }
+
     private fun renderMediaState() {
         if (!::dockBindings.isInitialized) return
         val state = mediaState
@@ -923,5 +985,11 @@ class ActionBarUiManager(
 
     private companion object {
         const val SECONDARY_ALPHA = 153
+
+        /** 媒体标题至少能显示 8 个字时才展示标题。 */
+        const val MIN_TITLE_CHARS = 8
+
+        /** 隐藏标题后，副标题（歌手 / 歌词）至少能显示 2 个字。 */
+        const val MIN_ARTIST_CHARS = 2
     }
 }

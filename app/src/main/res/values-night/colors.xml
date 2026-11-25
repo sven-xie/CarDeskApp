@@ -6,6 +6,8 @@
     <color name="glass_tint">#33000000</color>
     <color name="card_surface">#1B1C21</color>
     <color name="card_surface_alt">#24262D</color>
+    <color name="settings_option_row_primary">#23252C</color>
+    <color name="settings_option_row_secondary">#1E2026</color>
     <color name="card_stroke">#33FFFFFF</color>
     <color name="dock_surface">#1B1C21</color>
     <color name="settings_background">#0D0E11</color>
