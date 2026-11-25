@@ -2,6 +2,7 @@ package com.sven.cardesk.ui.settings
 
 import android.graphics.Color
 import android.widget.SeekBar
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.sven.cardesk.R
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionTopBarBinding
@@ -36,10 +37,56 @@ class TopBarSettingsHelper(
             preferences.topBarVisible = checked
             updateControlsEnabled(checked)
         }
+        setupElementSwitches()
         setupHeight()
         setupColorStyle()
         setupBackground()
         updateControlsEnabled(visible)
+    }
+
+    /** 可选显示内容开关：日期、天气、总距离、当前时速、红绿灯、CPU、内存、温度。 */
+    private fun setupElementSwitches() {
+        bindSwitch(
+            binding.topBarDateSwitch,
+            preferences.topBarShowDate
+        ) { preferences.topBarShowDate = it }
+        bindSwitch(
+            binding.topBarWeatherSwitch,
+            preferences.topBarShowWeather
+        ) { preferences.topBarShowWeather = it }
+        bindSwitch(
+            binding.topBarDistanceSwitch,
+            preferences.topBarShowDistance
+        ) { preferences.topBarShowDistance = it }
+        bindSwitch(
+            binding.topBarSpeedSwitch,
+            preferences.topBarShowSpeed
+        ) { preferences.topBarShowSpeed = it }
+        bindSwitch(
+            binding.topBarTrafficLightSwitch,
+            preferences.topBarShowTrafficLight
+        ) { preferences.topBarShowTrafficLight = it }
+        bindSwitch(
+            binding.topBarCpuSwitch,
+            preferences.topBarShowCpu
+        ) { preferences.topBarShowCpu = it }
+        bindSwitch(
+            binding.topBarMemorySwitch,
+            preferences.topBarShowMemory
+        ) { preferences.topBarShowMemory = it }
+        bindSwitch(
+            binding.topBarTemperatureSwitch,
+            preferences.topBarShowTemperature
+        ) { preferences.topBarShowTemperature = it }
+    }
+
+    private fun bindSwitch(
+        switch: SwitchMaterial,
+        checked: Boolean,
+        onChanged: (Boolean) -> Unit
+    ) {
+        switch.isChecked = checked
+        switch.setOnCheckedChangeListener { _, value -> onChanged(value) }
     }
 
     private fun setupHeight() {

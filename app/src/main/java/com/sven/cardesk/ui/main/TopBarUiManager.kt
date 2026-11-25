@@ -87,15 +87,63 @@ class TopBarUiManager(
         if (visible) {
             applyScale(heightDp)
         }
+        applyElementVisibility()
         applyStylePalette()
         if (layoutChanged) {
             onLayoutChanged?.invoke()
         }
     }
 
+    /**
+     * 按设置显示 / 隐藏状态栏内的可选内容。
+     * 时间、电量、WiFi、蓝牙、GPS、移动网络固定显示，不在此处处理。
+     */
+    private fun applyElementVisibility() {
+        val showDate = preferences.topBarShowDate
+        val showWeather = preferences.topBarShowWeather
+        val showDistance = preferences.topBarShowDistance
+        val showSpeed = preferences.topBarShowSpeed
+        val showTraffic = preferences.topBarShowTrafficLight
+
+        binding.topBar.topDate.visibility = visibleIf(showDate)
+        binding.topBar.topWeatherIconBg.visibility = visibleIf(showWeather)
+        binding.topBar.topWeatherTemp.visibility = visibleIf(showWeather)
+
+        binding.topBar.topCruiseIcon.visibility = visibleIf(showDistance)
+        binding.topBar.topCruiseDistance.visibility = visibleIf(showDistance)
+
+        binding.topBar.topSpeedIcon.visibility = visibleIf(showSpeed)
+        binding.topBar.topSpeedValue.visibility = visibleIf(showSpeed)
+        binding.topBar.topSpeedUnit.visibility = visibleIf(showSpeed)
+
+        binding.topBar.topTrafficDistance.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficLeftBg.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficLeftCountdown.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficStraightBg.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficStraightCountdown.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficRightBg.visibility = visibleIf(showTraffic)
+        binding.topBar.topTrafficRightCountdown.visibility = visibleIf(showTraffic)
+
+        binding.topBar.cpuGauge.visibility = visibleIf(preferences.topBarShowCpu)
+        binding.topBar.memGauge.visibility = visibleIf(preferences.topBarShowMemory)
+        binding.topBar.tempGauge.visibility = visibleIf(preferences.topBarShowTemperature)
+
+        // 分隔线只在前后都有内容时显示，避免出现孤立的分隔线。
+        binding.topBar.topDistanceDivider.visibility = visibleIf(showDistance)
+        binding.topBar.topSpeedDivider.visibility =
+            visibleIf(showSpeed && showDistance)
+        binding.topBar.topTrafficDivider.visibility =
+            visibleIf(showTraffic && (showSpeed || showDistance))
+    }
+
+    private fun visibleIf(visible: Boolean): Int =
+        if (visible) View.VISIBLE else View.GONE
+
     fun renderClock(time: String, date: String) {
         binding.topBar.topClock.text = time
-        binding.topBar.topDate.text = date
+        if (preferences.topBarShowDate) {
+            binding.topBar.topDate.text = date
+        }
     }
 
     private fun renderInitialClock() {
@@ -136,6 +184,12 @@ class TopBarUiManager(
 
     fun renderPerformance(status: PerformanceStatus) {
         lastPerformance = status
+        // 三个仪表都隐藏时无需刷新任何视图。
+        if (!preferences.topBarShowCpu && !preferences.topBarShowMemory &&
+            !preferences.topBarShowTemperature
+        ) {
+            return
+        }
         val cpu = status.cpuPercent
         binding.topBar.cpuGauge.setValue(cpu ?: 0, cpu?.let { "$it%" } ?: "--")
         val memory = status.memoryPercent
@@ -158,6 +212,7 @@ class TopBarUiManager(
 
     @SuppressLint("SetTextI18n")
     fun renderWeather(weather: WeatherInfo?) {
+        if (!preferences.topBarShowWeather) return
         if (weather == null) {
             if (lastWeather == null) {
                 binding.topBar.topWeatherTemp.text =
@@ -196,7 +251,10 @@ class TopBarUiManager(
     fun renderTrafficLight(state: TrafficLightUiState) {
         lastTrafficState = state
         lastDistanceKm = state.distanceKm
-        renderDistance(state.distanceKm)
+        if (preferences.topBarShowDistance) {
+            renderDistance(state.distanceKm)
+        }
+        if (!preferences.topBarShowTrafficLight) return
         renderTrafficLightSignal(
             binding.topBar.topTrafficLeftBg,
             binding.topBar.topTrafficLeftCountdown,
@@ -221,17 +279,21 @@ class TopBarUiManager(
     fun renderSpeed(speedKmh: Float, distanceKm: Double) {
         lastSpeedKmh = speedKmh
         lastDistanceKm = distanceKm
-        val speed = speedKmh.roundToInt().coerceAtLeast(0)
-        binding.topBar.topSpeedValue.text = speed.toString()
-        binding.topBar.topSpeedValue.setTextColor(primaryColor())
-        binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
-        binding.topBar.topSpeedIcon.imageTintList =
-            ColorStateList.valueOf(inactiveColor())
-        binding.topBar.topSpeedIcon.contentDescription = activity.getString(
-            R.string.top_speed_description,
-            speed
-        )
-        renderDistance(distanceKm)
+        if (preferences.topBarShowSpeed) {
+            val speed = speedKmh.roundToInt().coerceAtLeast(0)
+            binding.topBar.topSpeedValue.text = speed.toString()
+            binding.topBar.topSpeedValue.setTextColor(primaryColor())
+            binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
+            binding.topBar.topSpeedIcon.imageTintList =
+                ColorStateList.valueOf(inactiveColor())
+            binding.topBar.topSpeedIcon.contentDescription = activity.getString(
+                R.string.top_speed_description,
+                speed
+            )
+        }
+        if (preferences.topBarShowDistance) {
+            renderDistance(distanceKm)
+        }
     }
 
     private fun renderCellular(status: ConnectivityStatus) {

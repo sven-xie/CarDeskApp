@@ -47,6 +47,14 @@ object TrafficLightManager {
     @Volatile
     private var vehicleMoving = true
 
+    /**
+     * 是否轮询红绿灯灯态。
+     * 顶部状态栏隐藏红绿灯后仍可能需要累计巡航里程，此时只保留定位与里程计算，
+     * 关闭 native 灯态轮询以降低功耗。
+     */
+    @Volatile
+    private var lightPollingEnabled = true
+
     @Volatile
     private var locationUpdateCount = 0
 
@@ -83,7 +91,7 @@ object TrafficLightManager {
 
         if (initialized) {
             // 驻车状态下不恢复轮询，等车辆行驶后由 setVehicleMoving(true) 恢复。
-            if (vehicleMoving) startPolling()
+            if (vehicleMoving && lightPollingEnabled) startPolling()
             return
         }
         if (sessionJob?.isActive == true) return
@@ -115,11 +123,25 @@ object TrafficLightManager {
         vehicleMoving = moving
         if (!started || !initialized) return
         if (moving) {
-            startPolling()
+            if (lightPollingEnabled) startPolling()
         } else {
             stopPolling()
         }
         AppLog.logI("TrafficLightManager 车辆状态 moving=$moving")
+    }
+
+    /** 是否轮询红绿灯灯态；关闭后仍可通过定位累计巡航里程。 */
+    @Synchronized
+    fun setLightPollingEnabled(enabled: Boolean) {
+        if (lightPollingEnabled == enabled) return
+        lightPollingEnabled = enabled
+        if (!started || !initialized) return
+        if (enabled && vehicleMoving) {
+            startPolling()
+        } else {
+            stopPolling()
+        }
+        AppLog.logI("TrafficLightManager 灯态轮询 enabled=$enabled")
     }
 
     /**
@@ -192,7 +214,7 @@ object TrafficLightManager {
 
         runCatching { LightHandler.getInstance().nativeSetTTSLevel(2) }
         initialized = true
-        if (started && vehicleMoving) {
+        if (started && vehicleMoving && lightPollingEnabled) {
 //            startLocationUpdates()
             startPolling()
             lastState = lastState.copy(active = true)
@@ -292,7 +314,7 @@ object TrafficLightManager {
 
     @Synchronized
     private fun startPolling() {
-        if (!started || !initialized) return
+        if (!started || !initialized || !lightPollingEnabled) return
         val handler = pollHandler
         if (handler != null) {
             if (pollRunnable != null) return

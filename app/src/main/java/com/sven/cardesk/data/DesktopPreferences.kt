@@ -215,6 +215,62 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    // ------------------------------------------------ 状态栏可选显示内容
+    // 时间、电量、WiFi、蓝牙、GPS、移动网络固定显示，不需要开关。
+    // 以下内容默认显示（日期默认隐藏），隐藏后对应数据不再定时刷新。
+
+    /** 是否显示日期；默认不显示。 */
+    var topBarShowDate: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_DATE, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_DATE, value).apply()
+        }
+
+    var topBarShowWeather: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_WEATHER, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_WEATHER, value).apply()
+        }
+
+    /** 总距离（巡航里程）。 */
+    var topBarShowDistance: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_DISTANCE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_DISTANCE, value).apply()
+        }
+
+    /** 当前时速。 */
+    var topBarShowSpeed: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_SPEED, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_SPEED, value).apply()
+        }
+
+    /** 红绿灯灯态与距离。 */
+    var topBarShowTrafficLight: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_TRAFFIC_LIGHT, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_TRAFFIC_LIGHT, value).apply()
+        }
+
+    var topBarShowCpu: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_CPU, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_CPU, value).apply()
+        }
+
+    var topBarShowMemory: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_MEMORY, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_MEMORY, value).apply()
+        }
+
+    var topBarShowTemperature: Boolean
+        get() = preferences.getBoolean(KEY_TOP_BAR_SHOW_TEMPERATURE, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_TOP_BAR_SHOW_TEMPERATURE, value).apply()
+        }
+
     var privacyAgreed: Boolean
         get() = preferences.getBoolean(KEY_PRIVACY_AGREED, false)
         set(value) {
@@ -528,6 +584,14 @@ class DesktopPreferences(context: Context) {
         private const val KEY_TOP_BAR_COLOR_STYLE = "top_bar_color_style"
         private const val KEY_TOP_BAR_BACKGROUND_COLOR = "top_bar_background_color"
         private const val KEY_TOP_BAR_BACKGROUND_ALPHA = "top_bar_background_alpha"
+        private const val KEY_TOP_BAR_SHOW_DATE = "top_bar_show_date"
+        private const val KEY_TOP_BAR_SHOW_WEATHER = "top_bar_show_weather"
+        private const val KEY_TOP_BAR_SHOW_DISTANCE = "top_bar_show_distance"
+        private const val KEY_TOP_BAR_SHOW_SPEED = "top_bar_show_speed"
+        private const val KEY_TOP_BAR_SHOW_TRAFFIC_LIGHT = "top_bar_show_traffic_light"
+        private const val KEY_TOP_BAR_SHOW_CPU = "top_bar_show_cpu"
+        private const val KEY_TOP_BAR_SHOW_MEMORY = "top_bar_show_memory"
+        private const val KEY_TOP_BAR_SHOW_TEMPERATURE = "top_bar_show_temperature"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         private const val KEY_IGNORED_UPDATE_VERSION = "ignored_update_version"
         private const val KEY_FLOATING_BUBBLE_X = "floating_bubble_x"

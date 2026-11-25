@@ -118,16 +118,21 @@ class DesktopMonitorManager(
     private var trafficPauseRunnable: Runnable? = null
     private var lastSpeedKmh = Float.NaN
     private var lastSpeedDistanceKm = Double.NaN
+    private var trafficLightStarted = false
 
     private val speedListener = object : MySpeedMonitor.Listener {
         override fun onSpeedChanged(speedKmh: Float) {
+            // 车速 / 总距离 / 红绿灯全部隐藏时不需要向界面推送数据。
+            if (!shouldRefreshDrivingData) return
             val distance = TrafficLightManager.getDistanceKm()
             if (speedKmh == lastSpeedKmh && distance == lastSpeedDistanceKm) {
                 return
             }
             lastSpeedKmh = speedKmh
             lastSpeedDistanceKm = distance
-            updateTrafficPolling(speedKmh)
+            if (needTrafficLightManager) {
+                updateTrafficPolling(speedKmh)
+            }
             workerHandler.post {
                 notifyListener {
                     onSpeedChanged(speedKmh, distance)
@@ -136,10 +141,29 @@ class DesktopMonitorManager(
         }
     }
 
+    /** CPU / 内存 / 温度是否至少有一项需要显示。 */
+    private val shouldRefreshPerformance: Boolean
+        get() = preferences.topBarShowCpu || preferences.topBarShowMemory ||
+                preferences.topBarShowTemperature
+
+    /** 天气是否显示。 */
+    private val shouldRefreshWeather: Boolean
+        get() = preferences.topBarShowWeather
+
+    /** 当前时速 / 总距离 / 红绿灯是否至少有一项需要显示。 */
+    private val shouldRefreshDrivingData: Boolean
+        get() = preferences.topBarShowSpeed || preferences.topBarShowDistance ||
+                preferences.topBarShowTrafficLight
+
+    /** 总距离来自红绿灯管理器，红绿灯或总距离显示时才需要启动它。 */
+    private val needTrafficLightManager: Boolean
+        get() = preferences.topBarShowDistance || preferences.topBarShowTrafficLight
+
     private val statusTask = object : Runnable {
         override fun run() {
             if (!running) return
             refreshStatus()
+            reconcileOptionalTasks()
             val delay = if (preferences.topBarVisible) {
                 STATUS_REFRESH_MS
             } else {
@@ -182,6 +206,31 @@ class DesktopMonitorManager(
         }
     }
 
+    /**
+     * 按当前设置启停可选的周期任务。
+     * 正常情况下页面恢复时 start() 会重新评估；这里兜底处理运行期间设置变化的情况。
+     */
+    private fun reconcileOptionalTasks() {
+        if (shouldRefreshWeather) {
+            if (weatherTask == null) scheduleWeather(0L)
+        } else {
+            weatherTask?.let { workerHandler.removeCallbacks(it) }
+            weatherTask = null
+        }
+
+        if (needTrafficLightManager) {
+            TrafficLightManager.setLightPollingEnabled(preferences.topBarShowTrafficLight)
+            if (!trafficLightStarted) {
+                startTrafficLightUpdates()
+            }
+        } else if (trafficLightStarted) {
+            trafficPauseRunnable?.let { workerHandler.removeCallbacks(it) }
+            trafficPauseRunnable = null
+            TrafficLightManager.stop()
+            trafficLightStarted = false
+        }
+    }
+
     /** 车辆停车 60 秒后暂停红绿灯轮询；行驶时立即恢复。红灯短停不会暂停。 */
     private fun updateTrafficPolling(speedKmh: Float) {
         if (speedKmh > TRAFFIC_MOVING_SPEED_KMH) {
@@ -209,22 +258,31 @@ class DesktopMonitorManager(
             workerHandler.postDelayed(statusTask, STATUS_REFRESH_MS)
 
             startGnssUpdates()
-            startTrafficLightUpdates()
+            if (needTrafficLightManager) {
+                TrafficLightManager.setLightPollingEnabled(preferences.topBarShowTrafficLight)
+                startTrafficLightUpdates()
+            }
             MySpeedMonitor.start(appContext)
             MySpeedMonitor.addListener(speedListener)
-            updateTrafficPolling(MySpeedMonitor.currentSpeedKmh)
-            notifyListener {
-                onSpeedChanged(
-                    MySpeedMonitor.currentSpeedKmh,
-                    TrafficLightManager.getDistanceKm()
-                )
+            if (needTrafficLightManager) {
+                updateTrafficPolling(MySpeedMonitor.currentSpeedKmh)
+            }
+            if (shouldRefreshDrivingData) {
+                notifyListener {
+                    onSpeedChanged(
+                        MySpeedMonitor.currentSpeedKmh,
+                        TrafficLightManager.getDistanceKm()
+                    )
+                }
             }
 
             workerHandler.postDelayed(lyricTask, LYRIC_SYNC_INTERVAL_MS)
             workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
             workerHandler.postDelayed(eyeCareTask, EYE_CARE_REFRESH_MS)
-            requestCurrentLocation()
-            scheduleWeather(0L)
+            if (shouldRefreshWeather) {
+                requestCurrentLocation()
+                scheduleWeather(0L)
+            }
         }
     }
 
@@ -245,6 +303,7 @@ class DesktopMonitorManager(
             stopGnssUpdates()
             MySpeedMonitor.removeListener(speedListener)
             TrafficLightManager.stop()
+            trafficLightStarted = false
         }
     }
 
@@ -263,10 +322,15 @@ class DesktopMonitorManager(
             if (!running) return@post
             refreshStatus()
             startGnssUpdates()
-            startTrafficLightUpdates()
+            if (needTrafficLightManager) {
+                TrafficLightManager.setLightPollingEnabled(preferences.topBarShowTrafficLight)
+                startTrafficLightUpdates()
+            }
             MySpeedMonitor.start(appContext)
-            requestCurrentLocation()
-            scheduleWeather(0L)
+            if (shouldRefreshWeather) {
+                requestCurrentLocation()
+                scheduleWeather(0L)
+            }
         }
     }
 
@@ -277,20 +341,27 @@ class DesktopMonitorManager(
         if (!preferences.topBarVisible) return
         val now = Date()
         val time = clockFormat.format(now)
-        val date = dateFormat.format(now)
+        // 日期默认不显示，隐藏时不做格式化。
+        val date = if (preferences.topBarShowDate) dateFormat.format(now) else ""
         val connectivity = readConnectivity()
-        val performance = performanceMonitor.sample()
+        val performanceEnabled = shouldRefreshPerformance
+        val performanceStatus = if (performanceEnabled) {
+            val performance = performanceMonitor.sample()
+            PerformanceStatus(
+                cpuPercent = performance.cpuPercent,
+                memoryPercent = performance.memoryPercent,
+                temperatureC = performance.temperatureC?.roundToInt()?.coerceIn(0, 100)
+            )
+        } else {
+            lastPerformanceStatus
+        }
         val battery = readBattery()
-        val performanceStatus = PerformanceStatus(
-            cpuPercent = performance.cpuPercent,
-            memoryPercent = performance.memoryPercent,
-            temperatureC = performance.temperatureC?.roundToInt()?.coerceIn(0, 100)
-        )
 
         val clock = time to date
         val clockChanged = clock != lastClock
         val connectivityChanged = connectivity != lastConnectivity
-        val performanceChanged = performanceStatus != lastPerformanceStatus
+        val performanceChanged =
+            performanceEnabled && performanceStatus != lastPerformanceStatus
         val batteryChanged = battery != lastBattery
         if (!clockChanged && !connectivityChanged &&
             !performanceChanged && !batteryChanged
@@ -299,13 +370,15 @@ class DesktopMonitorManager(
         }
         lastClock = clock
         lastConnectivity = connectivity
-        lastPerformanceStatus = performanceStatus
+        if (performanceEnabled) {
+            lastPerformanceStatus = performanceStatus
+        }
         lastBattery = battery
 
         notifyListener {
             if (clockChanged) onClockChanged(time, date)
             if (connectivityChanged) onConnectivityChanged(connectivity)
-            if (performanceChanged) onPerformanceChanged(performanceStatus)
+            if (performanceChanged) onPerformanceChanged(performanceStatus ?: PerformanceStatus())
             if (batteryChanged) onBatteryChanged(battery)
         }
     }
@@ -510,7 +583,7 @@ class DesktopMonitorManager(
     }
 
     private fun scheduleWeather(delayMs: Long) {
-        if (!running) return
+        if (!running || !shouldRefreshWeather) return
         weatherTask?.let { workerHandler.removeCallbacks(it) }
         val task = Runnable { fetchWeather() }
         weatherTask = task
@@ -518,7 +591,7 @@ class DesktopMonitorManager(
     }
 
     private fun fetchWeather() {
-        if (!running || weatherLoading) return
+        if (!running || weatherLoading || !shouldRefreshWeather) return
         weatherLoading = true
         LocationProvider.getLastKnown(appContext)?.let { currentCoordinates = it }
         val latitude = currentCoordinates.latitude
@@ -527,7 +600,7 @@ class DesktopMonitorManager(
             val weather = WeatherRepository.fetchCurrent(appContext, latitude, longitude)
             workerHandler.post {
                 weatherLoading = false
-                if (!running) return@post
+                if (!running || !shouldRefreshWeather) return@post
                 if (weather != null) {
                     lastWeather = weather
                     notifyListener { onWeatherChanged(weather) }
@@ -545,6 +618,7 @@ class DesktopMonitorManager(
     // ------------------------------------------------------------ 红绿灯
 
     private fun startTrafficLightUpdates() {
+        trafficLightStarted = true
         TrafficLightManager.start(appContext, workerHandler) { state ->
             workerHandler.post {
                 notifyListener { onTrafficLightChanged(state) }
