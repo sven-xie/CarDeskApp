@@ -2,6 +2,8 @@ package com.sven.cardesk
 
 import android.app.Application
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.log.BuglyCrashReporter
+import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.ui.helper.AppForegroundTracker
 import com.sven.cardesk.utils.LifecycleUtils
@@ -17,6 +19,11 @@ class MyApplication : Application() {
         LifecycleUtils.init(this)
         AppForegroundTracker.init(this)
         AppLog.init(this)
+        // 隐私协议同意后，每次进程启动都尽早注册崩溃处理器，
+        // 避免只在 StartActivity 流程中初始化而漏掉启动阶段 / 二次启动的崩溃。
+        if (PrivacyConsent.isAgreed(this)) {
+            BuglyCrashReporter.init(this)
+        }
         ThemeController.applyFixedDarkTheme()
         AppLog.logI("MyApplication 基础初始化完成")
     }

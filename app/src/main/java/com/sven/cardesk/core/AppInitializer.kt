@@ -6,12 +6,12 @@ import com.sven.cardesk.account.WeChatAuthManager
 import com.sven.cardesk.core.location.MySpeedMonitor
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.log.BuglyCrashReporter
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.userservice.UserServiceClient
-import com.tencent.bugly.crashreport.CrashReport
 import com.umeng.analytics.MobclickAgent
 import com.umeng.commonsdk.UMConfigure
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +32,8 @@ object AppInitializer {
         if (!PrivacyConsent.canInitialize(appContext, "AppInitializer")) return
         if (!initialized.compareAndSet(false, true)) return
         AppLog.logI("AppInitializer 开始初始化")
+        // 崩溃上报最先初始化，保证后续 SDK / 定位 / OCR 等初始化过程中的异常也能被捕获。
+        BuglyCrashReporter.init(appContext)
         HiddenApiAccess.allow()
         // 启动常驻特权服务进程，供 ShizukuBinderWrapper / UserService 使用。
         MySuperServerClient.startAsync(appContext)
@@ -40,25 +42,10 @@ object AppInitializer {
         AnalyticsTracker.init(appContext)
         // 在后台预热已安装应用缓存，使下次启动时快捷启动栏可以直接从磁盘渲染。
         AppRepository.get(appContext).warmUp()
-        initBugly(appContext)
         initUmeng(appContext)
         WeChatAuthManager.init(appContext)
         MySpeedMonitor.start(appContext)
         AppLog.logI("AppInitializer 初始化完成（用户已同意隐私协议）")
-    }
-
-    private fun initBugly(context: Context) {
-        if (BuildConfig.DEBUG) {
-            AppLog.logI("AppInitializer 调试包跳过 Bugly 初始化")
-            return
-        }
-        runCatching {
-            CrashReport.initCrashReport(context, "6e2599c461", false)
-        }.onSuccess {
-            AppLog.logI("AppInitializer Bugly 初始化成功")
-        }.onFailure {
-            AppLog.logW("AppInitializer Bugly 初始化失败：${it.message}")
-        }
     }
 
     private fun initUmeng(context: Context) {

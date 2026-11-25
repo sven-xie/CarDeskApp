@@ -49,6 +49,12 @@ android {
         versionCode = 3
         versionName = "1.0.2"
 
+        // Bugly AppID：默认使用车小伴已注册的 AppID，可在 local.properties 用 bugly.appId 覆盖。
+        buildConfigField(
+            "String",
+            "BUGLY_APP_ID",
+            "\"${localProperties.getProperty("bugly.appId", "6e2599c461")}\""
+        )
         buildConfigField("String", "MAIL_SMTP_HOST", "\"${mailConfig("mail.smtp.host")}\"")
         buildConfigField("String", "MAIL_SMTP_PORT", "\"${mailConfig("mail.smtp.port")}\"")
         buildConfigField("String", "MAIL_FROM", "\"${mailConfig("mail.from")}\"")

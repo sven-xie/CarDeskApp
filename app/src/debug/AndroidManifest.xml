@@ -8,5 +8,15 @@
                 <action android:name="com.sven.cardesk.DEBUG_TTS" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.sven.cardesk.debug.CrashDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_CRASH_JAVA" />
+                <action android:name="com.sven.cardesk.DEBUG_CRASH_NATIVE" />
+                <action android:name="com.sven.cardesk.DEBUG_CRASH_ANR" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
