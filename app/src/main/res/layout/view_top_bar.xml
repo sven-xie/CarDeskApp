@@ -144,7 +144,7 @@
                 android:layout_marginHorizontal="6dp"
                 android:background="@color/divider" />
 
-            <TextView
+            <com.sven.cardesk.widget.StrokeTextView
                 android:id="@+id/topTrafficDistance"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -154,7 +154,14 @@
                 android:text="@string/top_traffic_light_distance_no_data"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="90dp"
+                app:autoSizeMinTextSize="10dp"
+                app:autoSizeTextType="uniform"
+                app:fillColor="@color/text_primary"
+                app:strokeColor="@color/white"
+                app:strokeEnabled="true"
+                app:strokeWidth="0.5dp" />
 
             <FrameLayout
                 android:id="@+id/topTrafficLeftBg"
@@ -174,7 +181,7 @@
                     app:tint="@color/white" />
             </FrameLayout>
 
-            <TextView
+            <com.sven.cardesk.widget.StrokeTextView
                 android:id="@+id/topTrafficLeftCountdown"
                 android:layout_width="18dp"
                 android:layout_height="16dp"
@@ -186,7 +193,14 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                tools:text="15" />
+                app:autoSizeMaxTextSize="90dp"
+                app:autoSizeMinTextSize="10dp"
+                app:autoSizeTextType="uniform"
+                app:fillColor="@color/text_primary"
+                app:strokeColor="@color/white"
+                app:strokeEnabled="true"
+                app:strokeWidth="0.5dp"
+                tools:text="20" />
 
             <FrameLayout
                 android:id="@+id/topTrafficStraightBg"
@@ -206,7 +220,7 @@
                     app:tint="@color/white" />
             </FrameLayout>
 
-            <TextView
+            <com.sven.cardesk.widget.StrokeTextView
                 android:id="@+id/topTrafficStraightCountdown"
                 android:layout_width="18dp"
                 android:layout_height="16dp"
@@ -218,7 +232,14 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                tools:text="15" />
+                app:autoSizeMaxTextSize="90dp"
+                app:autoSizeMinTextSize="10dp"
+                app:autoSizeTextType="uniform"
+                app:fillColor="@color/text_primary"
+                app:strokeColor="@color/white"
+                app:strokeEnabled="true"
+                app:strokeWidth="0.5dp"
+                tools:text="20" />
 
             <FrameLayout
                 android:id="@+id/topTrafficRightBg"
@@ -238,7 +259,7 @@
                     app:tint="@color/white" />
             </FrameLayout>
 
-            <TextView
+            <com.sven.cardesk.widget.StrokeTextView
                 android:id="@+id/topTrafficRightCountdown"
                 android:layout_width="18dp"
                 android:layout_height="16dp"
@@ -250,7 +271,14 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                tools:text="15" />
+                app:autoSizeMaxTextSize="90dp"
+                app:autoSizeMinTextSize="10dp"
+                app:autoSizeTextType="uniform"
+                app:fillColor="@color/text_primary"
+                app:strokeColor="@color/white"
+                app:strokeEnabled="true"
+                app:strokeWidth="0.5dp"
+                tools:text="20" />
 
             <View
                 android:layout_width="0dp"

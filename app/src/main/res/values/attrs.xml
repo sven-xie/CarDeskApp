@@ -7,4 +7,15 @@
     <declare-styleable name="GlassView">
         <attr name="glassCornerRadius" format="dimension" />
     </declare-styleable>
+
+    <declare-styleable name="StrokeTextView">
+        <!-- 描边宽度 -->
+        <attr name="strokeWidth" format="dimension" />
+        <!-- 描边颜色 -->
+        <attr name="strokeColor" format="color" />
+        <!-- 填充颜色（实体颜色） -->
+        <attr name="fillColor" format="color" />
+        <!-- 是否启用描边 -->
+        <attr name="strokeEnabled" format="boolean" />
+    </declare-styleable>
 </resources>
