@@ -41,6 +41,7 @@ class AboutSettingsHelper(
         setupTestServerSetting()
 
         binding.checkUpdateButton.setOnClickListener { checkForUpdate() }
+        binding.betaUpdateButton.setOnClickListener { confirmBetaUpdate() }
         binding.feedbackButton.setOnClickListener {
             AnalyticsTracker.track("about_feedback_click")
             activity.startActivity(Intent(activity, FeedbackActivity::class.java))
@@ -166,6 +167,60 @@ class AboutSettingsHelper(
                 }
             }
             binding.checkUpdateButton.isEnabled = true
+        }
+    }
+
+    /**
+     * 内测更新入口：先提示内测版本风险，用户确认后再检查内测版本。
+     * 字段来源：my_car_config.update 的 bateVersionCode / bateDownloadUrl / bateChangelog。
+     */
+    private fun confirmBetaUpdate() {
+        AnalyticsTracker.track("about_beta_update_click")
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.about_beta_update_warning_title),
+                message = activity.getString(R.string.about_beta_update_warning_message),
+                cancelText = activity.getString(R.string.about_beta_update_cancel),
+                confirmText = activity.getString(R.string.about_beta_update_continue)
+            ),
+            onConfirm = { checkBetaUpdate() }
+        )
+    }
+
+    private fun checkBetaUpdate() {
+        AnalyticsTracker.track("about_beta_update_check")
+        AppLog.logI("SettingsActivity 开始手动检查内测版本更新")
+        toast(activity.getString(R.string.about_beta_update_checking))
+        binding.betaUpdateButton.isEnabled = false
+        activity.lifecycleScope.launch {
+            val result = AppUpdatePrompt.checkAndPrompt(activity, manual = true, beta = true)
+            updateLastUpdateText()
+            when (result) {
+                AppUpdatePrompt.Result.NO_UPDATE -> {
+                    toast(activity.getString(R.string.about_beta_update_latest))
+                    AnalyticsTracker.track(
+                        "about_beta_update_result",
+                        mapOf("result" to "latest")
+                    )
+                }
+
+                AppUpdatePrompt.Result.FAILED -> {
+                    toast(activity.getString(R.string.about_beta_update_failed))
+                    AnalyticsTracker.track(
+                        "about_beta_update_result",
+                        mapOf("result" to "failed")
+                    )
+                }
+
+                AppUpdatePrompt.Result.PROMPTED -> {
+                    AnalyticsTracker.track(
+                        "about_beta_update_result",
+                        mapOf("result" to "prompted")
+                    )
+                }
+            }
+            binding.betaUpdateButton.isEnabled = true
         }
     }
 

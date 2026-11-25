@@ -33,12 +33,13 @@ object AppUpdatePrompt {
 
     suspend fun checkAndPrompt(
         activity: FragmentActivity,
-        manual: Boolean = false
+        manual: Boolean = false,
+        beta: Boolean = false
     ): Result {
         val context = activity.applicationContext
         val preferences = DesktopPreferences(context)
         val current = UpdateRepository.currentVersionCode(context)
-        val check = UpdateRepository.check(context)
+        val check = UpdateRepository.check(context, beta)
         preferences.lastUpdateCheckAt = System.currentTimeMillis()
 
         val info = when (check) {
@@ -60,7 +61,7 @@ object AppUpdatePrompt {
             return Result.NO_UPDATE
         }
         val force = isForce(info, current)
-        if (!force && !manual && preferences.ignoredUpdateVersion == remote) {
+        if (!force && !beta && !manual && preferences.ignoredUpdateVersion == remote) {
             AppLog.logI("AppUpdatePrompt 用户已忽略版本 $remote，本次不再提示")
             return Result.NO_UPDATE
         }
@@ -84,13 +85,23 @@ object AppUpdatePrompt {
         updateDialog?.dismissSafely()
 
         val versionLabel = info.versionCode.toString()
+        val titleRes = if (info.beta) {
+            R.string.update_beta_dialog_title
+        } else {
+            R.string.update_dialog_title
+        }
         val callbacks = object : UpdateDialog.Callbacks {
             override fun onLater() {
                 if (force) return
-                preferences.ignoredUpdateVersion = info.versionCode
+                if (!info.beta) {
+                    preferences.ignoredUpdateVersion = info.versionCode
+                }
                 AnalyticsTracker.track(
                     "app_update_ignore",
-                    mapOf("version" to info.versionCode)
+                    mapOf(
+                        "version" to info.versionCode,
+                        "beta" to info.beta
+                    )
                 )
                 clearPendingInstall(deleteFile = true)
                 dismissUpdateDialog()
@@ -120,7 +131,7 @@ object AppUpdatePrompt {
 
         val dialog = UpdateDialog(
             context = activity,
-            dialogTitle = activity.getString(R.string.update_dialog_title, versionLabel),
+            dialogTitle = activity.getString(titleRes, versionLabel),
             dialogMessage = buildMessage(activity, info, force),
             force = force,
             callbacks = callbacks
@@ -328,7 +339,9 @@ object AppUpdatePrompt {
         force: Boolean
     ): CharSequence {
         val builder = StringBuilder()
-        if (force) {
+        if (info.beta) {
+            builder.append(activity.getString(R.string.update_beta_hint)).append("\n\n")
+        } else if (force) {
             builder.append(activity.getString(R.string.update_force_hint)).append("\n\n")
         }
         info.changelog?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -338,7 +351,12 @@ object AppUpdatePrompt {
             builder.append(activity.getString(R.string.update_file_size, it)).append('\n')
         }
         if (!force) {
-            builder.append(activity.getString(R.string.update_optional_hint))
+            builder.append(
+                activity.getString(
+                    if (info.beta) R.string.update_beta_optional_hint
+                    else R.string.update_optional_hint
+                )
+            )
         }
         return builder.toString().trim()
     }

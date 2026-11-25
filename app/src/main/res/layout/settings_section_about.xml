@@ -78,6 +78,22 @@
                 app:strokeColor="@color/card_stroke" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/betaUpdateButton"
+                style="@style/Widget.MyCarDesk.Button.Outlined"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="@string/about_beta_update"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                app:cornerRadius="@dimen/button_corner_radius"
+                app:strokeColor="@color/card_stroke" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/feedbackButton"
                 style="@style/Widget.MyCarDesk.Button.Outlined"
                 android:layout_width="0dp"

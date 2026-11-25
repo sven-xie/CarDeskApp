@@ -405,6 +405,14 @@
     <string name="settings_test_server_saved">测试服务器已保存，重启 APP 后生效</string>
     <string name="settings_test_server_hint">例如：192.168.1.10 或 192.168.1.10:8090</string>
     <string name="about_check_update">检查更新</string>
+    <string name="about_beta_update">内测版本更新</string>
+    <string name="about_beta_update_warning_title">内测版本提示</string>
+    <string name="about_beta_update_warning_message">内测版本尚不稳定，可能存在功能异常、闪退或数据丢失的风险，建议优先使用稳定版本。\n\n除非开发者明确建议你升级，否则请不要更新内测版本。</string>
+    <string name="about_beta_update_continue">继续检查</string>
+    <string name="about_beta_update_cancel">使用稳定版</string>
+    <string name="about_beta_update_checking">正在检查内测版本…</string>
+    <string name="about_beta_update_latest">当前没有可用的内测版本</string>
+    <string name="about_beta_update_failed">检查内测版本失败，请稍后重试</string>
     <string name="about_feedback">建议与反馈</string>
     <string name="about_how_to">怎么用</string>
     <string name="about_last_update">上次检查更新：%1$s</string>
@@ -426,6 +434,9 @@
     <string name="about_update_found">发现新版本，正在下载安装…</string>
     <string name="about_update_failed">检查更新失败，请稍后重试</string>
     <string name="update_dialog_title">发现新版本 v%1$s</string>
+    <string name="update_beta_dialog_title">发现内测版本 v%1$s</string>
+    <string name="update_beta_hint">这是内测版本，稳定性无法保证：可能出现功能异常、闪退或数据丢失。除非开发者建议你更新，否则请继续使用稳定版本。</string>
+    <string name="update_beta_optional_hint">内测版本仅用于体验与问题验证，请谨慎更新；更新过程中请勿关闭设备。</string>
     <string name="update_now">立即更新</string>
     <string name="update_later">稍后更新</string>
     <string name="update_failed">更新失败，请稍后重试</string>

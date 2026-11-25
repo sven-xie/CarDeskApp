@@ -25,40 +25,53 @@ object UpdateRepository {
         object Failed : CheckResult()
     }
 
-    suspend fun check(context: Context): CheckResult = withContext(Dispatchers.IO) {
-        AppLog.logI("UpdateRepository 开始检查更新")
-        val config = MemberRepository.loadConfig() ?: run {
-            AppLog.logW("UpdateRepository 读取 my_car_config 失败")
-            return@withContext CheckResult.Failed
-        }
-        val update = config.update
-        if (update == null) {
-            AppLog.logI("UpdateRepository 服务端未配置 update 节点")
-            return@withContext CheckResult.NotConfigured
-        }
-        if (update.versionCode <= 0L) {
-            AppLog.logI("UpdateRepository 服务端未配置有效版本号")
-            return@withContext CheckResult.NotConfigured
-        }
-        val downloadUrl = update.downloadUrl?.trim().orEmpty()
-        if (downloadUrl.isEmpty()) {
-            AppLog.logW("UpdateRepository 新版本缺少下载地址，忽略本次更新")
-            return@withContext CheckResult.NotConfigured
-        }
-        AppLog.logI(
-            "UpdateRepository 更新配置：versionCode=${update.versionCode} " +
-                    "forceVersionCode=${update.forceVersionCode}"
-        )
-        CheckResult.Available(
-            UpdateInfo(
-                versionCode = update.versionCode,
-                downloadUrl = downloadUrl,
-                changelog = update.changelog,
-                fileSize = update.fileSize,
-                forceVersionCode = update.forceVersionCode,
+    /**
+     * 读取更新配置。
+     *
+     * @param beta true 时读取内测版本字段（bateVersionCode / bateDownloadUrl / bateChangelog），
+     *             内测版本不强制更新，也不展示安装包大小。
+     */
+    suspend fun check(context: Context, beta: Boolean = false): CheckResult =
+        withContext(Dispatchers.IO) {
+            val tag = if (beta) "内测版本" else "更新"
+            AppLog.logI("UpdateRepository 开始检查$tag")
+            val config = MemberRepository.loadConfig() ?: run {
+                AppLog.logW("UpdateRepository 读取 my_car_config 失败")
+                return@withContext CheckResult.Failed
+            }
+            val update = config.update
+            if (update == null) {
+                AppLog.logI("UpdateRepository 服务端未配置 update 节点")
+                return@withContext CheckResult.NotConfigured
+            }
+            val versionCode = if (beta) update.bateVersionCode else update.versionCode
+            if (versionCode <= 0L) {
+                AppLog.logI("UpdateRepository 服务端未配置有效${tag}号")
+                return@withContext CheckResult.NotConfigured
+            }
+            val downloadUrl = (if (beta) update.bateDownloadUrl else update.downloadUrl)
+                ?.trim()
+                .orEmpty()
+            if (downloadUrl.isEmpty()) {
+                AppLog.logW("UpdateRepository ${tag}缺少下载地址，忽略本次检查")
+                return@withContext CheckResult.NotConfigured
+            }
+            val forceVersionCode = if (beta) 0L else update.forceVersionCode
+            AppLog.logI(
+                "UpdateRepository ${tag}配置：versionCode=$versionCode " +
+                        "forceVersionCode=$forceVersionCode beta=$beta"
             )
-        )
-    }
+            CheckResult.Available(
+                UpdateInfo(
+                    versionCode = versionCode,
+                    downloadUrl = downloadUrl,
+                    changelog = if (beta) update.bateChangelog else update.changelog,
+                    fileSize = if (beta) null else update.fileSize,
+                    forceVersionCode = forceVersionCode,
+                    beta = beta,
+                )
+            )
+        }
 
     fun currentVersionCode(context: Context): Long {
         @Suppress("DEPRECATION")

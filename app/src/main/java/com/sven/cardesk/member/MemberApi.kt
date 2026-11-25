@@ -66,6 +66,9 @@ data class UpdateConfigInfo(
     val changelog: String? = null,
     val forceVersionCode: Long = 0,
     val fileSize: String? = null,
+    val bateVersionCode: Long = 0,
+    val bateDownloadUrl: String? = null,
+    val bateChangelog: String? = null,
 ) : BaseBean()
 
 data class MemberPrice(
