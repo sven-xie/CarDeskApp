@@ -173,11 +173,12 @@
 
                 <ImageView
                     android:id="@+id/topTrafficLeftIcon"
-                    android:layout_width="11dp"
-                    android:layout_height="11dp"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/top_traffic_left"
-                    android:src="@drawable/ic_traffic_arrow_left"
+                    android:rotation="90"
+                    android:src="@drawable/ic_traffic_arrow_down"
                     app:tint="@color/white" />
             </FrameLayout>
 
@@ -216,7 +217,8 @@
                     android:layout_height="11dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/top_traffic_straight"
-                    android:src="@drawable/ic_traffic_arrow_straight"
+                    android:rotation="180"
+                    android:src="@drawable/ic_traffic_arrow_down"
                     app:tint="@color/white" />
             </FrameLayout>
 
@@ -255,7 +257,8 @@
                     android:layout_height="11dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/top_traffic_right"
-                    android:src="@drawable/ic_traffic_arrow_right"
+                    android:rotation="-90"
+                    android:src="@drawable/ic_traffic_arrow_down"
                     app:tint="@color/white" />
             </FrameLayout>
 
