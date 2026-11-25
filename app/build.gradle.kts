@@ -36,8 +36,8 @@ fun signingValue(key: String): String? =
     keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
 /** 版本号，同时用于 APK 产物命名。 */
-val versionCode = 102
-val appVersionName = "1.0.2"
+val appVersionCode = 104
+val appVersionName = "1.0.4"
 
 val releaseSigningConfigured =
     listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
@@ -53,7 +53,7 @@ android {
         applicationId = "com.sven.cardesk"
         minSdk = 29
         targetSdk = 29
-        versionCode = versionCode
+        versionCode = appVersionCode
         versionName = appVersionName
 
         // Bugly AppID：默认使用车小伴已注册的 AppID，可在 local.properties 用 bugly.appId 覆盖。
@@ -203,7 +203,7 @@ androidComponents {
 listOf("Debug" to "debug", "Release" to "release").forEach { (variant, dirName) ->
     val actualDir = layout.buildDirectory.dir("outputs/apk/$dirName").get().asFile
     val sourceFileName = "app-$dirName.apk"
-    val versionName = appVersionName
+    val versionName = appVersionCode
     val namingTask = tasks.register("name${variant}Apk") {
         doLast {
             val source = actualDir.resolve(sourceFileName)
