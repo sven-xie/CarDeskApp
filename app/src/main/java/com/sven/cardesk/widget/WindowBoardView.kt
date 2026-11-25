@@ -56,7 +56,7 @@ class WindowBoardView @JvmOverloads constructor(
         clipChildren = false
         isNestedScrollingEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        setPadding(dp(8), dp(2), dp(8), dp(2))
+        setPadding(dp(4), 0, dp(4), 0)
     }
     private val resizeDecoration = ResizeDecoration()
     private val resizeTouchListener = ResizeTouchListener()
@@ -940,7 +940,7 @@ class WindowBoardView @JvmOverloads constructor(
 
             val normalized = normalize(ratios, state.itemCount)
             val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
-            val gap = dp(10)
+            val gap = dp(6)
             // 窗口高度由用户设置决定；宽度按同一个高度基准换算，保持宽高比。
             val windowHeight = (availableHeight * windowHeightRatio)
                 .roundToInt()
@@ -1208,7 +1208,7 @@ class WindowBoardView @JvmOverloads constructor(
 
         override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (fullscreenIndex != null || parent.childCount == 0) return
-            val gap = dpFloat(10f)
+            val gap = dpFloat(6f)
             val length = min(
                 (if (orientationVertical) parent.width else parent.height) * 0.32f,
                 dpFloat(52f)
@@ -1230,7 +1230,7 @@ class WindowBoardView @JvmOverloads constructor(
                     paint.color = ContextCompat.getColor(context, R.color.text_secondary)
                     paint.alpha = 255
                 }
-                val thickness = if (active) dpFloat(5f) else dpFloat(5f)
+                val thickness = dpFloat(4f)
                 if (orientationVertical) {
                     val x = parent.width / 2f
                     val y = (child.bottom + gap / 2f).coerceAtMost(parent.height - dpFloat(2f))
@@ -1265,8 +1265,8 @@ class WindowBoardView @JvmOverloads constructor(
 
         fun findResizeIndex(x: Float, y: Float): Int {
             if (fullscreenIndex != null) return -1
-            val gap = dpFloat(10f)
-            val hit = dpFloat(8f)
+            val gap = dpFloat(6f)
+            val hit = dpFloat(6f)
             val length = min(
                 (if (orientationVertical) recycler.width else recycler.height) * 0.32f,
                 dpFloat(52f)
