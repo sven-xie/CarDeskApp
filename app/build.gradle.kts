@@ -1,3 +1,6 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.Properties
 
 plugins {
@@ -32,6 +35,10 @@ val HUAWEI_ASR_DEFAULT_API_KEY =
 fun signingValue(key: String): String? =
     keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
+/** 版本号，同时用于 APK 产物命名。 */
+val versionCode = 102
+val appVersionName = "1.0.2"
+
 val releaseSigningConfigured =
     listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
         .all { signingValue(it) != null }
@@ -46,8 +53,8 @@ android {
         applicationId = "com.sven.cardesk"
         minSdk = 29
         targetSdk = 29
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = versionCode
+        versionName = appVersionName
 
         // Bugly AppID：默认使用车小伴已注册的 AppID，可在 local.properties 用 bugly.appId 覆盖。
         buildConfigField(
@@ -78,6 +85,11 @@ android {
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 车机端只需要 64 位 ARM，仅打入 arm64-v8a，减小安装包体积。
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -114,10 +126,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            ndk {
-                // 这里要加上，否则 debug 包会出问题；后面三个为可选，x86 建议加上不然部分模拟器会报错
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            }
         }
 
         release {
@@ -139,10 +147,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            ndk {
-                // 这里要加上，否则 debug 包会出问题；后面三个为可选，x86 建议加上不然部分模拟器会报错
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            }
         }
     }
     compileOptions {
@@ -188,6 +192,35 @@ androidComponents {
             .dir("generated/data_binding_base_class_source_out/${variant.name}/out")
             .get().asFile
         variant.sources.java?.addStaticSourceDirectory(generatedDir.absolutePath)
+    }
+}
+
+/**
+ * APK 产物命名：CarDeskApp_版本号_日期.apk（日期格式 MMDDHHmm）。
+ * 在打包任务结束后复制一份命名产物，配置缓存命中时也能拿到本次构建时间。
+ * 保留 AGP 默认的 app-*.apk，避免影响安装 / 调试任务。
+ */
+listOf("Debug" to "debug", "Release" to "release").forEach { (variant, dirName) ->
+    val actualDir = layout.buildDirectory.dir("outputs/apk/$dirName").get().asFile
+    val sourceFileName = "app-$dirName.apk"
+    val versionName = appVersionName
+    val namingTask = tasks.register("name${variant}Apk") {
+        doLast {
+            val source = actualDir.resolve(sourceFileName)
+            if (!source.exists()) return@doLast
+            val stamp = SimpleDateFormat("MMddHHmm", Locale.US).format(Date())
+            actualDir.listFiles { file ->
+                file.isFile && file.extension == "apk" && file.name.startsWith("CarDeskApp_")
+            }?.forEach { it.delete() }
+            val target = actualDir.resolve("CarDeskApp_${versionName}_${stamp}.apk")
+            source.copyTo(target, overwrite = true)
+            println("APK 产物：${target.absolutePath}")
+        }
+    }
+    tasks.configureEach {
+        if (name == "package$variant") {
+            finalizedBy(namingTask)
+        }
     }
 }
 
