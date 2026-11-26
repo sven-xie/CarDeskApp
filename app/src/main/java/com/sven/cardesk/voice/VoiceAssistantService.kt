@@ -337,7 +337,7 @@ class VoiceAssistantService : Service() {
             if (state == State.WAKING) {
                 startCommand()
             }
-        }, 800)
+        }, 500)
     }
 
     // ---------------------------------------------------------------- 在线指令识别

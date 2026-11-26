@@ -283,7 +283,7 @@ object MyMediaTTSHelper {
     }
 
     private fun rawResFor(type: String, text: String): Int = when (type) {
-        TYPE_ASSISTANT_WAKE -> R.raw.xiao_ban_echo
+        TYPE_ASSISTANT_WAKE -> R.raw.xiao_ban_echo_1
         TYPE_NEW_ORDER -> R.raw.robot_order_tts_new_order
         TYPE_ONLINE_ERROR -> R.raw.robot_order_tts_online_error
         TYPE_OFFLINE_ERROR -> R.raw.robot_order_tts_offline_error
