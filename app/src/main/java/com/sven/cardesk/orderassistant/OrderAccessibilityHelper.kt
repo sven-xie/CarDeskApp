@@ -26,6 +26,9 @@ object OrderAccessibilityHelper {
     /** 防止引擎启动、设置页、语音指令同时触发多次开启流程。 */
     private val enabling = AtomicBoolean(false)
 
+    /** 每个进程只做一次“设置已开启但服务未绑定”的补偿重绑，避免死循环。 */
+    private val rebindChecked = AtomicBoolean(false)
+
     /** superServer 不可用时避免每次 refresh 都重新等待一次连接超时。 */
     @Volatile
     private var lastAttemptAt = 0L
@@ -70,10 +73,15 @@ object OrderAccessibilityHelper {
     }
 
     fun ensureEnabled(context: Context) {
-        if (isEnabled(context)) return
         val appContext = context.applicationContext
+        if (isEnabled(appContext)) {
+            // 设置项已开启，但覆盖安装 / 强杀后系统可能没有重新绑定服务。
+            scheduleRebindCheckIfNeeded(appContext)
+            return
+        }
         if (hasWriteSecureSettings(appContext)) {
             applySecureSettings(appContext)
+            scheduleRebindCheckIfNeeded(appContext)
             return
         }
         // 普通安装没有 WRITE_SECURE_SETTINGS：交给 superServer（shell/root）处理。
@@ -86,6 +94,7 @@ object OrderAccessibilityHelper {
             try {
                 if (tryEnableViaSuperServer(appContext)) {
                     AppLog.logI("OrderAccessibilityHelper 已通过 superServer 开启无障碍服务")
+                    scheduleRebindCheckIfNeeded(appContext)
                 } else {
                     AppLog.logI(
                         "OrderAccessibilityHelper 无法自动开启无障碍服务" +
@@ -101,6 +110,94 @@ object OrderAccessibilityHelper {
             isDaemon = true
             start()
         }
+    }
+
+    /**
+     * Android 在 APP 覆盖安装 / force-stop 时可能先把无障碍进程标记为 bad，
+     * 之后即使设置项仍是开启状态也不会再发起绑定。这里延迟检查一次：
+     * 服务仍未连上就重新挂一下自己的组件，触发系统重新绑定。
+     */
+    private fun scheduleRebindCheckIfNeeded(context: Context) {
+        if (OrderAccessibilityService.instance != null) return
+        if (!rebindChecked.compareAndSet(false, true)) return
+        Thread({
+            try {
+                Thread.sleep(REBIND_CHECK_DELAY_MS)
+                if (OrderAccessibilityService.instance != null) return@Thread
+                AppLog.logI("OrderAccessibilityHelper 设置已开启但服务未绑定，尝试重新绑定")
+                if (hasWriteSecureSettings(context)) {
+                    forceRebind(context)
+                } else {
+                    forceRebindViaShell(context)
+                }
+                Thread.sleep(REBIND_CHECK_DELAY_MS)
+                if (OrderAccessibilityService.instance != null) {
+                    AppLog.logI("OrderAccessibilityHelper 无障碍服务已恢复绑定")
+                } else {
+                    AppLog.logW("OrderAccessibilityHelper 无障碍服务仍未绑定，继续使用 OCR")
+                }
+            } catch (t: Throwable) {
+                AppLog.logI("OrderAccessibilityHelper 重绑检查异常：$t")
+            }
+        }, "OrderAccessibilityRebind").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun forceRebind(context: Context) {
+        runCatching {
+            val resolver = context.contentResolver
+            val target = componentName(context).flattenToString()
+            val current = Settings.Secure.getString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val others = current.split(':').filter {
+                it.isNotBlank() && !isSameComponent(it, target)
+            }
+            // 先摘掉自己再挂回去，只影响本服务，不动其他无障碍服务。
+            Settings.Secure.putString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                others.joinToString(":")
+            )
+            Thread.sleep(REBIND_GAP_MS)
+            Settings.Secure.putString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                (others + target).joinToString(":")
+            )
+            Settings.Secure.putInt(
+                resolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                1
+            )
+            AppLog.logI("OrderAccessibilityHelper 已重新挂载无障碍服务")
+        }.onFailure {
+            AppLog.logI("OrderAccessibilityHelper 重新挂载无障碍服务失败：$it")
+        }
+    }
+
+    private fun forceRebindViaShell(context: Context) {
+        if (!MySuperServerClient.ensureConnected()) return
+        val target = componentName(context).flattenToString()
+        val current = runCatching {
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            )
+        }.getOrNull().orEmpty()
+        val others = current.split(':').filter {
+            it.isNotBlank() && !isSameComponent(it, target)
+        }
+        val command = "settings put secure enabled_accessibility_services " +
+                "${shellQuote(others.joinToString(":"))} && sleep 0.3 && " +
+                "settings put secure enabled_accessibility_services " +
+                "${shellQuote((others + target).joinToString(":"))} && " +
+                "settings put secure accessibility_enabled 1"
+        val result = MySuperServerClient.execShell(command)
+        AppLog.logI("OrderAccessibilityHelper shell 重新挂载无障碍服务 -> $result")
     }
 
     private fun hasWriteSecureSettings(context: Context): Boolean =
@@ -179,20 +276,27 @@ object OrderAccessibilityHelper {
     /** 把目标服务追加到已启用列表，保留其他无障碍服务。 */
     private fun appendComponent(current: String, target: String): String {
         val services = current.split(':').filter { it.isNotBlank() }
-        val targetComponent = ComponentName.unflattenFromString(target)
-        val exists = services.any {
-            it.equals(target, ignoreCase = true) ||
-                    (targetComponent != null &&
-                            it.equals(targetComponent.flattenToShortString(), ignoreCase = true))
-        }
-        if (exists) {
+        if (services.any { isSameComponent(it, target) }) {
             return current
         }
         return (services + target).joinToString(":")
+    }
+
+    /** 兼容 `pkg/cls` 与 `pkg/.cls` 两种写法。 */
+    private fun isSameComponent(value: String, target: String): Boolean {
+        if (value.equals(target, ignoreCase = true)) return true
+        val targetComponent = ComponentName.unflattenFromString(target) ?: return false
+        return value.equals(targetComponent.flattenToShortString(), ignoreCase = true)
     }
 
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 
     private const val RETRY_INTERVAL_MS = 60_000L
+
+    /** 等待系统完成首次绑定后再检查，避免正常的慢绑定被误判。 */
+    private const val REBIND_CHECK_DELAY_MS = 2_500L
+
+    /** 摘掉 / 挂回组件之间的间隔，让 AccessibilityManagerService 感知到状态变化。 */
+    private const val REBIND_GAP_MS = 300L
 }

@@ -788,6 +788,27 @@ class WindowGlRenderer : OrderWindowRenderer {
         return result
     }
 
+    override fun orderRoiHashResult(): OrderOcrHelper.RoiHashResult? {
+        if (!running || !hasFrame) return null
+        val glHandler = handler ?: return null
+        // 从 GL/哈希回调调用时：直接在本线程同步截图，使
+        // bitmap 与 roiHash 来自完全相同的帧。
+        if (Looper.myLooper() == glHandler.looper) {
+            val hash = measureRoiHash()
+            return hash
+        }
+        val latch = CountDownLatch(1)
+        var result: OrderOcrHelper.RoiHashResult? = null
+        glHandler.post {
+            result = runCatching { measureRoiHash() }
+                .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
+                .getOrNull()
+            latch.countDown()
+        }
+        runCatching { latch.await(1_500L, TimeUnit.MILLISECONDS) }
+        return result
+    }
+
     private fun captureOcrFrameGl(fullPage: Boolean): OcrFrame? {
         if (!running || !hasFrame) return null
         val roiL = roiLeft

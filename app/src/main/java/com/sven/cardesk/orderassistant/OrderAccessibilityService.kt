@@ -12,9 +12,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.data.BaseBean
-import androidx.core.util.size
 
 /**
  * 订单助手的可选加速器。
@@ -84,26 +82,61 @@ class OrderAccessibilityService : AccessibilityService() {
     }
 
 
-    fun scanPackage(packageName: String): List<OrderTextGroup>? {
-        try {
+    /**
+     * 读取指定 App 当前最上层窗口的文字节点，返回与 OCR 相同的分组结构。
+     *
+     * 无障碍节点的 `getBoundsInScreen` 使用显示器像素坐标；虚拟屏分辨率与宿主窗口一致，
+     * 因此这些 Rect 可以直接交给 OrderResultManager（和 OCR 映射后的坐标空间相同）。
+     *
+     * @param displayId 目标虚拟屏；< 0 表示在所有显示器中查找。
+     */
+    fun scanPackage(packageName: String, displayId: Int = -1): List<OrderTextGroup>? {
+        return try {
             // 只关心该 App 最上层的窗口。把确认弹窗和底层页面混在一起会产生互相矛盾的边界。
-            val targetWindow = allWindows()
-                .filter { it.root?.packageName?.toString() == packageName }
-                .maxByOrNull { it.layer }
-                ?: return
-            val root = targetWindow.root ?: return
+            val targetWindow = findTopWindow(packageName, displayId) ?: return null
+            val root = targetWindow.root ?: return null
             val nodes = ArrayList<NodeEntry>()
             collect(root, nodes, 0)
-            if (nodes.isNotEmpty()) {
-                val groups = mergeNodes(nodes)
-                if (groups.isNotEmpty()) {
-//                    OrderAssistantEngine.onAccessibilityLines(window, groups)
-                }
-            }
+            if (nodes.isEmpty()) return null
+            return mergeNodes(nodes).takeIf { it.isNotEmpty() }
         } catch (t: Throwable) {
-            AppLog.logI("OrderAccessibilityService scan error: $t")
+            AppLog.logI("OrderAccessibilityService scanPackage error: $t")
+            null
         }
-        return null
+    }
+
+    /** 在指定显示器里找该包名 layer 最大的窗口。 */
+    @Suppress("DEPRECATION")
+    private fun findTopWindow(packageName: String, displayId: Int): AccessibilityWindowInfo? {
+        var top: AccessibilityWindowInfo? = null
+        var topLayer = Int.MIN_VALUE
+        for (window in windowsOnAllDisplays().toWindowList(displayId)) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val matches = root.packageName?.toString() == packageName
+            val layer = window.layer
+            if (matches && layer > topLayer) {
+                top = window
+                topLayer = layer
+            }
+            // 低版本上 getRoot() 返回的节点需要尽早释放（API 33+ recycle 是空操作）。
+            runCatching { root.recycle() }
+        }
+        return top
+    }
+
+    /** 取出指定显示器的窗口；displayId < 0 时返回所有显示器。 */
+    private fun SparseArray<List<AccessibilityWindowInfo>>.toWindowList(
+        displayId: Int
+    ): List<AccessibilityWindowInfo> {
+        val result = ArrayList<AccessibilityWindowInfo>()
+        if (displayId >= 0) {
+            this.get(displayId)?.let { result.addAll(it) }
+            return result
+        }
+        for (index in 0 until size()) {
+            valueAt(index)?.let { result.addAll(it) }
+        }
+        return result
     }
 
     /**
@@ -136,15 +169,8 @@ class OrderAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun allWindows(): List<AccessibilityWindowInfo> {
-        val windowsByDisplay = windowsOnAllDisplays()
-        val result = ArrayList<AccessibilityWindowInfo>()
-        for (index in 0 until windowsByDisplay.size) {
-            val displayWindows = windowsByDisplay.valueAt(index) ?: continue
-            result.addAll(displayWindows)
-        }
-        return result
-    }
+    private fun allWindows(): List<AccessibilityWindowInfo> =
+        windowsOnAllDisplays().toWindowList(-1)
 
     private data class NodeEntry(
         val text: String,

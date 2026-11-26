@@ -2,6 +2,7 @@ package com.sven.cardesk.widget
 
 import android.view.Surface
 import com.sven.cardesk.orderassistant.OcrFrame
+import com.sven.cardesk.orderassistant.OrderOcrHelper
 
 /**
  * [AppWindowHostView] 使用的最小渲染器契约。
@@ -36,4 +37,5 @@ interface OrderWindowRenderer {
     fun stop()
 
     fun captureOcrFrame(fullPage: Boolean): OcrFrame?
+    fun orderRoiHashResult(): OrderOcrHelper.RoiHashResult?
 }

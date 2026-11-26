@@ -141,6 +141,9 @@ internal class OrderResultManager(
      * - 手机尾号：只处理手机尾号提示；
      * - 二次确认：按期望类型查找确认按钮并点击；
      * - 底部 / 整页：走底部行程状态规则。
+     *
+     * @return true 表示本次输入已被规则处理（调用方无需再走 OCR）；
+     *         false 表示没有命中规则，需要 OCR 兜底。
      */
     fun dealWithOcrText(
         entry: OcrEventEntry,
@@ -151,15 +154,15 @@ internal class OrderResultManager(
         ocrRect: RectF,
         width: Int,
         height: Int
-    ) {
-        if (groups.isEmpty()) return
-        val packageName = window.orderPackageName ?: return
+    ): Boolean {
+        if (groups.isEmpty()) return false
+        val packageName = window.orderPackageName ?: return false
         val recheckKeepType = synchronized(state) { state.type }
         AppLog.logI(
             "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
-        when {
+        return when {
             OrderTypes.isCapturePhoneNum(entry.fromType) -> dealWithPhoneNumberOcr(
                 packageName, window, state, groups, width, height
             )
@@ -187,13 +190,14 @@ internal class OrderResultManager(
         groups: List<OrderTextGroup>,
         width: Int,
         height: Int
-    ) {
-        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return
+    ): Boolean {
+        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return false
         AppLog.logI(
             "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
                     "textLength=${result.text.length}"
         )
         handleClassification(window, state, result)
+        return true
     }
 
     private fun dealWithAgainCheckOcr(
@@ -205,22 +209,23 @@ internal class OrderResultManager(
         height: Int,
         expectClickType: Int,
         recheckKeepType: Int
-    ) {
+    ): Boolean {
         val expect = if (expectClickType != OrderTypes.TYPE_NONE) {
             expectClickType
         } else {
             synchronized(state) { activeExpect(state) }
         }
-        if (expect == OrderTypes.TYPE_NONE) return
+        if (expect == OrderTypes.TYPE_NONE) return false
         val result =
-            OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return
+            OrderTextRules.classifyAgain(packageName, groups, width, height, expect) ?: return false
         // OCR 期间状态可能已经变化，本次结果作废。
-        if (synchronized(state) { state.type } != recheckKeepType) return
+        if (synchronized(state) { state.type } != recheckKeepType) return false
         AppLog.logI(
             "OrderAssistant OCR checkAgain pkg=$packageName expect=$expect " +
                     "type=${result.type} textLength=${result.text.length}"
         )
         handleClassification(window, state, result)
+        return true
     }
 
     /**
@@ -232,8 +237,8 @@ internal class OrderResultManager(
         groups: List<OrderTextGroup>,
         width: Int,
         height: Int
-    ) {
-        val result = OrderTextRules.classifyResumeListen(groups, width, height) ?: return
+    ): Boolean {
+        val result = OrderTextRules.classifyResumeListen(groups, width, height) ?: return false
         AppLog.logI(
             "OrderAssistant OCR resumeListen pkg=${window.orderPackageName} " +
                     "text=${result.text} rect=${result.rect}"
@@ -246,6 +251,7 @@ internal class OrderResultManager(
             textOverride = result.text,
             typeOverride = OrderTypes.TYPE_NEED_START_LISTEN
         )
+        return true
     }
 
     private fun dealWithBottomOcr(
@@ -259,7 +265,7 @@ internal class OrderResultManager(
         height: Int,
         fromType: Int,
         recheckKeepType: Int
-    ) {
+    ): Boolean {
         val allowPhonePrompt = synchronized(state) {
             activeTripPackage.get() == packageName ||
                     state.type == OrderTypes.TYPE_START_NEW_ORDER ||
@@ -280,17 +286,16 @@ internal class OrderResultManager(
         // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
         // 这种情况下本次 OCR 结果已经过期。
         if (synchronized(state) { state.type } != recheckKeepType) {
-            return
+            return false
         }
         if (result == null) {
             // 特别处理滴滴约车是新订单弹窗的样式，可以在底部状态变化之前；快速收车
-            maybeHandleDidiIncomingOrder(
+            return maybeHandleDidiIncomingOrder(
                 window,
                 state,
                 groups.joinToString("") { it.text },
                 hashResult
             )
-            return
         }
         AppLog.logI(
             "OrderAssistant OCR pkg=$packageName " +
@@ -312,10 +317,11 @@ internal class OrderResultManager(
                 ocrRect
             )
             if (OrderTypes.isCaptureBottomRioHash(result.fromType)) {
-                return
+                return true
             }
         }
         handleClassification(window, state, result)
+        return true
     }
 
     /**
@@ -328,19 +334,20 @@ internal class OrderResultManager(
         state: OrderWindowState,
         text: String,
         hashResult: OrderOcrHelper.RoiHashResult
-    ) {
-        val packageName = window.orderPackageName ?: return
-        if (!packageName.startsWith(OrderTypes.PACKAGE_DIDI)) return
-        if (synchronized(state) { state.type } != OrderTypes.TYPE_LISTENING) return
-        if (activeTripPackage.get() != null) return
-        if (text.length <= 5 || text.contains("抢")) return
-        if (hashResult.left > 0.2f) return
-        if (abs(hashResult.left - hashResult.right) > 0.0001f) return
+    ): Boolean {
+        val packageName = window.orderPackageName ?: return false
+        if (!packageName.startsWith(OrderTypes.PACKAGE_DIDI)) return false
+        if (synchronized(state) { state.type } != OrderTypes.TYPE_LISTENING) return false
+        if (activeTripPackage.get() != null) return false
+        if (text.length <= 5 || text.contains("抢")) return false
+        if (hashResult.left > 0.2f) return false
+        if (abs(hashResult.left - hashResult.right) > 0.0001f) return false
         AppLog.logI(
             "OrderAssistant DIDI incoming popup pkg=$packageName " +
                     "left=${hashResult.left} right=${hashResult.right}"
         )
         stopOtherListeningInternal(packageName, requireActiveTrip = false)
+        return true
     }
 
     /** 识别结果统一入口：状态迁移、点击、自动收车出车、提示与语音。 */

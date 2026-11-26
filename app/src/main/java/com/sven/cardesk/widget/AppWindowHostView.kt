@@ -316,6 +316,10 @@ class AppWindowHostView @JvmOverloads constructor(
     override fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame? =
         displayController.captureOcrFrame(fullPage)
 
+    override fun orderGlRioHash(): OrderOcrHelper.RoiHashResult? {
+        return displayController.orderGlRioHash()
+    }
+
     override fun orderCaptureBitmap(targetWidth: Int, targetHeight: Int): Bitmap? {
         if (!isAttachedToWindow) return null
         if (displayController.virtualDisplayDisplayId <= 0) return null

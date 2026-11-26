@@ -19,7 +19,6 @@ import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
 import com.sven.cardesk.orderassistant.RobotOrderBridge
-import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.widget.OrderWindowRenderer
@@ -345,7 +344,8 @@ class WindowDisplayController(
         surfaceTexture: SurfaceTexture,
         width: Int,
         height: Int
-    ) {        hostWidth = width
+    ) {
+        hostWidth = width
         hostHeight = height
         val newSurface = Surface(surfaceTexture)
         val activeDisplayId = virtualDisplayDisplayId
@@ -798,6 +798,12 @@ class WindowDisplayController(
         val renderer = renderer ?: return null
         if (!renderer.isRunning()) return null
         return renderer.captureOcrFrame(fullPage)
+    }
+
+    fun orderGlRioHash(): OrderOcrHelper.RoiHashResult? {
+        val renderer = renderer ?: return null
+        if (!renderer.isRunning()) return null
+        return renderer.orderRoiHashResult()
     }
 
     private fun toGlListener(

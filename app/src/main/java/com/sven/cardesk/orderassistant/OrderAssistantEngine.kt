@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -860,9 +861,9 @@ object OrderAssistantEngine : OrderAssistantHost {
                     "fullPage=${entry.fullPage} waitMs=${System.currentTimeMillis() - entry.requestAt}"
         )
 
-        OrderAccessibilityService.instance?.scanPackage(entry.packageName)
-
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
+        //    这里仍需要帧来计算 ROI hash / 黑屏判断；Bitmap 是惰性创建的，
+        //    无障碍命中时不会分配 Bitmap，也不会进入 OCR。
         val frame = window.orderCaptureOcrFrame(entry.fullPage)
         if (frame == null) {
             AppLog.logW("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} fromType=${entry.fromType}")
@@ -882,6 +883,48 @@ object OrderAssistantEngine : OrderAssistantHost {
             }
         }
 
+        val width = window.orderWidth
+        val height = window.orderHeight
+
+        // 2. 无障碍优先：节点文字直接交给原有 OCR 处理链路。
+        //    节点 rect 使用虚拟屏像素坐标，与 OCR 映射后的整帧坐标一致。
+        val accessibilityGroups = OrderAccessibilityService.instance
+            ?.scanPackage(entry.packageName, window.orderDisplayId)
+            ?.let { filterGroupsToOcrRegion(it, frame.ocrRect, width, height) }
+            .orEmpty()
+        if (accessibilityGroups.isNotEmpty()) {
+            if (!running || !isAssistantEnabled()) return
+            if (synchronized(stateLock) { states[window] !== state }) return
+            if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) return
+            AppLog.logI(
+                "OrderAssistantEngine 无障碍读数 pkg=${entry.packageName} " +
+                        "fromType=${entry.fromType} " +
+                        "groups=${accessibilityGroups.size} " +
+                        "text=${accessibilityGroups.joinToString("|") { it.text }}"
+            )
+            val handled = resultManager.dealWithOcrText(
+                entry, window, state, accessibilityGroups, frame.hash, frame.ocrRect, width, height
+            )
+            if (handled) {
+                val now = System.currentTimeMillis()
+                synchronized(state) {
+                    state.lastRoiHash = curRoiHash
+                    state.lastOcrAt = now
+                    state.lastScanAt = now
+                }
+                AppLog.logI(
+                    "OrderAssistantEngine 无障碍命中，跳过 OCR pkg=${entry.packageName} " +
+                            "fromType=${entry.fromType} " +
+                            "lines=${accessibilityGroups.sumOf { it.lines.size }}"
+                )
+                return
+            }
+            AppLog.logI(
+                "OrderAssistantEngine 无障碍未命中规则，回退 OCR pkg=${entry.packageName} " +
+                        "fromType=${entry.fromType}"
+            )
+        }
+
         if (frame.hash.isBlack) {
             // FLAG_SECURE / 黑屏页面不做识别。
             synchronized(state) {
@@ -894,15 +937,13 @@ object OrderAssistantEngine : OrderAssistantHost {
         val bitmap = frame.bitmap
         try {
             AppLog.logW("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
-            val width = window.orderWidth
-            val height = window.orderHeight
             synchronized(state) {
                 val now = System.currentTimeMillis()
                 state.lastRoiHash = curRoiHash
                 state.lastOcrAt = now
                 state.lastScanAt = now
             }
-            // 2. OCR 识别。
+            // 3. OCR 识别（无障碍不可用或未命中规则时的兜底）。
             val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
             if (synchronized(state) { state.type } != recheckKeepType) return
@@ -931,7 +972,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             if (synchronized(state) { state.type } != recheckKeepType) return
 
             AppLog.logI("OrderAssistantEngine OCR result mapped=$mapped")
-            // 3. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
+            // 4. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
             resultManager.dealWithOcrText(
                 entry, window, state, mapped, frame.hash, frame.ocrRect, width, height
             )
@@ -942,6 +983,33 @@ object OrderAssistantEngine : OrderAssistantHost {
                 bitmap.recycle()
             }
         }
+    }
+
+    /**
+     * 无障碍节点覆盖整页或整块显示区域；这里按本次截图实际捕获的 ROI 过滤，
+     * 让无障碍路径与 OCR 路径看到相同区域，避免读到页面其它位置的文字造成误判。
+     */
+    private fun filterGroupsToOcrRegion(
+        groups: List<OrderTextGroup>,
+        ocrRect: RectF,
+        width: Int,
+        height: Int
+    ): List<OrderTextGroup> {
+        val left = (ocrRect.left * width).toInt()
+        val top = (ocrRect.top * height).toInt()
+        val right = (ocrRect.right * width).toInt()
+        val bottom = (ocrRect.bottom * height).toInt()
+        if (left <= 0 && top <= 0 && right >= width && bottom >= height) {
+            return groups
+        }
+        val region = Rect(left, top, right, bottom)
+        val result = ArrayList<OrderTextGroup>(groups.size)
+        for (group in groups) {
+            val lines = group.lines.filter { Rect.intersects(it.rect, region) }
+            if (lines.isEmpty()) continue
+            result.add(OrderTextGroup(lines.joinToString("") { it.text }, lines))
+        }
+        return result
     }
 
     /**

@@ -185,6 +185,7 @@ interface OrderAssistantWindow {
     fun orderSetRoiHashRegion(left: Float, top: Float, right: Float, bottom: Float)
     fun orderHasGlHash(): Boolean
     fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame?
+    fun orderGlRioHash(): OrderOcrHelper.RoiHashResult?
 }
 
 /**
