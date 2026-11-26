@@ -6,6 +6,7 @@ import com.sven.cardesk.order.MyRobotOrderRuleBean
 import com.sven.cardesk.data.BaseBean
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class PhoneTailDirection { FRONT, BACK }
 
@@ -463,9 +464,9 @@ object OrderTextRules {
     /**
      * 在整页 OCR 结果中定位数字键盘的按键坐标。
      *
-     * 数字键盘可能是随机排列的，因此不能用固定坐标；这里按 OCR 文本识别单个数字键，
-     * 取按键区域中心作为点击点。要求至少识别到 4 个不同数字，避免把页面上的零散数字
-     * 误当成键盘。
+     * 数字键盘按顺序排列：1~9 从上到下、从左到右填满 3 列，0 位于最后一行的中间。
+     * 即使 OCR 只识别到部分数字，也会根据数字顺序和已知按键坐标推算其余按键位置，
+     * 最终返回 0~9 全部十个数字的坐标。
      */
     fun locateNumericKeypad(
         groups: List<OrderTextGroup>,
@@ -474,6 +475,12 @@ object OrderTextRules {
     ): Map<Char, Rect>? {
         if (width <= 0 || height <= 0) return null
         data class Candidate(val digit: Char, val rect: Rect)
+
+        fun columnOf(digit: Char): Int =
+            if (digit == '0') 1 else (digit - '1') % 3
+
+        fun rowOf(digit: Char): Int =
+            if (digit == '0') 3 else (digit - '1') / 3
 
         val candidates = ArrayList<Candidate>()
         for (group in groups) {
@@ -487,24 +494,90 @@ object OrderTextRules {
                 candidates.add(Candidate(digit, Rect(rect)))
             }
         }
-        if (candidates.map { it.digit }.distinct().size < 10) return null
+        if (candidates.isEmpty()) return null
 
         // 数字键盘通常集中在一段纵向区域内，用中位 Y 过滤掉页面顶部 / 底部的零散数字。
         val sortedYs = candidates.map { it.rect.centerY() }.sorted()
         val medianY = sortedYs[sortedYs.size / 2]
         val cluster = candidates.filter { abs(it.rect.centerY() - medianY) <= height * 0.25f }
 
-        val best = HashMap<Char, Rect>()
+        // 同一数字只保留面积最大的候选，降低页面其它位置同数字文本的干扰。
+        val best = HashMap<Char, Candidate>()
         for (candidate in cluster) {
             val previous = best[candidate.digit]
             val candidateArea = candidate.rect.width() * candidate.rect.height()
-            val previousArea = previous?.let { it.width() * it.height() } ?: 0
+            val previousArea = previous?.let { it.rect.width() * it.rect.height() } ?: 0
             if (candidateArea > previousArea) {
-                best[candidate.digit] = Rect(candidate.rect)
+                best[candidate.digit] = candidate
             }
         }
-        if (best.size < 10) return null
-        return best
+        if (best.isEmpty()) return null
+
+        val known = best.values.toList()
+        val avgWidth = known.map { it.rect.width() }.average().toFloat()
+        val avgHeight = known.map { it.rect.height() }.average().toFloat()
+
+        fun estimatePitch(
+            indexOf: (Char) -> Int,
+            centerOf: (Candidate) -> Float
+        ): Float? {
+            val pitches = ArrayList<Float>()
+            for (i in known.indices) {
+                for (j in i + 1 until known.size) {
+                    val indexDiff = indexOf(known[j].digit) - indexOf(known[i].digit)
+                    if (indexDiff == 0) continue
+                    val pitch = (centerOf(known[j]) - centerOf(known[i])) / indexDiff
+                    if (pitch > 1f) pitches.add(pitch)
+                }
+            }
+            if (pitches.isEmpty()) return null
+            pitches.sort()
+            return pitches[pitches.size / 2]
+        }
+
+        val columnPitch = estimatePitch(::columnOf) { it.rect.centerX().toFloat() }
+        val rowPitch = estimatePitch(::rowOf) { it.rect.centerY().toFloat() }
+        // 只识别到一行或一列时没有足够间距数据，用页面宽度 / 文字高度做兜底估算。
+        val finalColumnPitch = columnPitch
+            ?: (rowPitch?.div(0.68f))
+            ?: (width / 3f).coerceAtLeast(avgWidth * 2f).coerceAtLeast(1f)
+        val finalRowPitch = rowPitch
+            ?: (finalColumnPitch * 0.68f).coerceAtLeast(avgHeight * 2f).coerceAtLeast(1f)
+
+        // 根据已识别的按键反推 3 列 × 4 行网格的原点。
+        fun median(values: List<Float>): Float {
+            val sorted = values.sorted()
+            return sorted[sorted.size / 2]
+        }
+        val originX = median(known.map {
+            it.rect.centerX() - columnOf(it.digit) * finalColumnPitch
+        })
+        val originY = median(known.map {
+            it.rect.centerY() - rowOf(it.digit) * finalRowPitch
+        })
+
+        val halfWidth = (avgWidth * 0.9f).coerceAtLeast(2f)
+        val halfHeight = (avgHeight * 0.9f).coerceAtLeast(2f)
+        val inferred = ('0'..'9').associate { digit ->
+            val centerX = originX + columnOf(digit) * finalColumnPitch
+            val centerY = originY + rowOf(digit) * finalRowPitch
+            digit to Rect(
+                (centerX - halfWidth).roundToInt(),
+                (centerY - halfHeight).roundToInt(),
+                (centerX + halfWidth).roundToInt(),
+                (centerY + halfHeight).roundToInt()
+            )
+        }
+        if (best.size >= 10) {
+            // 全部数字都识别到时直接使用 OCR 的实际坐标。
+            return best.mapValues { Rect(it.value.rect) }
+        }
+        // 未识别到的数字使用顺序推算坐标，已识别到的仍优先使用实际坐标。
+        val result = HashMap<Char, Rect>(inferred)
+        best.forEach { (digit, candidate) ->
+            result[digit] = Rect(candidate.rect)
+        }
+        return result
     }
 
     /** 识别数字键盘上的单个按键，兼容“1 ABC”这种带字母的按键。 */
