@@ -14,7 +14,6 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.k2fsa.sherpa.speaker.SpeakerVerifier
 
 /**
  * sherpa-onnx 专用关键词唤醒（KWS）引擎。
@@ -28,7 +27,7 @@ import com.k2fsa.sherpa.speaker.SpeakerVerifier
  * 常驻监听功耗优化：
  * - 噪音门控：持续学习车内噪声基线，只有明显高于基线（约 3.5dB）的人声才进入模型；
  *   发动机 / 路噪等稳定噪音不跑推理，并补喂最近 1s 前导音频，保证唤醒词完整；
- * - 音频块 / 声纹缓冲复用，避免每 200ms 产生新的数组垃圾；
+ * - 音频块缓冲复用，避免每 200ms 产生新的数组垃圾；
  * - 唤醒线程使用后台优先级，优先调度到小核 / 低频。
  */
 object SherpaKwsEngine {
@@ -60,7 +59,6 @@ object SherpaKwsEngine {
     private var sensitivity = DEFAULT_SENSITIVITY
     private var wakeWord = KwsKeywordBuilder.DEFAULT_WAKE_WORD
     private var forceAec = false
-    private var verifySpeaker = false
     private var sessionId = 0
 
     /**
@@ -74,15 +72,13 @@ object SherpaKwsEngine {
      * @param wakeWord 自定义唤醒词；必须是中文且能生成 KWS 拼音 token
      * @param sensitivity 1（稳健）～ 5（灵敏）
      * @param preferAec 是否优先使用回声消除通道（TTS / 媒体播放期间打断唤醒时使用）
-     * @param verifySpeaker 是否用已录入声纹校验唤醒人声
      */
     fun start(
         context: Context,
         listener: Listener,
         wakeWord: String = KwsKeywordBuilder.DEFAULT_WAKE_WORD,
         sensitivity: Int = DEFAULT_SENSITIVITY,
-        preferAec: Boolean = false,
-        verifySpeaker: Boolean = false
+        preferAec: Boolean = false
     ) {
         appContext = context.applicationContext
         this.listener = listener
@@ -91,7 +87,6 @@ object SherpaKwsEngine {
             this.wakeWord = wakeWord.trim().ifBlank { KwsKeywordBuilder.DEFAULT_WAKE_WORD }
             this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             this.forceAec = preferAec
-            this.verifySpeaker = verifySpeaker
             running = true
             sessionId++
             val currentWorker = worker
@@ -245,10 +240,6 @@ object SherpaKwsEngine {
         } else {
             WakeLevelNormalizer()
         }
-        // 保存最近几秒原始麦克风音频，唤醒命中后用于声纹校验
-        // （放在软件增益之前，避免增益/削波影响声纹特征）。
-        // 仅在启用声纹时维护，未启用时不复制、不占内存。
-        val wakeRing = if (verifySpeaker) AudioChunkRing(MAX_WAKE_CHUNKS) else null
         // 噪音门控：车内持续噪音（发动机 / 路噪）只做“基线学习”，不送进模型；
         // 只有明显高于基线的人声才解码，并保留最近 1s 前导音频，避免吞掉唤醒词起音。
         // 媒体播放时继续门控（AEC 已消掉外放回声，音乐本身的动态会自然打开门控）；
@@ -282,8 +273,6 @@ object SherpaKwsEngine {
             // 门控使用预加重后的能量：车内发动机 / 路噪集中在低频，预加重能压掉低频
             // 轰鸣，避免低频噪声占满 RMS、把中高频人声的增量淹没掉。
             val gateLevel = levelStats.gateRms
-            // 声纹校验缓冲区：保存未经软件增益的原始 AEC 输出。
-            wakeRing?.push(samples, read, MAX_WAKE_BUFFER_SAMPLES)
             val now = SystemClock.elapsedRealtime()
             // 噪声基线：回落快（约 1s 跟上噪声降低），上升慢（约 30s 学习持续噪音）。
             // 这样车内稳定的发动机 / 路噪会快速被学到并跳过，而 1s 左右的唤醒词
@@ -339,27 +328,9 @@ object SherpaKwsEngine {
             }
             val result = engine.getResult(keywordStream)
             if (result.keyword.isNotBlank()) {
-                // 去掉声纹校验；暂时不用声纹检测；
-//                // 声纹校验：只接受已录入用户的声音，电视 / 手机 / 其他人声直接丢弃。
-//                val speakerOk = if (wakeRing != null) {
-//                    SpeakerVerifier.verify(
-//                        context,
-//                        wakeRing.recent(WAKE_VERIFY_SAMPLES),
-//                        SAMPLE_RATE
-//                    )
-//                } else {
-//                    true
-//                }
-//                if (!speakerOk) {
-//                    Log.w(TAG, "唤醒声纹不匹配，忽略本次唤醒 keyword=${result.keyword}")
-//                    engine.reset(keywordStream)
-//                    wakeRing?.clear()
-//                    continue
-//                }
                 Log.i(
                     TAG,
-                    "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()} " +
-                            "speakerVerified=$verifySpeaker"
+                    "命中唤醒词 keyword=${result.keyword} aec=${mic.hasAec()}"
                 )
                 notifyWake(id)
                 break
@@ -482,25 +453,6 @@ object SherpaKwsEngine {
                 stream.acceptWaveform(chunk, sampleRate)
                 if (pool.size < maxChunks) pool.addLast(chunk)
             }
-            sampleCount = 0
-        }
-
-        /** 取最近 [targetSamples] 个采样点（按时间顺序）。 */
-        fun recent(targetSamples: Int): FloatArray {
-            if (targetSamples <= 0) return FloatArray(0)
-            val result = FloatArray(targetSamples)
-            var writeIndex = targetSamples
-            for (chunk in chunks.reversed()) {
-                val copyCount = minOf(chunk.size, writeIndex)
-                writeIndex -= copyCount
-                System.arraycopy(chunk, chunk.size - copyCount, result, writeIndex, copyCount)
-                if (writeIndex == 0) break
-            }
-            return if (writeIndex == 0) result else result.copyOfRange(writeIndex, targetSamples)
-        }
-
-        fun clear() {
-            chunks.clear()
             sampleCount = 0
         }
     }
@@ -687,9 +639,6 @@ object SherpaKwsEngine {
     // 200ms 一块：减少 AudioRecord / KWS 解码循环次数，降低常驻唤醒功耗；
     // 唤醒延迟最多增加约 100ms。
     private const val BUFFER_SAMPLES = 3_200
-    private const val MAX_WAKE_BUFFER_SAMPLES = SAMPLE_RATE * 3
-    private const val MAX_WAKE_CHUNKS = MAX_WAKE_BUFFER_SAMPLES / BUFFER_SAMPLES
-    private const val WAKE_VERIFY_SAMPLES = SAMPLE_RATE * 2
 
     /**
      * 噪音门控：车内发动机 / 路噪这类持续噪音不送进 KWS 模型。

@@ -50,7 +50,6 @@ class VoiceAssistantQuickSettingsDialog(
                     false
                 )
                 stripSettingsCardStyle(section)
-                hideVoiceprintSection(section)
                 scroll.addView(section.root)
                 binding = section
                 panel.setup()
@@ -82,12 +81,6 @@ class VoiceAssistantQuickSettingsDialog(
             (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
             (getChildAt(0) as? View)?.setPadding(0, 0, 0, 0)
         }
-    }
-
-    /** 快捷设置弹窗不提供声纹录入与声纹唤醒，设置页仍保留该分组。 */
-    private fun hideVoiceprintSection(section: SettingsSectionVoiceAssistantBinding) {
-        section.voiceAssistantVoiceprintSection.visibility = View.GONE
-        section.voiceAssistantVoiceprintDivider.visibility = View.GONE
     }
 
     /** 与应用选择弹窗保持一致：屏幕宽度的 85%。 */

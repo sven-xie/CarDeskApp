@@ -387,13 +387,6 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_ENABLED, value).apply()
         }
 
-    /** 唤醒后是否通过 TTS 播报“我在”。 */
-    var voiceAssistantTtsReply: Boolean
-        get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, true)
-        set(value) {
-            preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_TTS_REPLY, value).apply()
-        }
-
     /** 自定义唤醒词；默认“小伴小伴”。保存时已去除空格和标点。 */
     var voiceAssistantWakeWord: String
         get() = preferences.getString(KEY_VOICE_ASSISTANT_WAKE_WORD, "")
@@ -420,13 +413,6 @@ class DesktopPreferences(context: Context) {
                     )
                 )
                 .apply()
-        }
-
-    /** 是否只允许已录入声纹的用户唤醒语音助手。 */
-    var voiceAssistantVoiceprintEnabled: Boolean
-        get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED, false)
-        set(value) {
-            preferences.edit().putBoolean(KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED, value).apply()
         }
 
     /** 最近一次解析到的城市，用于航班 / 列车信息查询在定位失败时兜底。 */
@@ -605,12 +591,9 @@ class DesktopPreferences(context: Context) {
             "order_assistant_disabled_packages"
         private const val KEY_VOICE_ASSISTANT_ENABLED = "voice_assistant_enabled"
         private const val KEY_LAST_KNOWN_CITY = "last_known_city"
-        private const val KEY_VOICE_ASSISTANT_TTS_REPLY = "voice_assistant_tts_reply"
         private const val KEY_VOICE_ASSISTANT_WAKE_WORD = "voice_assistant_wake_word"
         private const val KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY =
             "voice_assistant_wake_sensitivity"
-        private const val KEY_VOICE_ASSISTANT_VOICEPRINT_ENABLED =
-            "voice_assistant_voiceprint_enabled"
 
         const val DEFAULT_VOICE_ASSISTANT_WAKE_WORD = "小伴小伴"
         const val DEFAULT_VOICE_ASSISTANT_SENSITIVITY = 3
