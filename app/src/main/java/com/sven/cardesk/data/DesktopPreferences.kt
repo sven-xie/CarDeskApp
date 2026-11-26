@@ -372,12 +372,6 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_MANAGE, value).apply()
         }
 
-    var orderAssistantVoiceInput: Boolean
-        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, true)
-        set(value) {
-            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_VOICE_INPUT, value).apply()
-        }
-
     var orderAssistantTopTipStyle: Int
         get() = preferences.getInt(KEY_ORDER_ASSISTANT_TOP_TIP_STYLE, 0).coerceIn(0, 2)
         set(value) {
@@ -603,11 +597,8 @@ class DesktopPreferences(context: Context) {
         private const val KEY_TEST_SERVER_ADDRESS = "test_server_address"
         private const val KEY_ORDER_ASSISTANT_ENABLED = "order_assistant_enabled"
         private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"
-        private const val KEY_ORDER_ASSISTANT_VOICE_INPUT = "order_assistant_voice_input"
         private const val KEY_ORDER_ASSISTANT_NEW_ORDER_TTS = "order_assistant_new_order_tts"
         private const val KEY_ORDER_ASSISTANT_TOP_TIP_STYLE = "order_assistant_top_tip_style"
-        private const val KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE =
-            "order_assistant_auto_confirm_phone"
         private const val KEY_ORDER_ASSISTANT_WELCOME_TEXT = "order_assistant_welcome_text"
         private const val KEY_ORDER_ASSISTANT_TEACH_SHOWN = "order_assistant_teach_shown"
         private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =

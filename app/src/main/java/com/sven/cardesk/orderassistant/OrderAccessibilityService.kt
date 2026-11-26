@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.SparseArray
@@ -18,7 +17,7 @@ import com.sven.cardesk.data.BaseBean
  * 订单助手的可选加速器。
  *
  * OCR 仍是兜底手段和事实来源，因为部分司机 App 的底部控件不会出现在无障碍树中。
- * 当节点可用时，它们能提供精确的文本和边界，使弹窗/手机尾号识别可以立即完成，并省去
+ * 当节点可用时，它们能提供精确的文本和边界，使二次确认与行程状态识别可以立即完成，并省去
  * 一次 OCR。
  */
 @SuppressLint("AccessibilityPolicy")
@@ -49,38 +48,6 @@ class OrderAccessibilityService : AccessibilityService() {
             return
         }
     }
-
-    /** 尝试直接填充可编辑控件（比注入按键更可靠）。 */
-    fun setTextForPackage(packageName: String, text: String): Boolean {
-        return runCatching {
-            val targetWindow = allWindows()
-                .filter { it.root?.packageName?.toString() == packageName }
-                .maxByOrNull { it.layer } ?: return false
-            val root = targetWindow.root ?: return false
-            val editable = findEditable(root, 0) ?: return false
-            val arguments = Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    text
-                )
-            }
-            editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-        }.getOrDefault(false)
-    }
-
-    private fun findEditable(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
-        if (node == null || depth > MAX_TREE_DEPTH) return null
-        if (node.isEditable && node.isVisibleToUser) {
-            return node
-        }
-        for (index in 0 until node.childCount) {
-            val child = runCatching { node.getChild(index) }.getOrNull() ?: continue
-            val result = findEditable(child, depth + 1)
-            if (result != null) return result
-        }
-        return null
-    }
-
 
     /**
      * 读取指定 App 当前最上层窗口的文字节点，返回与 OCR 相同的分组结构。
@@ -168,9 +135,6 @@ class OrderAccessibilityService : AccessibilityService() {
             }
         }
     }
-
-    private fun allWindows(): List<AccessibilityWindowInfo> =
-        windowsOnAllDisplays().toWindowList(-1)
 
     private data class NodeEntry(
         val text: String,

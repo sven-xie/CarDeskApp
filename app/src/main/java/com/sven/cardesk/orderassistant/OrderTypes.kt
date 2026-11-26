@@ -17,7 +17,6 @@ import java.nio.ByteBuffer
 object OrderTypes {
 
     const val TYPE_NONE = -1
-    const val TYPE_PHONE_NUMBER = 1
     const val TYPE_ARRIVE_END = 2
     const val TYPE_START_NEW_ORDER = 3
     const val TYPE_LISTENING = 4
@@ -26,12 +25,14 @@ object OrderTypes {
 
     const val FROM_BOTTOM = 0
     const val FROM_WHOLE_PAGE = 1
-    const val FROM_PHONE_NUMBER = 3
     const val FROM_CHECK_AGAIN = 4
     const val FROM_BOTTOM_FOR_RIO_HASH = 5
 
     /** 语音“完成 / 结束行程”后，整页查找“继续接单 / 继续听单 / 继续出车”按钮。 */
     const val FROM_RESUME_LISTEN = 6
+
+    /** 语音报出连续四位数字后，整页识别手机尾号输入页与数字键盘。 */
+    const val FROM_VOICE_PHONE_TAIL = 7
 
     const val PACKAGE_UCAR = "com.szzc.ucar.ptdriver"
     const val PACKAGE_DIDI = "com.sdu.didi.gsui"
@@ -124,8 +125,6 @@ object OrderTypes {
 
     fun isCaptureWhole(fromType: Int): Boolean = fromType % 10 == FROM_WHOLE_PAGE
 
-//    fun isCapturePhoneNum(fromType: Int): Boolean = fromType % 10 == FROM_PHONE_NUMBER
-
     fun isAgainCheck(fromType: Int): Boolean = fromType % 10 == FROM_CHECK_AGAIN
 
     fun isCaptureBottomRioHash(fromType: Int): Boolean =
@@ -134,8 +133,10 @@ object OrderTypes {
     fun isResumeListen(fromType: Int): Boolean =
         fromType % 10 == FROM_RESUME_LISTEN
 
+    fun isVoicePhoneTail(fromType: Int): Boolean =
+        fromType % 10 == FROM_VOICE_PHONE_TAIL
+
     fun typeTitle(type: Int): String = when (type) {
-        TYPE_PHONE_NUMBER -> "请输入手机尾号"
         TYPE_ARRIVE_END -> "到达终点"
         TYPE_START_NEW_ORDER -> "行程中"
         TYPE_LISTENING -> "听单中"
@@ -240,14 +241,16 @@ data class OcrEventEntry(
     val expectType: Int = OrderTypes.TYPE_NONE,
     /** 入队时的窗口布局版本；窗口尺寸变化后旧事件会失效。 */
     val layoutGeneration: Int = 0,
+    /** 语音报出的四位数字；仅 [OrderTypes.FROM_VOICE_PHONE_TAIL] 使用。 */
+    val phoneDigits: String? = null,
     val requestAt: Long = System.currentTimeMillis(),
 ) : BaseBean() {
     /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
     val fullPage: Boolean
         get() = OrderTypes.isCaptureWhole(fromType) ||
-//                OrderTypes.isCapturePhoneNum(fromType) ||
                 OrderTypes.isAgainCheck(fromType) ||
-                OrderTypes.isResumeListen(fromType)
+                OrderTypes.isResumeListen(fromType) ||
+                OrderTypes.isVoicePhoneTail(fromType)
 }
 
 data class OrderWindowState(
@@ -282,7 +285,6 @@ data class OrderWindowState(
     var expectClickType: Int = OrderTypes.TYPE_NONE,
     var expectAt: Long = 0L,
     var expectClicked: Boolean = false,
-    var phonePromptAt: Long = 0L,
     var welcomePending: Boolean = false,
     // 二次确认是不是行程真的结束了；开始新的听单，开启其他窗口开始听单；
     var pendingEndType: Int = OrderTypes.TYPE_NONE,

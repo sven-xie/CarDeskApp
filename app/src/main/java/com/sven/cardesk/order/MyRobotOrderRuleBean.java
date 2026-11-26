@@ -62,7 +62,7 @@ public class MyRobotOrderRuleBean extends BaseBean {
                                         "输入乘客手机",
                                         "尾号验证",
                                         "手机尾号后",
-                                        "手机号后四位",
+                                        "手机号后",
                                         "手机号验证"
                                 ))
                         ),

@@ -1,14 +1,10 @@
 package com.sven.cardesk.ui.settings
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
 import android.widget.RadioGroup
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
@@ -42,13 +38,6 @@ class OrderAssistantSettingsHelper(
 ) {
 
     private var observingAppList = false
-    private var pendingMicrophoneResult: ((Boolean) -> Unit)? = null
-
-    private val requestMicrophone =
-        activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            pendingMicrophoneResult?.invoke(granted)
-            pendingMicrophoneResult = null
-        }
 
     /**
      * 绑定当前视图并注册交互监听。
@@ -65,7 +54,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantSwitch.isChecked = preferences.orderAssistantEnabled
         binding.orderAssistantAutoManageSwitch.isChecked =
             preferences.orderAssistantAutoManage
-        binding.orderAssistantVoiceSwitch.isChecked = preferences.orderAssistantVoiceInput
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
 
@@ -75,9 +63,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.orderAssistantEnabled = checked
             if (checked) {
-                if (preferences.orderAssistantVoiceInput && !hasMicrophonePermission()) {
-                    requestMicrophonePermission()
-                }
                 OrderAccessibilityHelper.ensureEnabled(activity)
                 toast(activity.getString(R.string.order_assistant_enabled_toast))
             } else {
@@ -91,20 +76,6 @@ class OrderAssistantSettingsHelper(
 
         binding.orderAssistantAutoManageSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.orderAssistantAutoManage = checked
-        }
-
-        binding.orderAssistantVoiceSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked) {
-                if (!hasMicrophonePermission()) {
-                    requestMicrophonePermission()
-                } else {
-                    preferences.orderAssistantVoiceInput = true
-                    updateUi()
-                }
-            } else {
-                preferences.orderAssistantVoiceInput = false
-                updateUi()
-            }
         }
 
         binding.orderAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
@@ -140,7 +111,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantMasterHint.visibility =
             if (enabled) View.GONE else View.VISIBLE
         setSettingEnabled(binding.orderAssistantAutoManageSwitch, enabled)
-        setSettingEnabled(binding.orderAssistantVoiceSwitch, enabled)
         setSettingEnabled(binding.orderAssistantTtsSwitch, enabled)
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
@@ -256,24 +226,6 @@ class OrderAssistantSettingsHelper(
             updateUi()
         }.show()
     }
-
-    private fun requestMicrophonePermission() {
-        pendingMicrophoneResult = { granted ->
-            if (granted) {
-                preferences.orderAssistantVoiceInput = true
-            } else {
-                preferences.orderAssistantVoiceInput = false
-                bindingProvider()?.orderAssistantVoiceSwitch?.isChecked = false
-                toast(activity.getString(R.string.order_assistant_mic_denied))
-            }
-            updateUi()
-        }
-        requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    private fun hasMicrophonePermission(): Boolean =
-        ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
 
     /**
      * 总开关关闭时：控件同时置灰并取消 clickable。

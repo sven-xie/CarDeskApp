@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  * 接单助手语音播报。
  *
  * 移植自 CarPhoneExtention 的 `MyMediaTTSHelper`：
- * - 固定文案优先播放打包好的音频（新订单警示 / 手机尾号 / 上下线失败 / 欢迎语）；
+ * - 固定文案优先播放打包好的音频（新订单警示 / 上下线失败 / 欢迎语）；
  * - 自定义文案先通过 TTS 合成到缓存文件，再用 MediaPlayer 播放；
  * - 播放时申请音频焦点、临时提高媒体音量，并用 LoudnessEnhancer 增益；
  * - 语音按队列串行播放，新订单警示循环播放，直到主动关闭、开始处理订单或超时。
@@ -36,7 +36,6 @@ object MyMediaTTSHelper {
     const val TYPE_NEW_ORDER = "1"
     const val TYPE_OFFLINE_ERROR = "2"
     const val TYPE_ONLINE_ERROR = "3"
-    const val TYPE_PHONE_NUM = "phone_num"
     const val TYPE_ARRIVE_START_POS = "arrive_start_pos"
     const val TYPE_ARRIVE_END_POS = "arrive_end_pos"
 
@@ -286,7 +285,6 @@ object MyMediaTTSHelper {
     private fun rawResFor(type: String, text: String): Int = when (type) {
         TYPE_ASSISTANT_WAKE -> R.raw.xiao_ban_echo
         TYPE_NEW_ORDER -> R.raw.robot_order_tts_new_order
-        TYPE_PHONE_NUM -> R.raw.robot_order_tts_phone_num
         TYPE_ONLINE_ERROR -> R.raw.robot_order_tts_online_error
         TYPE_OFFLINE_ERROR -> R.raw.robot_order_tts_offline_error
         TYPE_ARRIVE_START_POS ->
@@ -594,7 +592,6 @@ object OrderTtsTexts {
     const val NEW_ORDER = "老板老板！快醒醒！您有新订单来了！"
     const val OFFLINE_ERROR = "自动收车失败，请前往手动收车"
     const val ONLINE_ERROR = "自动出车失败，请前往手动出车"
-    const val PHONE_NUM = "您好，请报下手机尾号"
     const val WELCOME = "欢迎您乘坐，为了您的安全，请系好安全带"
     const val ARRIVE_END =
         "您好，您的行程即将到达目的地，请收拾好随身物品，请先观察后方确认没问题再开车门下车，麻烦顺手给个好评"
@@ -603,7 +600,6 @@ object OrderTtsTexts {
         MyMediaTTSHelper.TYPE_NEW_ORDER -> NEW_ORDER
         MyMediaTTSHelper.TYPE_OFFLINE_ERROR -> OFFLINE_ERROR
         MyMediaTTSHelper.TYPE_ONLINE_ERROR -> ONLINE_ERROR
-        MyMediaTTSHelper.TYPE_PHONE_NUM -> PHONE_NUM
         MyMediaTTSHelper.TYPE_ARRIVE_START_POS -> WELCOME
         MyMediaTTSHelper.TYPE_ARRIVE_END_POS -> ARRIVE_END
         else -> ""

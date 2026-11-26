@@ -82,6 +82,13 @@ class VoiceQuickCommandManager(
         val normalized = VoiceCommandHotwordCorrector.correct(normalize(text))
         if (normalized.isBlank()) return false
 
+        // 语音助手识别到四位数字且当前有行程窗口时，按语音输入手机尾号处理。
+        // OCR 与按键点击在接单助手内部异步完成，这里先给出即时反馈。
+        if (OrderAssistantEngine.handleVoicePhoneDigits(text)) {
+            callback(VoiceQuickCommandResult("正在识别手机尾号输入页"))
+            return true
+        }
+
         // 航班 / 列车信息是异步接口，命中后立即返回；
         // “厦门北站列车信息”“浦东机场航班信息”会把车站 / 机场一起带上。
         val transportCommand = matchTransportCommand(normalized)

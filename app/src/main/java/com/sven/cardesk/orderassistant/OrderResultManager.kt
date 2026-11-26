@@ -18,7 +18,7 @@ import kotlin.math.max
  * 引擎与结果管理器之间的宿主环境。
  *
  * [OrderResultManager] 只负责“识别结果如何处理 / 如何自动收车出车”，
- * 窗口列表、OCR 入队、语音、手机尾号注入等仍由 [OrderAssistantEngine] 提供。
+ * 窗口列表、OCR 入队等仍由 [OrderAssistantEngine] 提供。
  */
 internal interface OrderAssistantHost {
 
@@ -40,21 +40,16 @@ internal interface OrderAssistantHost {
         state: OrderWindowState,
         fromType: Int,
         delayMs: Long = 0L,
-        changeDriven: Boolean = false
+        changeDriven: Boolean = false,
+        phoneDigits: String? = null
     )
-
-    /** 识别到手机尾号提示：由引擎决定是否自动开始语音输入。 */
-    fun onPhoneNumberPrompt(window: OrderAssistantWindow, state: OrderWindowState)
-
-    /** 把语音识别到的手机尾号写入窗口。 */
-    fun injectDigits(window: OrderAssistantWindow, digits: String)
 }
 
 /**
  * 识别结果处理与订单自动化管理器。
  *
  * 负责：
- * - 按 OCR 类型分发识别结果（手机尾号 / 二次确认 / 底部状态）；
+ * - 按 OCR 类型分发识别结果（二次确认 / 底部状态）；
  * - 维护订单状态迁移（行程开始、行程结束、二次确认点击）；
  * - 自动收车 / 自动出车：行程开始时暂停其它平台听单，行程结束时恢复；
  * - 状态条刷新、提示、TTS 以及新订单提醒。
@@ -107,7 +102,6 @@ internal class OrderResultManager(
             state.expectClicked = false
             state.pendingEndType = OrderTypes.TYPE_NONE
             state.pendingEndAt = 0L
-            state.phonePromptAt = 0L
             state.welcomePending = false
             state.lastAutoClickKey = ""
             state.lastAutoClickAt = 0L
@@ -138,8 +132,8 @@ internal class OrderResultManager(
 
     /**
      * 参考 PhoneRobotOrderHelper.dealWithOcrText：按 fromType 分成三条处理路径。
-     * - 手机尾号：只处理手机尾号提示；
      * - 二次确认：按期望类型查找确认按钮并点击；
+     * - 恢复听单：整页查找继续接单按钮；
      * - 底部 / 整页：走底部行程状态规则。
      *
      * @return true 表示本次输入已被规则处理（调用方无需再走 OCR）；
@@ -163,9 +157,9 @@ internal class OrderResultManager(
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
         return when {
-//            OrderTypes.isCapturePhoneNum(entry.fromType) -> dealWithPhoneNumberOcr(
-//                packageName, window, state, groups, width, height
-//            )
+            OrderTypes.isVoicePhoneTail(entry.fromType) -> dealWithVoicePhoneTailOcr(
+                window, state, groups, width, height, entry.phoneDigits
+            )
 
             OrderTypes.isAgainCheck(entry.fromType) -> dealWithAgainCheckOcr(
                 packageName, window, state, groups, width, height,
@@ -183,22 +177,73 @@ internal class OrderResultManager(
         }
     }
 
-//    private fun dealWithPhoneNumberOcr(
-//        packageName: String,
-//        window: OrderAssistantWindow,
-//        state: OrderWindowState,
-//        groups: List<OrderTextGroup>,
-//        width: Int,
-//        height: Int
-//    ): Boolean {
-//        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return false
-//        AppLog.logI(
-//            "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
-//                    "textLength=${result.text.length}"
-//        )
-//        handleClassification(window, state, result)
-//        return true
-//    }
+    /**
+     * 语音报出四位数字后，整页 OCR 定位手机尾号输入页：
+     * - 找到“手机 / 尾号”提示，以及“前 / 后”两位要求；
+     * - 通过 OCR 找到数字键盘每个按键的坐标；
+     * - 按坐标依次点击需要输入的前两位或后两位数字。
+     */
+    private fun dealWithVoicePhoneTailOcr(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int,
+        phoneDigits: String?
+    ): Boolean {
+        val digits = phoneDigits?.takeIf { it.length == 4 } ?: return false
+        val prompt = OrderTextRules.classifyPhoneTailPrompt(groups)
+        if (prompt == null) {
+            AppLog.logW(
+                "OrderAssistantEngine 语音尾号：未识别到手机号提示页 pkg=${window.orderPackageName}"
+            )
+            window.showOrderAssistantTip("接单助手 · 未识别到手机尾号输入页", true)
+            return true
+        }
+        val keypad = OrderTextRules.locateNumericKeypad(groups, width, height)
+        if (keypad == null) {
+            AppLog.logW(
+                "OrderAssistantEngine 语音尾号：未识别到数字键盘 pkg=${window.orderPackageName}"
+            )
+            window.showOrderAssistantTip("接单助手 · 未识别到数字键盘", true)
+            return true
+        }
+        val front = prompt.direction == PhoneTailDirection.FRONT
+        val target = if (front) digits.take(2) else digits.takeLast(2)
+        val keyRects = target.map { digit ->
+            keypad[digit] ?: run {
+                AppLog.logW("OrderAssistantEngine 语音尾号：数字键盘缺少按键 $digit")
+                window.showOrderAssistantTip("接单助手 · 数字键盘缺少按键 $digit", true)
+                return true
+            }
+        }
+        synchronized(state) { state.welcomePending = true }
+        AppLog.logI(
+            "OrderAssistantEngine 语音尾号命中 pkg=${window.orderPackageName} " +
+                    "prompt=${prompt.text} direction=${prompt.direction} " +
+                    "digits=$digits target=$target keys=$keypad"
+        )
+        val label = if (front) "前" else "后"
+        window.showOrderAssistantTip("接单助手 · 正在输入${label}两位尾号 $target", true)
+        keyRects.forEachIndexed { index, rect ->
+            mainHandler.postDelayed({
+                if (!host.isAssistantActive()) return@postDelayed
+                if (host.stateOf(window) !== state) return@postDelayed
+                val widthPx = window.orderWidth.toFloat().coerceAtLeast(1f)
+                val heightPx = window.orderHeight.toFloat().coerceAtLeast(1f)
+                val x = rect.centerX().toFloat().coerceIn(1f, widthPx - 1f)
+                val y = rect.centerY().toFloat().coerceIn(1f, heightPx - 1f)
+                window.orderTap(x, y)
+                AppLog.logI(
+                    "OrderAssistantEngine 点击尾号按键 digit=${target[index]} x=$x y=$y"
+                )
+                if (index == keyRects.lastIndex) {
+                    window.showOrderAssistantTip("接单助手 · 已输入尾号 $target", false)
+                }
+            }, 150L + index * VOICE_PHONE_KEY_DELAY_MS)
+        }
+        return true
+    }
 
     private fun dealWithAgainCheckOcr(
         packageName: String,
@@ -266,11 +311,6 @@ internal class OrderResultManager(
         fromType: Int,
         recheckKeepType: Int
     ): Boolean {
-//        val allowPhonePrompt = synchronized(state) {
-//            activeTripPackage.get() == packageName ||
-//                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
-//                    state.type == OrderTypes.TYPE_ARRIVE_END
-//        }
         val expect = synchronized(state) { activeExpect(state) }
         val result = OrderTextRules.classify(
             packageName,
@@ -280,7 +320,6 @@ internal class OrderResultManager(
             width,
             height,
             expect,
-            false,
             fromType,
         )
         // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；
@@ -401,12 +440,6 @@ internal class OrderResultManager(
                 }
             }
 
-            if (result.fromType == OrderTypes.TYPE_PHONE_NUMBER) {
-                // 识别到手机尾号：先停止新订单警示，避免影响司机接听/输入。
-                MyMediaTTSHelper.stopNewOrderAlarm()
-                return
-            }
-
             val previousType = state.type
 
 //            val expectClickType = activeExpect(state)
@@ -443,15 +476,6 @@ internal class OrderResultManager(
             state.captureAt = now
 
             when (result.type) {
-                OrderTypes.TYPE_PHONE_NUMBER -> {
-                    state.pendingEndType = OrderTypes.TYPE_NONE
-                    state.pendingEndAt = 0L
-                    if (typeChanged || now - state.phonePromptAt > 15_000L) {
-                        state.phonePromptAt = now
-                        state.welcomePending = true
-                    }
-                }
-
                 OrderTypes.TYPE_START_NEW_ORDER,
                 OrderTypes.TYPE_ARRIVE_END -> {
                     state.pendingEndType = OrderTypes.TYPE_NONE
@@ -461,13 +485,11 @@ internal class OrderResultManager(
                     if (previousActive != packageName) {
                         if (previousActive == null) {
                             newOrder = true
+                            shouldStopOthers = true
                         }
                         if (state.welcomePending) {
                             state.welcomePending = false
                             welcomeText = host.assistantPreferences?.orderAssistantWelcomeText
-                        }
-                        if (previousActive == null) {
-                            shouldStopOthers = true
                         }
                     } else if (state.welcomePending) {
                         state.welcomePending = false
@@ -937,6 +959,9 @@ internal class OrderResultManager(
         // 与 MyRobotOrderBean.isCaptureTimeOk() 一致：超过 3s 的识别结果不再可操作。
         private const val STALE_CLICK_INTERVAL_MS = 3_000L
         private const val END_CONFIRM_DELAY_MS = 1000L
+
+        /** 语音尾号输入时，两次按键之间的间隔。 */
+        private const val VOICE_PHONE_KEY_DELAY_MS = 350L
 
         /** 语音结束行程后检查“继续接单 / 继续听单”按钮的时间点。 */
         val RESUME_LISTEN_DELAYS_MS = longArrayOf(1_200L, 2_600L, 4_200L, 6_000L)

@@ -1,20 +1,16 @@
 package com.sven.cardesk.orderassistant
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
-import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.order.MyRobotOrderBean
 import com.sven.cardesk.order.RemoteAdbManager
-import com.sven.cardesk.utils.ToastUtils
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingDeque
@@ -44,7 +40,6 @@ object OrderAssistantEngine : OrderAssistantHost {
     private const val USE_COPIED_PIPELINE = false
 
     private const val MIN_CHANGE_OCR_INTERVAL_MS = 500L
-    private const val VOICE_COOLDOWN_MS = 12_000L
 
     // CarPhoneExtention 会对底部检测做防抖：每次 hash 变化都重新挂一个延迟检测，
     // 同时限制检测窗口，让持续动画也至少得到一次 OCR。
@@ -82,9 +77,7 @@ object OrderAssistantEngine : OrderAssistantHost {
     private var running = false
     private var appContext: Context? = null
     private var preferences: DesktopPreferences? = null
-    private var voiceManager: OrderVoiceInputManager? = null
 
-    private var lastVoiceAt = 0L
     private var lastMediaNextAt = 0L
     private var mediaNextCount = 0
 
@@ -117,10 +110,8 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (!PrivacyConsent.canInitialize(application, "OrderAssistantEngine")) return
         appContext = application
         if (preferences == null) preferences = DesktopPreferences(application)
-        if (voiceManager == null) voiceManager = OrderVoiceInputManager(application)
         if (!isAssistantEnabled()) {
             running = false
-            voiceManager?.stop()
             hideStatusBars()
             AppLog.logW("OrderAssistantEngine 助手未启用，跳过启动")
             return
@@ -164,9 +155,6 @@ object OrderAssistantEngine : OrderAssistantHost {
             }
             resultManager.updateStatusBar(window, state)
             when (bean.type) {
-                OrderTypes.TYPE_PHONE_NUMBER ->
-                    window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
-
                 OrderTypes.TYPE_START_NEW_ORDER ->
                     window.showOrderAssistantTip("接单助手 · 新订单来了", false)
 
@@ -193,7 +181,6 @@ object OrderAssistantEngine : OrderAssistantHost {
         stopOcrThread()
         resultManager.reset()
         MyMediaTTSHelper.stop()
-        voiceManager?.stop()
         hideStatusBars()
         AppLog.logI("OrderAssistantEngine stopped")
     }
@@ -241,6 +228,34 @@ object OrderAssistantEngine : OrderAssistantHost {
 
             else -> "暂不支持该接单助手指令"
         }
+    }
+
+    /**
+     * 语音助手识别到连续四位数字时调用。
+     *
+     * 只有当前存在正在行程中的窗口才处理：对该窗口做整页 OCR，查找手机尾号提示
+     * （前 / 后）以及数字键盘按键坐标，再按坐标点击输入对应两位尾号。
+     *
+     * @return true 表示已经进入尾号输入流程；false 表示当前没有行程窗口或文本不含四位数字。
+     */
+    fun handleVoicePhoneDigits(text: String): Boolean {
+        if (!isAssistantActive()) return false
+        val digits = OrderVoiceDigits.extractFourDigits(text) ?: return false
+        val window = resultManager.activeTripWindow() ?: return false
+        val state = stateOf(window) ?: return false
+        AppLog.logI(
+            "OrderAssistantEngine 语音四位数字准备识别尾号输入页 " +
+                    "pkg=${window.orderPackageName} digits=$digits"
+        )
+        MyMediaTTSHelper.stopNewOrderAlarm()
+        window.showOrderAssistantTip("接单助手 · 正在识别尾号输入页", true)
+        enqueueOcrEvent(
+            window,
+            state,
+            OrderTypes.FROM_VOICE_PHONE_TAIL,
+            phoneDigits = digits
+        )
+        return true
     }
 
     fun refreshConfig() {
@@ -304,7 +319,6 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         stopOcrThread()
         MyMediaTTSHelper.stop()
-        voiceManager?.stop()
         synchronized(stateLock) {
             states.values.forEach { state ->
                 synchronized(state) {
@@ -407,7 +421,7 @@ object OrderAssistantEngine : OrderAssistantHost {
      * 窗口尺寸变化（拖动调整宽度 / 全屏切换）后，重置该窗口的接单助手逻辑并重新走一遍：
      * - 丢弃旧尺寸下排队中的截图 / OCR 任务；
      * - 清空 ROI hash 学习结果与校准区域；
-     * - 重置订单状态、二次确认、手机尾号等流程状态；
+     * - 重置订单状态、二次确认等流程状态；
      * - 立即安排一次底部识别，同时下一帧 hash 也会重新触发检测。
      */
     fun onWindowSizeChanged(window: OrderAssistantWindow) {
@@ -518,87 +532,8 @@ object OrderAssistantEngine : OrderAssistantHost {
                 }
                 return true
             }
-
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY,
-            KeyEvent.KEYCODE_MEDIA_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_STOP -> {
-                if (action == KeyEvent.ACTION_DOWN) {
-                    AppLog.logI("OrderAssistantEngine 媒体键 $keyCode 触发语音输入")
-                    triggerVoiceInput(manual = true)
-                }
-                return true
-            }
         }
         return false
-    }
-
-    fun triggerVoiceInput(manual: Boolean = true) {
-        if (!running || !isAssistantEnabled()) return
-        val context = appContext ?: return
-        if (preferences?.orderAssistantVoiceInput != true) {
-            if (manual) ToastUtils.show(context, "请先在设置中开启语音识别自动输入")
-            return
-        }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            if (manual) ToastUtils.show(context, "没有麦克风权限，请先在设置中授权")
-            return
-        }
-        val window = resultManager.activeTripWindow() ?: driverWindows().firstOrNull()
-        if (window == null) {
-            if (manual) ToastUtils.show(context, "当前没有正在运行的接单窗口")
-            return
-        }
-        val manager = voiceManager ?: return
-        if (manager.isListening()) {
-            manager.stop()
-            AppLog.logI("OrderAssistantEngine 取消当前语音输入")
-            window.showOrderAssistantTip("接单助手 · 已取消语音输入", false)
-            return
-        }
-        val now = System.currentTimeMillis()
-        if (manual && now - lastVoiceAt < 1_500L) return
-        lastVoiceAt = now
-        AppLog.logI("OrderAssistantEngine 启动语音输入 manual=$manual")
-        window.showOrderAssistantTip("接单助手 · 请报手机尾号", true)
-        manager.start(
-            onPartial = { text ->
-                window.showOrderAssistantTip("接单助手 · 正在识别：$text", false)
-            },
-            onResult = { text ->
-                val digits = OrderVoiceInputManager.extractTailDigits(text)
-                if (digits == null) {
-                    window.showOrderAssistantTip("接单助手 · 未识别到 4 位尾号", true)
-                } else {
-                    injectDigits(window, digits)
-                    window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
-                }
-            },
-            onError = { message ->
-                window.showOrderAssistantTip("接单助手 · $message", true)
-            }
-        )
-    }
-
-    override fun injectDigits(window: OrderAssistantWindow, digits: String) {
-        val packageName = window.orderPackageName
-        val accessibility = OrderAccessibilityService.instance
-        if (packageName != null && accessibility != null &&
-            accessibility.setTextForPackage(packageName, digits)
-        ) {
-            AppLog.logI("OrderAssistantEngine 已通过无障碍直接写入尾号")
-            return
-        }
-        AppLog.logI("OrderAssistantEngine 无障碍写入不可用，降级为按键注入尾号")
-        for (ch in digits) {
-            val digit = ch - '0'
-            if (digit in 0..9) {
-                window.orderKeyTap(KeyEvent.KEYCODE_0 + digit)
-            }
-        }
     }
 
     /**
@@ -724,25 +659,28 @@ object OrderAssistantEngine : OrderAssistantHost {
      * [fromType] 使用 fromType 常量：
      * - [OrderTypes.FROM_BOTTOM]：底部状态 ROI；
      * - [OrderTypes.FROM_WHOLE_PAGE]：整页识别；
-     * - [OrderTypes.FROM_PHONE_NUMBER]：手机尾号；
-     * - [OrderTypes.FROM_CHECK_AGAIN]：点击后的二次确认。
+     * - [OrderTypes.FROM_CHECK_AGAIN]：点击后的二次确认；
+     * - [OrderTypes.FROM_VOICE_PHONE_TAIL]：语音报出的四位尾号，整页识别输入页与数字键盘。
      */
     override fun enqueueOcrEvent(
         window: OrderAssistantWindow,
         state: OrderWindowState,
         fromType: Int,
         delayMs: Long,
-        changeDriven: Boolean
+        changeDriven: Boolean,
+        phoneDigits: String?
     ) {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
         val packageName = window.orderPackageName ?: return
         if (delayMs > 0L) {
             mainHandler.postDelayed({
-                enqueueOcrEventNow(window, state, packageName, fromType, changeDriven)
+                enqueueOcrEventNow(
+                    window, state, packageName, fromType, changeDriven, phoneDigits
+                )
             }, delayMs)
         } else {
-            enqueueOcrEventNow(window, state, packageName, fromType, changeDriven)
+            enqueueOcrEventNow(window, state, packageName, fromType, changeDriven, phoneDigits)
         }
     }
 
@@ -751,7 +689,8 @@ object OrderAssistantEngine : OrderAssistantHost {
         state: OrderWindowState,
         packageName: String,
         fromType: Int,
-        changeDriven: Boolean
+        changeDriven: Boolean,
+        phoneDigits: String?
     ) {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
@@ -775,13 +714,14 @@ object OrderAssistantEngine : OrderAssistantHost {
             window = window,
             state = state,
             expectType = expectType,
-            layoutGeneration = layoutGeneration
+            layoutGeneration = layoutGeneration,
+            phoneDigits = phoneDigits
         )
         if (OrderTypes.isCaptureBottom(fromType)) {
             // 底部状态轮询优先级最低，排队等待。
             ocrEventQueue.offerLast(entry)
         } else {
-            // 整页 / 手机尾号 / 二次确认由用户动作触发，优先处理。
+            // 整页 / 二次确认由用户动作触发，优先处理。
             ocrEventQueue.offerFirst(entry)
         }
         AppLog.logI(
@@ -867,8 +807,10 @@ object OrderAssistantEngine : OrderAssistantHost {
             return
         }
         val curRoiHash = frame.hash.hash
-        if (synchronized(state) { state.type } != recheckKeepType) return
-        if (recheckKeepType != OrderTypes.TYPE_LISTENING &&
+        val isVoicePhoneTail = OrderTypes.isVoicePhoneTail(entry.fromType)
+        if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
+        if (!isVoicePhoneTail &&
+            recheckKeepType != OrderTypes.TYPE_LISTENING &&
             !OrderTypes.isResumeListen(entry.fromType)
         ) {
             // 如果前面已经更新了curType和curRoiHash；的情况下；已经判断好了，就不再需要去OCR；
@@ -884,10 +826,15 @@ object OrderAssistantEngine : OrderAssistantHost {
 
         // 2. 无障碍优先：节点文字直接交给原有 OCR 处理链路。
         //    节点 rect 使用虚拟屏像素坐标，与 OCR 映射后的整帧坐标一致。
-        val accessibilityGroups = OrderAccessibilityService.instance
-            ?.scanPackage(entry.packageName, window.orderDisplayId)
-            ?.let { filterGroupsToOcrRegion(it, frame.ocrRect, width, height) }
-            .orEmpty()
+        //    尾号输入页必须走整页 OCR：数字键盘可能不在无障碍树中，且需要 OCR 的按键坐标。
+        val accessibilityGroups = if (isVoicePhoneTail) {
+            emptyList()
+        } else {
+            OrderAccessibilityService.instance
+                ?.scanPackage(entry.packageName, window.orderDisplayId)
+                ?.let { filterGroupsToOcrRegion(it, frame.ocrRect, width, height) }
+                .orEmpty()
+        }
         if (accessibilityGroups.isNotEmpty()) {
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
@@ -942,7 +889,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             // 3. OCR 识别（无障碍不可用或未命中规则时的兜底）。
             val groups = OrderOcrHelper.recognize(bitmap) ?: return
 
-            if (synchronized(state) { state.type } != recheckKeepType) return
+            if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
 
             // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
             val regionLeft = (frame.ocrRect.left * width).roundToInt()
@@ -965,7 +912,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
             if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) return
-            if (synchronized(state) { state.type } != recheckKeepType) return
+            if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
 
             AppLog.logI("OrderAssistantEngine OCR result mapped=$mapped")
             // 4. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
@@ -1035,50 +982,6 @@ object OrderAssistantEngine : OrderAssistantHost {
                 }
             )
         }
-    }
-
-    override fun onPhoneNumberPrompt(
-        window: OrderAssistantWindow,
-        state: OrderWindowState
-    ) {
-        maybeStartVoiceForPhonePrompt(window, state)
-    }
-
-    private fun maybeStartVoiceForPhonePrompt(
-        window: OrderAssistantWindow,
-        state: OrderWindowState
-    ) {
-        val prefs = preferences ?: return
-        if (!prefs.orderAssistantVoiceInput) return
-        val now = System.currentTimeMillis()
-        if (now - lastVoiceAt < VOICE_COOLDOWN_MS) return
-        val context = appContext ?: return
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val manager = voiceManager ?: return
-        if (manager.isListening()) return
-        lastVoiceAt = now
-        AppLog.logI("OrderAssistantEngine 手机尾号提示触发自动语音输入")
-        manager.start(
-            onPartial = { text ->
-                window.showOrderAssistantTip("接单助手 · 正在识别：$text", false)
-            },
-            onResult = { text ->
-                val digits = OrderVoiceInputManager.extractTailDigits(text)
-                if (digits == null) {
-                    window.showOrderAssistantTip("接单助手 · 未识别到 4 位尾号", true)
-                } else {
-                    injectDigits(window, digits)
-                    window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
-                }
-            },
-            onError = { message ->
-                window.showOrderAssistantTip("接单助手 · $message", true)
-            }
-        )
     }
 
     // ---------------------------------------------------------------- 辅助方法

@@ -299,11 +299,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             AppLog.logI("MainActivity 屏蔽 Home 键")
             return true
         }
-        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            if (OrderAssistantEngine.handleMediaKeyEvent(event.keyCode, event.action)) {
-                return true
-            }
-        }
+//        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+//            if (OrderAssistantEngine.handleMediaKeyEvent(event.keyCode, event.action)) {
+//                return true
+//            }
+//        }
         return super.dispatchKeyEvent(event)
     }
 

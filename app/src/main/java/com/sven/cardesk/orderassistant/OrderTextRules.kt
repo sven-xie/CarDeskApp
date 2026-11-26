@@ -4,7 +4,15 @@ import android.graphics.Rect
 import com.sven.cardesk.order.MyRobotOrderHelper
 import com.sven.cardesk.order.MyRobotOrderRuleBean
 import com.sven.cardesk.data.BaseBean
+import kotlin.math.abs
 import kotlin.math.max
+
+enum class PhoneTailDirection { FRONT, BACK }
+
+data class PhoneTailPrompt(
+    val direction: PhoneTailDirection,
+    val text: String
+)
 
 /**
  * 从 MyCar/CarPhoneExtention 移植的规则引擎。
@@ -37,12 +45,12 @@ object OrderTextRules {
         ).map { Rule(it, ruleKeywords(it)) }
     }
 
-    private val phoneRules: List<String> by lazy {
-        ruleKeywords(OrderTypes.TYPE_PHONE_NUMBER)
-    }
-
     private val confirmPrefixes = listOf("自动", "继续", "仍要", "确认", "确定")
-    private val confirmWords = listOf("确认", "确定", "完成", "上车", "接到乘客", "开始行程")
+
+    /** 手机尾号页关键字。规则库沿用 MyRobotOrderRuleBean 中 type=1 的配置。 */
+    private const val PHONE_RULE_TYPE = 1
+    private val phoneRuleTexts by lazy { ruleKeywords(PHONE_RULE_TYPE) }
+    private val phoneKeywordTexts = listOf("手机", "尾号", "电话")
 
     /** 仅保留中文，与原实现的关键字处理函数一致。 */
     private fun chineseOnly(text: String): String =
@@ -184,7 +192,6 @@ object OrderTextRules {
      * @param lines 位图坐标系中的文本分组（已按 Y 轴合并）
      * @param bitmapWidth/bitmapHeight 图像/文本空间的尺寸
      * @param width/height 逻辑显示尺寸
-     * @param allowPhonePrompt 只有当前行程窗口可以触发手机尾号提示
      */
     fun classify(
         packageName: String,
@@ -194,7 +201,6 @@ object OrderTextRules {
         width: Int,
         height: Int,
         expectType: Int,
-        allowPhonePrompt: Boolean,
         fromType: Int,
     ): OrderClassification? {
         if (lines.isEmpty() || bitmapWidth <= 0 || bitmapHeight <= 0) return null
@@ -217,53 +223,8 @@ object OrderTextRules {
             classifyAgain(packageName, scaled, width, height, expectType)?.let { return it }
         }
 
-//        if (allowPhonePrompt) {
-//            classifyPhonePrompt(scaled, width, height)?.let { return it }
-//        }
-
         return classifyBottom(packageName, scaled, width, height, fromType)
     }
-
-//    /**
-//     * 手机尾号识别。参考 PhoneRobotOrderHelper 的 isCapturePhoneNum 分支。
-//     * [groups] 必须已经映射到目标（整帧显示）坐标系。
-//     */
-//    fun classifyPhonePrompt(
-//        groups: List<OrderTextGroup>,
-//        width: Int,
-//        height: Int
-//    ): OrderClassification? {
-//        var orderClassification: OrderClassification? = null
-//        for ((lineText, lines) in groups) {
-//            if (orderClassification == null) {
-//                for ((textStr, rect, confidence) in lines) {
-//                    if (confidence < 0.4f) continue
-//                    for (keyword in phoneRules) {
-//                        if (containsOrdered(textStr, keyword)) {
-//                            orderClassification = OrderClassification(
-//                                OrderTypes.TYPE_PHONE_NUMBER,
-//                                textStr,
-//                                Rect(rect),
-//                                OrderTypes.FROM_PHONE_NUMBER,
-//                                ""
-//                            )
-//                        }
-//                    }
-//                }
-//            } else {
-//                if (lineText.contains("位")) {
-//                    if (lineText.contains("前")) {
-//                        orderClassification.tip = "-1"
-//                        return orderClassification
-//                    } else if (lineText.contains("后")) {
-//                        orderClassification.tip = "-2"
-//                        return orderClassification
-//                    }
-//                }
-//            }
-//        }
-//        return null
-//    }
 
     /**
      * 点击后的二次确认识别。参考 PhoneRobotOrderHelper 的 isAgainCheck 分支。
@@ -457,6 +418,113 @@ object OrderTextRules {
         return null
     }
 
+    /** 判断一行文本是否在提示输入手机号 / 尾号。 */
+    fun isPhonePromptText(text: String): Boolean {
+        val raw = chineseOnly(text)
+        if (raw.isBlank()) return false
+        if (phoneKeywordTexts.any { raw.contains(it) }) return true
+        return phoneRuleTexts.any { keyword ->
+            val rule = chineseOnly(keyword)
+            rule.isNotBlank() && containsOrdered(raw, rule)
+        }
+    }
+
+    /**
+     * 识别手机尾号提示页：查找“手机 / 尾号”等关键字，并判断需要输入前两位还是后两位。
+     *
+     * 大多数平台使用“手机号后四位”，因此找不到明确的“前 / 后”时默认取后两位。
+     */
+    fun classifyPhoneTailPrompt(groups: List<OrderTextGroup>): PhoneTailPrompt? {
+        val promptGroups = groups.filter { isPhonePromptText(it.text) }
+        if (promptGroups.isEmpty()) return null
+        val promptText = promptGroups.joinToString(" ") { it.text }
+        val direction = detectPhoneDirection(promptText) ?: run {
+            val auxiliary = groups.asSequence()
+                .flatMap { it.lines.asSequence() }
+                .map { it.text }
+                .firstOrNull { it.contains("位") && (it.contains("前") || it.contains("后")) }
+            auxiliary?.let { detectPhoneDirection(it) }
+        } ?: PhoneTailDirection.BACK
+        return PhoneTailPrompt(direction, promptGroups.first().text)
+    }
+
+    /** 优先匹配“后X位 / 前X位”，没有时再按单个“后 / 前”判断。 */
+    private fun detectPhoneDirection(text: String): PhoneTailDirection? {
+        val compact = text.replace(" ", "")
+        return when {
+            Regex("后.{0,2}位").containsMatchIn(compact) -> PhoneTailDirection.BACK
+            Regex("前.{0,2}位").containsMatchIn(compact) -> PhoneTailDirection.FRONT
+            compact.contains("后") -> PhoneTailDirection.BACK
+            compact.contains("前") -> PhoneTailDirection.FRONT
+            else -> null
+        }
+    }
+
+    /**
+     * 在整页 OCR 结果中定位数字键盘的按键坐标。
+     *
+     * 数字键盘可能是随机排列的，因此不能用固定坐标；这里按 OCR 文本识别单个数字键，
+     * 取按键区域中心作为点击点。要求至少识别到 4 个不同数字，避免把页面上的零散数字
+     * 误当成键盘。
+     */
+    fun locateNumericKeypad(
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int
+    ): Map<Char, Rect>? {
+        if (width <= 0 || height <= 0) return null
+        data class Candidate(val digit: Char, val rect: Rect)
+
+        val candidates = ArrayList<Candidate>()
+        for (group in groups) {
+            for (line in group.lines) {
+                val digit = parseKeypadDigit(line.text) ?: continue
+                val rect = line.rect
+                if (rect.width() <= 0 || rect.height() <= 0) continue
+                if (rect.height() < max(12f, height * 0.018f)) continue
+                if (rect.height() > height * 0.30f) continue
+                if (rect.width() > width * 0.45f) continue
+                if (rect.centerY() < height * 0.30f) continue
+                candidates.add(Candidate(digit, Rect(rect)))
+            }
+        }
+        if (candidates.map { it.digit }.distinct().size < 4) return null
+
+        // 数字键盘通常集中在一段纵向区域内，用中位 Y 过滤掉页面顶部 / 底部的零散数字。
+        val sortedYs = candidates.map { it.rect.centerY() }.sorted()
+        val medianY = sortedYs[sortedYs.size / 2]
+        val cluster = candidates.filter { abs(it.rect.centerY() - medianY) <= height * 0.25f }
+
+        val best = HashMap<Char, Rect>()
+        for (candidate in cluster) {
+            val previous = best[candidate.digit]
+            val candidateArea = candidate.rect.width() * candidate.rect.height()
+            val previousArea = previous?.let { it.width() * it.height() } ?: 0
+            if (candidateArea > previousArea) {
+                best[candidate.digit] = Rect(candidate.rect)
+            }
+        }
+        if (best.size < 4) return null
+        return best
+    }
+
+    /** 识别数字键盘上的单个按键，兼容“1 ABC”这种带字母的按键。 */
+    private fun parseKeypadDigit(text: String): Char? {
+        val value = text.trim()
+        if (value.length == 1 && value[0] in '0'..'9') return value[0]
+        if (value.length !in 2..7) return null
+        val first = value.first()
+        if (first !in '0'..'9') return null
+        val rest = value.drop(1).trim()
+        if (rest.isEmpty()) return first
+        return first.takeIf {
+            rest.all { ch ->
+                ch in 'A'..'Z' || ch in 'a'..'z' ||
+                        ch == '+' || ch == '*' || ch == '#' || ch.isWhitespace()
+            }
+        }
+    }
+
     /**
      * 语音“完成 / 结束行程”后的兜底识别：整页查找恢复听单按钮。
      *
@@ -535,39 +603,4 @@ object OrderTextRules {
         }
         return null
     }
-
-    fun isConfirmWord(text: String): Boolean {
-        val value = chineseOnly(text)
-        return confirmWords.any { value.contains(it) }
-    }
-
-//    /**
-//     * 查找手机尾号输入完成后出现的确认按钮。仅在预期处于手机尾号流程时调用，
-//     * 因此无关的“确认”文本不会触发点击。
-//     */
-//    fun classifyPhoneConfirm(
-//        groups: List<OrderTextGroup>,
-//        bitmapWidth: Int,
-//        bitmapHeight: Int,
-//        width: Int,
-//        height: Int
-//    ): OrderClassification? {
-//        for ((_, lines) in groups) {
-//            for ((text1, rect1, confidence) in lines) {
-//                if (confidence < 0.2f) continue
-//                val text = chineseOnly(text1)
-//                if (text.isEmpty() || text.length > 8) continue
-//                if (!isConfirmWord(text)) continue
-//                val rect = scaledRect(rect1, width, height, bitmapWidth, bitmapHeight)
-//                if (rect.centerY() < height * 0.35f) continue
-//                return OrderClassification(
-//                    OrderTypes.TYPE_PHONE_NUMBER,
-//                    text1,
-//                    rect,
-//                    OrderTypes.FROM_PHONE_NUMBER
-//                )
-//            }
-//        }
-//        return null
-//    }
 }

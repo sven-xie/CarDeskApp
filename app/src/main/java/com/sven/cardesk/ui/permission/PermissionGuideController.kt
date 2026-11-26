@@ -157,9 +157,7 @@ class PermissionGuideController(
             ),
             isGranted = { LocationProvider.hasPermission(activity) }
         )
-        if (preferences.voiceAssistantEnabled ||
-            (preferences.orderAssistantEnabled && preferences.orderAssistantVoiceInput)
-        ) {
+        if (preferences.voiceAssistantEnabled) {
             specs += PermissionSpec(
                 key = "microphone",
                 titleRes = R.string.permission_microphone_title,

@@ -51,8 +51,7 @@ class OrderAssistantOverlayHelper(
                     background = R.drawable.bg_order_status_green
                 }
 
-                type == OrderTypes.TYPE_PHONE_NUMBER ||
-                        type == OrderTypes.TYPE_ARRIVE_END -> {
+                type == OrderTypes.TYPE_ARRIVE_END -> {
                     label = "接单助手-行程进行中"
                     background = R.drawable.bg_order_status_green
                 }
