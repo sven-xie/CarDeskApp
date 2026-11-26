@@ -136,7 +136,7 @@ class VoiceQuickCommandManager(
             "已切换到上一曲"
         }
 
-        text.contains("下一曲") || text.contains("下一首") -> {
+        text.contains("下一曲") || text.contains("下一首") || text.contains("切歌") -> {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             "已切换到下一曲"
         }
@@ -394,6 +394,7 @@ class VoiceQuickCommandManager(
         "确认行程", "确认订单" -> OrderAssistantEngine.executeVoiceCommand("确认行程")
         "结束行程", "结束订单", "完成行程", "完成订单" ->
             OrderAssistantEngine.executeVoiceCommand("结束行程")
+
         else -> null
     }
 
