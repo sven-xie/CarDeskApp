@@ -85,7 +85,7 @@ class VoiceQuickCommandManager(
         // 语音助手识别到四位数字且当前有行程窗口时，按语音输入手机尾号处理。
         // OCR 与按键点击在接单助手内部异步完成，这里先给出即时反馈。
         if (OrderAssistantEngine.handleVoicePhoneDigits(text)) {
-            callback(VoiceQuickCommandResult("正在识别手机尾号输入页"))
+            callback(VoiceQuickCommandResult("正在检测并输入手机尾号"))
             return true
         }
 
