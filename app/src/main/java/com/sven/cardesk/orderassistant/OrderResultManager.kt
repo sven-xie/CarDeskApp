@@ -163,9 +163,9 @@ internal class OrderResultManager(
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
         return when {
-            OrderTypes.isCapturePhoneNum(entry.fromType) -> dealWithPhoneNumberOcr(
-                packageName, window, state, groups, width, height
-            )
+//            OrderTypes.isCapturePhoneNum(entry.fromType) -> dealWithPhoneNumberOcr(
+//                packageName, window, state, groups, width, height
+//            )
 
             OrderTypes.isAgainCheck(entry.fromType) -> dealWithAgainCheckOcr(
                 packageName, window, state, groups, width, height,
@@ -183,22 +183,22 @@ internal class OrderResultManager(
         }
     }
 
-    private fun dealWithPhoneNumberOcr(
-        packageName: String,
-        window: OrderAssistantWindow,
-        state: OrderWindowState,
-        groups: List<OrderTextGroup>,
-        width: Int,
-        height: Int
-    ): Boolean {
-        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return false
-        AppLog.logI(
-            "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
-                    "textLength=${result.text.length}"
-        )
-        handleClassification(window, state, result)
-        return true
-    }
+//    private fun dealWithPhoneNumberOcr(
+//        packageName: String,
+//        window: OrderAssistantWindow,
+//        state: OrderWindowState,
+//        groups: List<OrderTextGroup>,
+//        width: Int,
+//        height: Int
+//    ): Boolean {
+//        val result = OrderTextRules.classifyPhonePrompt(groups, width, height) ?: return false
+//        AppLog.logI(
+//            "OrderAssistant OCR phone pkg=$packageName type=${result.type} " +
+//                    "textLength=${result.text.length}"
+//        )
+//        handleClassification(window, state, result)
+//        return true
+//    }
 
     private fun dealWithAgainCheckOcr(
         packageName: String,
@@ -266,11 +266,11 @@ internal class OrderResultManager(
         fromType: Int,
         recheckKeepType: Int
     ): Boolean {
-        val allowPhonePrompt = synchronized(state) {
-            activeTripPackage.get() == packageName ||
-                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
-                    state.type == OrderTypes.TYPE_ARRIVE_END
-        }
+//        val allowPhonePrompt = synchronized(state) {
+//            activeTripPackage.get() == packageName ||
+//                    state.type == OrderTypes.TYPE_START_NEW_ORDER ||
+//                    state.type == OrderTypes.TYPE_ARRIVE_END
+//        }
         val expect = synchronized(state) { activeExpect(state) }
         val result = OrderTextRules.classify(
             packageName,
@@ -280,7 +280,7 @@ internal class OrderResultManager(
             width,
             height,
             expect,
-            allowPhonePrompt,
+            false,
             fromType,
         )
         // OCR 执行期间，缓存状态迁移（或无障碍更新）可能已改变状态；

@@ -29,6 +29,7 @@ object OrderTypes {
     const val FROM_PHONE_NUMBER = 3
     const val FROM_CHECK_AGAIN = 4
     const val FROM_BOTTOM_FOR_RIO_HASH = 5
+
     /** 语音“完成 / 结束行程”后，整页查找“继续接单 / 继续听单 / 继续出车”按钮。 */
     const val FROM_RESUME_LISTEN = 6
 
@@ -123,7 +124,7 @@ object OrderTypes {
 
     fun isCaptureWhole(fromType: Int): Boolean = fromType % 10 == FROM_WHOLE_PAGE
 
-    fun isCapturePhoneNum(fromType: Int): Boolean = fromType % 10 == FROM_PHONE_NUMBER
+//    fun isCapturePhoneNum(fromType: Int): Boolean = fromType % 10 == FROM_PHONE_NUMBER
 
     fun isAgainCheck(fromType: Int): Boolean = fromType % 10 == FROM_CHECK_AGAIN
 
@@ -244,7 +245,7 @@ data class OcrEventEntry(
     /** 与参考实现 OpenGLRunner.requestCapture 的整页/局部判断保持一致。 */
     val fullPage: Boolean
         get() = OrderTypes.isCaptureWhole(fromType) ||
-                OrderTypes.isCapturePhoneNum(fromType) ||
+//                OrderTypes.isCapturePhoneNum(fromType) ||
                 OrderTypes.isAgainCheck(fromType) ||
                 OrderTypes.isResumeListen(fromType)
 }

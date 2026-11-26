@@ -217,53 +217,53 @@ object OrderTextRules {
             classifyAgain(packageName, scaled, width, height, expectType)?.let { return it }
         }
 
-        if (allowPhonePrompt) {
-            classifyPhonePrompt(scaled, width, height)?.let { return it }
-        }
+//        if (allowPhonePrompt) {
+//            classifyPhonePrompt(scaled, width, height)?.let { return it }
+//        }
 
         return classifyBottom(packageName, scaled, width, height, fromType)
     }
 
-    /**
-     * 手机尾号识别。参考 PhoneRobotOrderHelper 的 isCapturePhoneNum 分支。
-     * [groups] 必须已经映射到目标（整帧显示）坐标系。
-     */
-    fun classifyPhonePrompt(
-        groups: List<OrderTextGroup>,
-        width: Int,
-        height: Int
-    ): OrderClassification? {
-        var orderClassification: OrderClassification? = null
-        for ((lineText, lines) in groups) {
-            if (orderClassification == null) {
-                for ((textStr, rect, confidence) in lines) {
-                    if (confidence < 0.4f) continue
-                    for (keyword in phoneRules) {
-                        if (containsOrdered(textStr, keyword)) {
-                            orderClassification = OrderClassification(
-                                OrderTypes.TYPE_PHONE_NUMBER,
-                                textStr,
-                                Rect(rect),
-                                OrderTypes.FROM_PHONE_NUMBER,
-                                ""
-                            )
-                        }
-                    }
-                }
-            } else {
-                if (lineText.contains("位")) {
-                    if (lineText.contains("前")) {
-                        orderClassification.tip = "-1"
-                        return orderClassification
-                    } else if (lineText.contains("后")) {
-                        orderClassification.tip = "-2"
-                        return orderClassification
-                    }
-                }
-            }
-        }
-        return null
-    }
+//    /**
+//     * 手机尾号识别。参考 PhoneRobotOrderHelper 的 isCapturePhoneNum 分支。
+//     * [groups] 必须已经映射到目标（整帧显示）坐标系。
+//     */
+//    fun classifyPhonePrompt(
+//        groups: List<OrderTextGroup>,
+//        width: Int,
+//        height: Int
+//    ): OrderClassification? {
+//        var orderClassification: OrderClassification? = null
+//        for ((lineText, lines) in groups) {
+//            if (orderClassification == null) {
+//                for ((textStr, rect, confidence) in lines) {
+//                    if (confidence < 0.4f) continue
+//                    for (keyword in phoneRules) {
+//                        if (containsOrdered(textStr, keyword)) {
+//                            orderClassification = OrderClassification(
+//                                OrderTypes.TYPE_PHONE_NUMBER,
+//                                textStr,
+//                                Rect(rect),
+//                                OrderTypes.FROM_PHONE_NUMBER,
+//                                ""
+//                            )
+//                        }
+//                    }
+//                }
+//            } else {
+//                if (lineText.contains("位")) {
+//                    if (lineText.contains("前")) {
+//                        orderClassification.tip = "-1"
+//                        return orderClassification
+//                    } else if (lineText.contains("后")) {
+//                        orderClassification.tip = "-2"
+//                        return orderClassification
+//                    }
+//                }
+//            }
+//        }
+//        return null
+//    }
 
     /**
      * 点击后的二次确认识别。参考 PhoneRobotOrderHelper 的 isAgainCheck 分支。
@@ -541,33 +541,33 @@ object OrderTextRules {
         return confirmWords.any { value.contains(it) }
     }
 
-    /**
-     * 查找手机尾号输入完成后出现的确认按钮。仅在预期处于手机尾号流程时调用，
-     * 因此无关的“确认”文本不会触发点击。
-     */
-    fun classifyPhoneConfirm(
-        groups: List<OrderTextGroup>,
-        bitmapWidth: Int,
-        bitmapHeight: Int,
-        width: Int,
-        height: Int
-    ): OrderClassification? {
-        for ((_, lines) in groups) {
-            for ((text1, rect1, confidence) in lines) {
-                if (confidence < 0.2f) continue
-                val text = chineseOnly(text1)
-                if (text.isEmpty() || text.length > 8) continue
-                if (!isConfirmWord(text)) continue
-                val rect = scaledRect(rect1, width, height, bitmapWidth, bitmapHeight)
-                if (rect.centerY() < height * 0.35f) continue
-                return OrderClassification(
-                    OrderTypes.TYPE_PHONE_NUMBER,
-                    text1,
-                    rect,
-                    OrderTypes.FROM_PHONE_NUMBER
-                )
-            }
-        }
-        return null
-    }
+//    /**
+//     * 查找手机尾号输入完成后出现的确认按钮。仅在预期处于手机尾号流程时调用，
+//     * 因此无关的“确认”文本不会触发点击。
+//     */
+//    fun classifyPhoneConfirm(
+//        groups: List<OrderTextGroup>,
+//        bitmapWidth: Int,
+//        bitmapHeight: Int,
+//        width: Int,
+//        height: Int
+//    ): OrderClassification? {
+//        for ((_, lines) in groups) {
+//            for ((text1, rect1, confidence) in lines) {
+//                if (confidence < 0.2f) continue
+//                val text = chineseOnly(text1)
+//                if (text.isEmpty() || text.length > 8) continue
+//                if (!isConfirmWord(text)) continue
+//                val rect = scaledRect(rect1, width, height, bitmapWidth, bitmapHeight)
+//                if (rect.centerY() < height * 0.35f) continue
+//                return OrderClassification(
+//                    OrderTypes.TYPE_PHONE_NUMBER,
+//                    text1,
+//                    rect,
+//                    OrderTypes.FROM_PHONE_NUMBER
+//                )
+//            }
+//        }
+//        return null
+//    }
 }
