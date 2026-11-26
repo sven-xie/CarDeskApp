@@ -66,8 +66,6 @@ class OrderAssistantSettingsHelper(
         binding.orderAssistantAutoManageSwitch.isChecked =
             preferences.orderAssistantAutoManage
         binding.orderAssistantVoiceSwitch.isChecked = preferences.orderAssistantVoiceInput
-        binding.orderAssistantAutoConfirmPhoneSwitch.isChecked =
-            preferences.orderAssistantAutoConfirmPhone
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
 
@@ -109,10 +107,6 @@ class OrderAssistantSettingsHelper(
             }
         }
 
-        binding.orderAssistantAutoConfirmPhoneSwitch.setOnCheckedChangeListener { _, checked ->
-            preferences.orderAssistantAutoConfirmPhone = checked
-        }
-
         binding.orderAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = checked
         }
@@ -147,10 +141,6 @@ class OrderAssistantSettingsHelper(
             if (enabled) View.GONE else View.VISIBLE
         setSettingEnabled(binding.orderAssistantAutoManageSwitch, enabled)
         setSettingEnabled(binding.orderAssistantVoiceSwitch, enabled)
-        setSettingEnabled(
-            binding.orderAssistantAutoConfirmPhoneSwitch,
-            enabled && preferences.orderAssistantVoiceInput
-        )
         setSettingEnabled(binding.orderAssistantTtsSwitch, enabled)
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips

@@ -386,12 +386,6 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
-    var orderAssistantAutoConfirmPhone: Boolean
-        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, true)
-        set(value) {
-            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_AUTO_CONFIRM_PHONE, value).apply()
-        }
-
     /** 语音助手（“小伴小伴”语音唤醒）。 */
     var voiceAssistantEnabled: Boolean
         get() = preferences.getBoolean(KEY_VOICE_ASSISTANT_ENABLED, true)
@@ -417,7 +411,10 @@ class DesktopPreferences(context: Context) {
 
     /** 唤醒灵敏度，1（稳健）～ 5（灵敏），默认 3。 */
     var voiceAssistantWakeSensitivity: Int
-        get() = preferences.getInt(KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY, DEFAULT_VOICE_ASSISTANT_SENSITIVITY)
+        get() = preferences.getInt(
+            KEY_VOICE_ASSISTANT_WAKE_SENSITIVITY,
+            DEFAULT_VOICE_ASSISTANT_SENSITIVITY
+        )
             .coerceIn(MIN_VOICE_ASSISTANT_SENSITIVITY, MAX_VOICE_ASSISTANT_SENSITIVITY)
         set(value) {
             preferences.edit()

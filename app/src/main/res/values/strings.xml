@@ -504,8 +504,6 @@
     <string name="order_assistant_auto_manage_summary">自动点击其他平台的收车与出车按钮；关闭后仅提示，不自动操作。</string>
     <string name="order_assistant_voice_input">语音识别自动输入</string>
     <string name="order_assistant_voice_input_summary">识别到手机尾号输入页时自动聆听，并把 4 位尾号输入到对应窗口。</string>
-    <string name="order_assistant_auto_confirm_phone">语音识别后自动确认</string>
-    <string name="order_assistant_auto_confirm_phone_summary">输入尾号后自动点击确认 / 上车按钮。如平台页面特殊，建议关闭后手动确认。</string>
     <string name="order_assistant_new_order_tts">来单语音警示</string>
     <string name="order_assistant_new_order_tts_summary">新订单到来时播报语音，避免休息时错过订单。</string>
     <string name="speed_monitor_parked_tts_enabled">已停车 5 分钟，自动开启来单语音提示</string>

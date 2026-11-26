@@ -575,10 +575,6 @@ object OrderAssistantEngine : OrderAssistantHost {
                 } else {
                     injectDigits(window, digits)
                     window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
-                    val state = synchronized(stateLock) { states[window] }
-                    if (state != null && preferences?.orderAssistantAutoConfirmPhone == true) {
-                        requestScan(window, fullPage = true, delayMs = 700L)
-                    }
                 }
             },
             onError = { message ->
@@ -1077,9 +1073,6 @@ object OrderAssistantEngine : OrderAssistantHost {
                 } else {
                     injectDigits(window, digits)
                     window.showOrderAssistantTip("接单助手 · 已输入尾号 $digits", false)
-                    if (prefs.orderAssistantAutoConfirmPhone) {
-                        requestScan(window, fullPage = true, delayMs = 700L)
-                    }
                 }
             },
             onError = { message ->
