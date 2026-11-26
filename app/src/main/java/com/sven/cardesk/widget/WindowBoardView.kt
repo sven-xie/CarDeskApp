@@ -367,6 +367,7 @@ class WindowBoardView @JvmOverloads constructor(
             swipeDemoIcon,
             LayoutParams(dp(200), dp(200), Gravity.CENTER)
         )
+        swipeDemoIcon.elevation = dpFloat(16f)
         recycler.addItemDecoration(resizeDecoration)
         recycler.addOnItemTouchListener(resizeTouchListener)
         itemTouchHelper.attachToRecyclerView(recycler)
@@ -606,25 +607,35 @@ class WindowBoardView @JvmOverloads constructor(
      */
     fun playThreeFingerSwipeDemo() {
         if (fullscreenIndex != null || items.isEmpty() || pageGestureActive) return
-        val maxOffset = maxScrollOffset()
-        if (maxOffset <= 0) return
         cancelThreeFingerSwipeDemo(restore = true)
 
         val start = scrollOffset
+        val maxOffset = maxScrollOffset()
         val desiredDistance = min(
             (viewportWidth() * 0.16f).roundToInt(),
             dp(140)
         ).coerceAtLeast(dp(48))
         val minDistance = dp(32)
-        val leftRoom = maxOffset - start
-        val rightRoom = start
+        val leftRoom = (maxOffset - start).coerceAtLeast(0)
+        val rightRoom = start.coerceAtLeast(0)
         // 新窗口通常在右侧，优先演示左滑；左侧空间不足时再演示右滑。
-        val leftFirst = leftRoom >= minDistance
+        val leftFirst = leftRoom >= rightRoom
         val available = if (leftFirst) leftRoom else rightRoom
-        if (available < minDistance) return
-        val distance = min(desiredDistance, available)
-        val peak = if (leftFirst) start + distance else start - distance
-        val travelX = (start - peak).toFloat()
+        val scrollDistance = if (available >= minDistance) {
+            min(desiredDistance, available)
+        } else {
+            0
+        }
+        val peak = if (leftFirst) start + scrollDistance else start - scrollDistance
+        // 即使当前所有窗口已完整显示、窗口板无法真正滚动，也要播放手指动画；
+        // 这时只移动手指图标，不移动窗口内容。
+        val iconTravelX = if (scrollDistance > 0) {
+            (start - peak).toFloat()
+        } else if (leftFirst) {
+            -dpFloat(42f)
+        } else {
+            dpFloat(42f)
+        }
         val firstIcon = if (leftFirst) {
             R.drawable.ic_three_finger_drag_left
         } else {
@@ -642,7 +653,14 @@ class WindowBoardView @JvmOverloads constructor(
         swipeDemoIcon.translationX = 0f
         swipeDemoIcon.alpha = 0f
         swipeDemoIcon.visibility = View.VISIBLE
+        swipeDemoIcon.bringToFront()
         swipeDemoIcon.animate().alpha(1f).setDuration(160L).start()
+        AppLog.logI(
+            "WindowBoardView 演示图标 visibility=${swipeDemoIcon.visibility} " +
+                    "isShown=${swipeDemoIcon.isShown} alpha=${swipeDemoIcon.alpha} " +
+                    "size=${swipeDemoIcon.width}x${swipeDemoIcon.height} " +
+                    "index=${indexOfChild(swipeDemoIcon)}"
+        )
 
         pageSnapAnimator?.cancel()
         pageSnapAnimator = null
@@ -652,10 +670,12 @@ class WindowBoardView @JvmOverloads constructor(
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { animation ->
                 val progress = animation.animatedValue as Float
-                scrollOffset = (start + (peak - start) * progress)
-                    .roundToInt()
-                    .coerceIn(0, maxOffset)
-                swipeDemoIcon.translationX = travelX * progress
+                if (scrollDistance > 0) {
+                    scrollOffset = (start + (peak - start) * progress)
+                        .roundToInt()
+                        .coerceIn(0, maxOffset)
+                }
+                swipeDemoIcon.translationX = iconTravelX * progress
                 val icon = if (progress >= 0.999f) secondIcon else firstIcon
                 if (icon != swipeDemoIconRes) {
                     swipeDemoIconRes = icon
@@ -676,17 +696,22 @@ class WindowBoardView @JvmOverloads constructor(
                         swipeDemoIcon.translationX = 0f
                         swipeDemoIcon.setImageResource(R.drawable.ic_three_finger_drag_left)
                     }.start()
-                    scrollOffset = swipeDemoStartOffset
-                    recycler.requestLayout()
-                    items.forEach { it.binding.windowGlass.invalidate() }
-                    AppLog.logI("WindowBoardView 三指滑动演示结束")
+                    if (scrollDistance > 0) {
+                        scrollOffset = swipeDemoStartOffset
+                        recycler.requestLayout()
+                        items.forEach { it.binding.windowGlass.invalidate() }
+                    }
+                    AppLog.logI(
+                        "WindowBoardView 三指滑动演示结束 scrollDistance=$scrollDistance"
+                    )
                 }
             })
             start()
         }
         swipeDemoAnimator = animator
         AppLog.logI(
-            "WindowBoardView 开始三指滑动演示 leftFirst=$leftFirst distance=$distance"
+            "WindowBoardView 开始三指滑动演示 leftFirst=$leftFirst " +
+                    "scrollDistance=$scrollDistance iconTravel=$iconTravelX"
         )
     }
 
