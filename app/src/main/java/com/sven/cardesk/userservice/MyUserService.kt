@@ -72,6 +72,9 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             // 这里可以获取到 上下文context 这个是SuperServer中创建UserService的时候会传入shellContext；
             UserProcessLifeChecker.init(appService)
         }
+        // 无障碍窗口树由 APP 进程内的 OrderAccessibilityService 注册提供；
+        // superServer 是独立进程，在这里初始化 UiAutomation 对 APP 无意义，
+        // 而且当前线程没有 Looper，只会产生一条误导性的 init failed 日志。
     }
 
     override fun getUid(): Int = Process.myUid()

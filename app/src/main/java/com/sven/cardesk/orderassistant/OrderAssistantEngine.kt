@@ -11,7 +11,6 @@ import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
-import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.order.MyRobotOrderBean
 import com.sven.cardesk.order.RemoteAdbManager
 import com.sven.cardesk.utils.ToastUtils
@@ -125,7 +124,6 @@ object OrderAssistantEngine : OrderAssistantHost {
             AppLog.logW("OrderAssistantEngine 助手未启用，跳过启动")
             return
         }
-        AccessibilityServiceHelper.getInstance().init()
         MyMediaTTSHelper.init(application)
         running = true
         if (USE_COPIED_PIPELINE) {
@@ -861,6 +859,8 @@ object OrderAssistantEngine : OrderAssistantHost {
             "OrderAssistantEngine OCR start pkg=${entry.packageName} fromType=${entry.fromType} " +
                     "fullPage=${entry.fullPage} waitMs=${System.currentTimeMillis() - entry.requestAt}"
         )
+
+        OrderAccessibilityService.instance?.scanPackage(entry.packageName)
 
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
         val frame = window.orderCaptureOcrFrame(entry.fullPage)

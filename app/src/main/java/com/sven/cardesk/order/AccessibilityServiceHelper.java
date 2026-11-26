@@ -45,6 +45,39 @@ public class AccessibilityServiceHelper {
     private volatile boolean connected = false;
     private volatile boolean initTried = false;
 
+    /**
+     * 无障碍窗口提供方。
+     *
+     * <p>普通 App 进程无法反射构造 {@code UiAutomation}（隐藏 API 拦截，会抛
+     * {@code NoSuchMethodException}）；唯一受支持的方式是复用系统绑定到
+     * {@link android.accessibilityservice.AccessibilityService} 的连接。由
+     * OrderAccessibilityService 在 {@code onServiceConnected()} 时注册进来，
+     * 这样本类在 App 进程里也能拿到所有 display 的窗口树。</p>
+     */
+    public interface WindowProvider {
+        SparseArray<List<AccessibilityWindowInfo>> getWindowsOnAllDisplaysCompat();
+    }
+
+    private volatile WindowProvider windowProvider;
+
+    public void attachWindowProvider(WindowProvider provider) {
+        this.windowProvider = provider;
+        CommonLogUtils.logI("AccessibilityServiceHelper attachWindowProvider from AccessibilityService");
+    }
+
+    public void detachWindowProvider(WindowProvider provider) {
+        if (this.windowProvider == provider) {
+            this.windowProvider = null;
+            CommonLogUtils.logI("AccessibilityServiceHelper detachWindowProvider");
+        }
+    }
+
+    /** 当前进程是否为 shell/root（只有这类进程才能反射构造 UiAutomation）。 */
+    private static boolean isShellProcess() {
+        int uid = android.os.Process.myUid();
+        return uid == android.os.Process.ROOT_UID || uid == android.os.Process.SHELL_UID;
+    }
+
     public static AccessibilityServiceHelper getInstance() {
         if (sInstance == null) {
             synchronized (AccessibilityServiceHelper.class) {
@@ -57,7 +90,7 @@ public class AccessibilityServiceHelper {
     }
 
     public boolean init() {
-        if (connected) {
+        if (connected || windowProvider != null) {
             return true;
         }
         if (initTried) {
@@ -65,7 +98,16 @@ public class AccessibilityServiceHelper {
             return false;
         }
         initTried = true;
+        if (!isShellProcess()) {
+            // 普通 App 进程无法通过反射连接 UiAutomation（隐藏 API 会直接抛
+            // NoSuchMethodException），这里静默跳过，等待 OrderAccessibilityService
+            // 通过 attachWindowProvider() 提供窗口树；没有服务时由 OCR 兜底。
+            CommonLogUtils.i("AccessibilityServiceHelper 当前为普通 App 进程(uid="
+                    + android.os.Process.myUid() + ")，不反射 UiAutomation，等待无障碍服务绑定");
+            return false;
+        }
         try {
+
             CommonLogUtils.i("AccessibilityServiceHelper init start");
 
             // 2. 实例化隐藏类 android.app.UiAutomationConnection
@@ -78,7 +120,15 @@ public class AccessibilityServiceHelper {
             Class<?> iConnClass = Class.forName("android.app.IUiAutomationConnection");
             Constructor<?> constructor = uiAutoClass.getDeclaredConstructor(Looper.class, iConnClass);
             constructor.setAccessible(true);
-            uiAutomation = constructor.newInstance(Looper.myLooper(), connection);
+            Looper looper = Looper.myLooper();
+            if (looper == null) {
+                looper = Looper.getMainLooper();
+            }
+            if (looper == null) {
+                CommonLogUtils.i("AccessibilityServiceHelper init skipped: no Looper in current process");
+                return false;
+            }
+            uiAutomation = constructor.newInstance(looper, connection);
             CommonLogUtils.i("AccessibilityServiceHelper init uiAutomation=" + uiAutomation);
             // 4. 反射调用 connect() 建立 Binder 连接
             @SuppressLint("SoonBlockedPrivateApi")
@@ -136,7 +186,7 @@ public class AccessibilityServiceHelper {
     }
 
     public boolean isConnected() {
-        return connected;
+        return connected || windowProvider != null;
     }
 
     /**
@@ -238,7 +288,16 @@ public class AccessibilityServiceHelper {
 
     private final KeyBroadCastRunnable keyBroadCastRunnable = new KeyBroadCastRunnable();
 
-    private void handleAccessibilityEvent(AccessibilityEvent event) {
+    /**
+     * 处理无障碍事件（窗口变化 / 输入法弹出）。
+     *
+     * <p>由 OrderAccessibilityService.onAccessibilityEvent 转发调用；普通 App 进程里
+     * 没有 UiAutomation 监听器，这里是唯一的事件入口。</p>
+     */
+    public void handleAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null) {
+            return;
+        }
         // 只监听窗口变化
         AccessibilityNodeInfo source = event.getSource();
         if (source == null) return;
@@ -251,8 +310,10 @@ public class AccessibilityServiceHelper {
 
         try {
             // ======================== 核心判断开始 ========================
-            String pkg = source.getPackageName().toString();
-            String className = source.getClassName().toString();
+            CharSequence pkgName = source.getPackageName();
+            CharSequence classNameSeq = source.getClassName();
+            String pkg = pkgName == null ? "" : pkgName.toString();
+            String className = classNameSeq == null ? "" : classNameSeq.toString();
             int displayId = 0;
 
 
@@ -664,31 +725,39 @@ public class AccessibilityServiceHelper {
     private Method getWindowsOnAllDisplaysMethod;
 
     public List<AccessibilityWindowInfo> getRootNodeByDisplayId(int displayId) {
-        if (!connected || uiAutomation == null) {
+        SparseArray<List<AccessibilityWindowInfo>> sparseArray = queryWindowsOnAllDisplays();
+        if (sparseArray == null || sparseArray.size() == 0) {
             return null;
         }
-        try {
-            // 1. 获取所有窗口
-            if (getWindowsOnAllDisplaysMethod == null) {
-                getWindowsOnAllDisplaysMethod = uiAutomation.getClass().getMethod("getWindowsOnAllDisplays");
-            }
-            SparseArray<List<AccessibilityWindowInfo>> sparseArray = (SparseArray<List<AccessibilityWindowInfo>>) getWindowsOnAllDisplaysMethod.invoke(uiAutomation);
-            CommonLogUtils.i("AccessibilityServiceHelper getRootNodeByDisplayId sparseArray=" + sparseArray);
-            if (sparseArray == null || sparseArray.size() == 0) {
-                return null;
-            }
-            CommonLogUtils.i("AccessibilityServiceHelper getRootNodeByDisplayId windows=" + sparseArray.size());
-            // 遍历所有元素
-            return sparseArray.get(displayId);
-        } catch (Exception e) {
-            CommonLogUtils.i("AccessibilityServiceHelper getRootNodeByDisplayId error=" + e);
-        }
-        CommonLogUtils.i("AccessibilityServiceHelper getRootNodeByDisplayId null");
-        return null;
+        return sparseArray.get(displayId);
     }
 
 
     public SparseArray<List<AccessibilityWindowInfo>> getAllAccessibilityWindow() {
+        return queryWindowsOnAllDisplays();
+    }
+
+    /**
+     * 优先复用 AccessibilityService 提供的窗口树；只有 shell 进程里的
+     * UiAutomation 兜底路径才会走反射。
+     */
+    private SparseArray<List<AccessibilityWindowInfo>> queryWindowsOnAllDisplays() {
+        WindowProvider provider = windowProvider;
+        if (provider != null) {
+            try {
+                SparseArray<List<AccessibilityWindowInfo>> windows =
+                        provider.getWindowsOnAllDisplaysCompat();
+                if (windows == null || windows.size() == 0) {
+                    // 已绑定无障碍服务但当前没有可交互窗口：返回 null，
+                    // 交给 RemoteRobotOrderHelper 回退到 OpenGL 截图 + OCR。
+                    CommonLogUtils.i("AccessibilityServiceHelper queryWindowsOnAllDisplays empty");
+                    return null;
+                }
+                return windows;
+            } catch (Throwable t) {
+                CommonLogUtils.i("AccessibilityServiceHelper queryWindowsOnAllDisplays provider error=" + t);
+            }
+        }
         if (!connected || uiAutomation == null) {
             // 没有无障碍桥接：RemoteRobotOrderHelper 会回退到 OpenGL 截图 + OCR。
             return null;
@@ -699,17 +768,15 @@ public class AccessibilityServiceHelper {
                 getWindowsOnAllDisplaysMethod = uiAutomation.getClass().getMethod("getWindowsOnAllDisplays");
             }
             SparseArray<List<AccessibilityWindowInfo>> sparseArray = (SparseArray<List<AccessibilityWindowInfo>>) getWindowsOnAllDisplaysMethod.invoke(uiAutomation);
-            CommonLogUtils.i("AccessibilityServiceHelper getAllAccessibilityWindow sparseArray=" + sparseArray);
+            CommonLogUtils.i("AccessibilityServiceHelper queryWindowsOnAllDisplays sparseArray=" + sparseArray);
             if (sparseArray == null || sparseArray.size() == 0) {
                 return null;
             }
-            CommonLogUtils.i("AccessibilityServiceHelper getAllAccessibilityWindow sparseArray=" + sparseArray.size());
-            // 遍历所有元素
             return sparseArray;
         } catch (Exception e) {
-            CommonLogUtils.i("AccessibilityServiceHelper getAllAccessibilityWindow error=" + e);
+            CommonLogUtils.i("AccessibilityServiceHelper queryWindowsOnAllDisplays error=" + e);
         }
-        CommonLogUtils.i("AccessibilityServiceHelper getAllAccessibilityWindow null");
+        CommonLogUtils.i("AccessibilityServiceHelper queryWindowsOnAllDisplays null");
         return null;
     }
 

@@ -1,17 +1,20 @@
 package com.sven.cardesk.orderassistant
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityServiceInfo
+import android.annotation.SuppressLint
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.SparseArray
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.order.AccessibilityServiceHelper
 import com.sven.cardesk.data.BaseBean
+import androidx.core.util.size
 
 /**
  * 订单助手的可选加速器。
@@ -20,56 +23,20 @@ import com.sven.cardesk.data.BaseBean
  * 当节点可用时，它们能提供精确的文本和边界，使弹窗/手机尾号识别可以立即完成，并省去
  * 一次 OCR。
  */
+@SuppressLint("AccessibilityPolicy")
 class OrderAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val pending = HashSet<String>()
-    private var lastScanAt = 0L
-
-    private val flushRunnable = object : Runnable {
-        override fun run() {
-            if (!OrderAssistantEngine.isRunning() ||
-                !OrderAssistantEngine.isAssistantEnabled()
-            ) {
-                pending.clear()
-                return
-            }
-            val now = System.currentTimeMillis()
-            if (now - lastScanAt < MIN_SCAN_INTERVAL_MS) {
-                handler.postDelayed(this, MIN_SCAN_INTERVAL_MS - (now - lastScanAt))
-                return
-            }
-            lastScanAt = now
-            val packages = pending.toList()
-            pending.clear()
-            for (packageName in packages) {
-                scanPackage(packageName)
-            }
-        }
-    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        // 把绑定在本服务上的 UiAutomation 交给复制过来的管线，使其无障碍窗口查询可用
-        // （普通 App 无法自行连接 UiAutomationConnection）。
-        runCatching {
-            // getUiAutomation(int) 不属于公开 SDK，需通过反射获取。
-            val method = AccessibilityService::class.java
-                .getMethod("getUiAutomation", Int::class.javaPrimitiveType)
-            val automation = method.invoke(
-                this,
-                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            )
-            AccessibilityServiceHelper.getInstance().attachUiAutomation(automation)
-        }.onFailure { AppLog.logI("OrderAccessibilityService attachUiAutomation failed: $it") }
         AppLog.logI("OrderAccessibilityService connected")
     }
 
     override fun onDestroy() {
         instance = null
-        AppLog.logI("OrderAccessibilityService 服务销毁，解绑 UiAutomation")
-        runCatching { AccessibilityServiceHelper.getInstance().detachUiAutomation() }
+        AppLog.logI("OrderAccessibilityService 服务销毁，注销窗口树提供方")
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -77,17 +44,12 @@ class OrderAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
         if (!OrderAssistantEngine.isRunning() ||
             !OrderAssistantEngine.isAssistantEnabled()
         ) {
             return
         }
-        val packageName = event?.packageName?.toString() ?: return
-        if (!OrderTypes.isDriverApp(packageName)) return
-        if (OrderAssistantEngine.findWindow(packageName) == null) return
-        pending.add(packageName)
-        handler.removeCallbacks(flushRunnable)
-        handler.postDelayed(flushRunnable, DEBOUNCE_MS)
     }
 
     /** 尝试直接填充可编辑控件（比注入按键更可靠）。 */
@@ -121,8 +83,8 @@ class OrderAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun scanPackage(packageName: String) {
-        val window = OrderAssistantEngine.findWindow(packageName) ?: return
+
+    fun scanPackage(packageName: String): List<OrderTextGroup>? {
         try {
             // 只关心该 App 最上层的窗口。把确认弹窗和底层页面混在一起会产生互相矛盾的边界。
             val targetWindow = allWindows()
@@ -141,20 +103,47 @@ class OrderAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             AppLog.logI("OrderAccessibilityService scan error: $t")
         }
+        return null
+    }
+
+    /**
+     * 所有 display 的窗口。
+     *
+     * API 33 起 {@link AccessibilityService#getWindowsOnAllDisplays()} 是公开接口；
+     * 低版本尝试反射（隐藏 API 在 App 进程通常仍可访问），失败则退化为默认显示器。
+     */
+    private fun windowsOnAllDisplays(): SparseArray<List<AccessibilityWindowInfo>> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return runCatching { windowsOnAllDisplays }.getOrElse {
+                AppLog.logW("OrderAccessibilityService getWindowsOnAllDisplays failed: ${it.message}")
+                SparseArray()
+            }
+        }
+        return runCatching {
+            val method = AccessibilityService::class.java
+                .getMethod("getWindowsOnAllDisplays")
+            @Suppress("UNCHECKED_CAST")
+            (method.invoke(this) as? SparseArray<List<AccessibilityWindowInfo>>)
+                ?: SparseArray()
+        }.getOrElse {
+            AppLog.logW(
+                "OrderAccessibilityService 反射 getWindowsOnAllDisplays 失败，" +
+                        "退化为默认显示器：${it.message}"
+            )
+            SparseArray<List<AccessibilityWindowInfo>>().apply {
+                put(0, windows.orEmpty())
+            }
+        }
     }
 
     private fun allWindows(): List<AccessibilityWindowInfo> {
-        val method = runCatching {
-            javaClass.methods.firstOrNull {
-                it.name == "getWindowsOnAllDisplays" && it.parameterTypes.isEmpty()
-            }
-        }.getOrNull()
-        val all = runCatching {
-            @Suppress("UNCHECKED_CAST")
-            method?.invoke(this) as? List<AccessibilityWindowInfo>
-        }.getOrNull()
-        if (!all.isNullOrEmpty()) return all
-        return runCatching { windows }.getOrDefault(emptyList())
+        val windowsByDisplay = windowsOnAllDisplays()
+        val result = ArrayList<AccessibilityWindowInfo>()
+        for (index in 0 until windowsByDisplay.size) {
+            val displayWindows = windowsByDisplay.valueAt(index) ?: continue
+            result.addAll(displayWindows)
+        }
+        return result
     }
 
     private data class NodeEntry(
@@ -217,9 +206,6 @@ class OrderAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: OrderAccessibilityService? = null
             private set
-
-        private const val DEBOUNCE_MS = 180L
-        private const val MIN_SCAN_INTERVAL_MS = 300L
         private const val MAX_TREE_DEPTH = 24
         private const val MAX_NODES = 600
         private const val LINE_MERGE_THRESHOLD_PX = 22
