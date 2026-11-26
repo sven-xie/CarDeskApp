@@ -30,4 +30,19 @@ class AiTalkApiTest {
         assertTrue(envelope.data == null)
         assertFalse(envelope.code == 200)
     }
+
+    @Test
+    fun serializesRealtimeLocationFields() {
+        val request = AiTalkRequest(
+            text = "今天天气怎么样",
+            userId = "u1",
+            city = "厦门",
+            latitude = 24.48,
+            longitude = 118.08
+        )
+        val json = gson.toJson(request)
+        assertTrue(json.contains("\"city\":\"厦门\""))
+        assertTrue(json.contains("\"latitude\":24.48"))
+        assertTrue(json.contains("\"longitude\":118.08"))
+    }
 }

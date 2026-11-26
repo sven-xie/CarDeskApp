@@ -2,6 +2,7 @@ package com.sven.cardesk.ai
 
 import android.content.Context
 import com.sven.cardesk.account.LoginStore
+import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,27 @@ object AiTalkRepository {
         }
         val userId = resolveUserId(context)
         // 模型由服务端后台统一控制，客户端不传 model。
-        val request = AiTalkRequest(text = content, userId = userId)
+        // 城市 / 坐标用于服务端补充实时天气；定位不可用时由服务端使用默认城市。
+        val preferences = DesktopPreferences(context)
+        val coordinates = if (LocationProvider.hasPermission(context)) {
+            LocationProvider.getLastKnown(context)
+        } else {
+            null
+        }
+        // 有坐标时由服务端按坐标取天气，城市显示为“当前位置”；
+        // 没有坐标时才用上次解析的城市名，避免旧城市名与当前坐标不一致。
+        val city = if (coordinates == null) {
+            preferences.lastKnownCity.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val request = AiTalkRequest(
+            text = content,
+            userId = userId,
+            city = city,
+            latitude = coordinates?.latitude,
+            longitude = coordinates?.longitude
+        )
         val token = LoginStore.token(context) ?: ""
         val envelope = runCatching {
             AiTalkApi.create().getAiTalk(token, request)

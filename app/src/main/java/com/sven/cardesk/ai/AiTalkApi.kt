@@ -11,7 +11,10 @@ import retrofit2.http.POST
 data class AiTalkRequest(
     val text: String,
     val userId: String,
-    val sessionId: String? = null
+    val sessionId: String? = null,
+    val city: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 ) : BaseBean()
 
 data class AiTalkEnvelope(
