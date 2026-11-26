@@ -36,7 +36,7 @@ object MySpeedMonitor : LocationListener {
     private const val TAG = "MySpeedMonitor"
     private const val UPDATE_INTERVAL_MS = 1_000L
     private const val PARKED_SPEED_THRESHOLD_KMH = 1.0f
-    private const val MOVING_SPEED_THRESHOLD_KMH = 3.0f
+    private const val MOVING_SPEED_THRESHOLD_KMH = 5.0f
     private const val PARKED_DURATION_MS = 3 * 60 * 1_000L
 
     /** 车速 / 停车状态监听。 */
