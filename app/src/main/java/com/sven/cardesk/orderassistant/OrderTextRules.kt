@@ -481,14 +481,13 @@ object OrderTextRules {
                 val digit = parseKeypadDigit(line.text) ?: continue
                 val rect = line.rect
                 if (rect.width() <= 0 || rect.height() <= 0) continue
-                if (rect.height() < max(12f, height * 0.018f)) continue
                 if (rect.height() > height * 0.30f) continue
                 if (rect.width() > width * 0.45f) continue
                 if (rect.centerY() < height * 0.30f) continue
                 candidates.add(Candidate(digit, Rect(rect)))
             }
         }
-        if (candidates.map { it.digit }.distinct().size < 4) return null
+        if (candidates.map { it.digit }.distinct().size < 10) return null
 
         // 数字键盘通常集中在一段纵向区域内，用中位 Y 过滤掉页面顶部 / 底部的零散数字。
         val sortedYs = candidates.map { it.rect.centerY() }.sorted()
@@ -504,7 +503,7 @@ object OrderTextRules {
                 best[candidate.digit] = Rect(candidate.rect)
             }
         }
-        if (best.size < 4) return null
+        if (best.size < 10) return null
         return best
     }
 

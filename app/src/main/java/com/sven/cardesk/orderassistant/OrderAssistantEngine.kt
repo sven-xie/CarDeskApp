@@ -887,7 +887,9 @@ object OrderAssistantEngine : OrderAssistantHost {
                 state.lastScanAt = now
             }
             // 3. OCR 识别（无障碍不可用或未命中规则时的兜底）。
-            val groups = OrderOcrHelper.recognize(bitmap) ?: return
+            //    尾号输入页 OCR 失败时仍继续走结果处理，以便使用上次缓存的键盘坐标。
+            val groups = OrderOcrHelper.recognize(bitmap)
+                ?: if (isVoicePhoneTail) emptyList<OrderTextGroup>() else return
 
             if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
 

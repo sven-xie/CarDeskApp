@@ -286,6 +286,10 @@ data class OrderWindowState(
     var expectAt: Long = 0L,
     var expectClicked: Boolean = false,
     var welcomePending: Boolean = false,
+    /** 语音尾号输入页识别到的数字键盘坐标缓存（按键字符 -> 窗口坐标）。 */
+    var numericKeypadCache: Map<Char, Rect> = emptyMap(),
+    /** 上次识别到需要输入前两位（true）还是后两位（false）。 */
+    var numericKeypadFront: Boolean? = null,
     // 二次确认是不是行程真的结束了；开始新的听单，开启其他窗口开始听单；
     var pendingEndType: Int = OrderTypes.TYPE_NONE,
     var pendingEndAt: Long = 0L,

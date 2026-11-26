@@ -103,6 +103,8 @@ internal class OrderResultManager(
             state.pendingEndType = OrderTypes.TYPE_NONE
             state.pendingEndAt = 0L
             state.welcomePending = false
+            state.numericKeypadCache = emptyMap()
+            state.numericKeypadFront = null
             state.lastAutoClickKey = ""
             state.lastAutoClickAt = 0L
         }
@@ -149,7 +151,8 @@ internal class OrderResultManager(
         width: Int,
         height: Int
     ): Boolean {
-        if (groups.isEmpty()) return false
+        val isVoicePhoneTail = OrderTypes.isVoicePhoneTail(entry.fromType)
+        if (groups.isEmpty() && !isVoicePhoneTail) return false
         val packageName = window.orderPackageName ?: return false
         val recheckKeepType = synchronized(state) { state.type }
         AppLog.logI(
@@ -157,7 +160,7 @@ internal class OrderResultManager(
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
         return when {
-            OrderTypes.isVoicePhoneTail(entry.fromType) -> dealWithVoicePhoneTailOcr(
+            isVoicePhoneTail -> dealWithVoicePhoneTailOcr(
                 window, state, groups, width, height, entry.phoneDigits
             )
 
@@ -192,23 +195,55 @@ internal class OrderResultManager(
         phoneDigits: String?
     ): Boolean {
         val digits = phoneDigits?.takeIf { it.length == 4 } ?: return false
-        val prompt = OrderTextRules.classifyPhoneTailPrompt(groups)
-        if (prompt == null) {
-            AppLog.logW(
-                "OrderAssistantEngine 语音尾号：未识别到手机号提示页 pkg=${window.orderPackageName}"
-            )
-            window.showOrderAssistantTip("接单助手 · 未识别到手机尾号输入页", true)
+        val prompt = if (groups.isEmpty()) {
+            null
+        } else {
+            OrderTextRules.classifyPhoneTailPrompt(groups)
+        }
+        var detectedKeypad = if (groups.isEmpty()) {
+            null
+        } else {
+            OrderTextRules.locateNumericKeypad(groups, width, height)
+        }
+
+        var usedCache = false
+
+        if (!detectedKeypad.isNullOrEmpty()) {
+            synchronized(state) {
+                state.numericKeypadCache = detectedKeypad.toMap()
+            }
+        } else {
+            detectedKeypad = state.numericKeypadCache
+            usedCache = true
+        }
+
+        if (prompt != null) {
+            synchronized(state) {
+                state.numericKeypadFront = prompt.direction == PhoneTailDirection.FRONT
+            }
+        }
+        val keypad = HashMap<Char, Rect>()
+        detectedKeypad.let { keypad.putAll(it) }
+        if (keypad.isEmpty()) {
+            if (prompt == null) {
+                AppLog.logW(
+                    "OrderAssistantEngine 语音尾号：未识别到手机号提示页且没有键盘缓存 " +
+                            "pkg=${window.orderPackageName}"
+                )
+                window.showOrderAssistantTip("接单助手 · 未识别到手机尾号输入页", true)
+            } else {
+                AppLog.logW(
+                    "OrderAssistantEngine 语音尾号：未识别到数字键盘且没有缓存 " +
+                            "pkg=${window.orderPackageName}"
+                )
+                window.showOrderAssistantTip("接单助手 · 未识别到数字键盘", true)
+            }
             return true
         }
-        val keypad = OrderTextRules.locateNumericKeypad(groups, width, height)
-        if (keypad == null) {
-            AppLog.logW(
-                "OrderAssistantEngine 语音尾号：未识别到数字键盘 pkg=${window.orderPackageName}"
-            )
-            window.showOrderAssistantTip("接单助手 · 未识别到数字键盘", true)
-            return true
+        val front = when {
+            prompt != null -> prompt.direction == PhoneTailDirection.FRONT
+            else -> state.numericKeypadFront ?: false
         }
-        val front = prompt.direction == PhoneTailDirection.FRONT
         val target = if (front) digits.take(2) else digits.takeLast(2)
         val keyRects = target.map { digit ->
             keypad[digit] ?: run {
@@ -220,8 +255,9 @@ internal class OrderResultManager(
         synchronized(state) { state.welcomePending = true }
         AppLog.logI(
             "OrderAssistantEngine 语音尾号命中 pkg=${window.orderPackageName} " +
-                    "prompt=${prompt.text} direction=${prompt.direction} " +
-                    "digits=$digits target=$target keys=$keypad"
+                    "prompt=${prompt?.text} front=$front " +
+                    "digits=$digits target=$target usedCache=$usedCache " +
+                    "detected=$detectedKeypad keys=$keypad"
         )
         val label = if (front) "前" else "后"
         window.showOrderAssistantTip("接单助手 · 正在输入${label}两位尾号 $target", true)
