@@ -91,6 +91,40 @@ class OrderAccessibilityService : AccessibilityService() {
         return top
     }
 
+    /**
+     * 指定显示器上是否正在显示输入法窗口（键盘）。
+     *
+     * 触摸注入前用它判断：键盘可见时不能再注入“焦点预热”DOWN+CANCEL，
+     * 否则输入法会当成取消手势把键盘收起（点键盘键盘就消失）。
+     */
+    fun hasImeWindow(displayId: Int): Boolean {
+        return try {
+            windowsOnAllDisplays().get(displayId)?.any { window ->
+                window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            } == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** 当前正在显示输入法键盘的显示器集合。 */
+    private fun imeDisplayIds(): Set<Int> {
+        val result = HashSet<Int>()
+        try {
+            val windows = windowsOnAllDisplays()
+            for (index in 0 until windows.size()) {
+                val displayId = windows.keyAt(index)
+                val hasIme = windows.valueAt(index)?.any { window ->
+                    window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                } == true
+                if (hasIme) result.add(displayId)
+            }
+        } catch (_: Throwable) {
+            // 无障碍数据可能在遍历期间失效，按“没有键盘”处理。
+        }
+        return result
+    }
+
     /** 取出指定显示器的窗口；displayId < 0 时返回所有显示器。 */
     private fun SparseArray<List<AccessibilityWindowInfo>>.toWindowList(
         displayId: Int
@@ -196,6 +230,19 @@ class OrderAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: OrderAccessibilityService? = null
             private set
+
+        /**
+         * 指定显示器是否正在显示输入法键盘。
+         *
+         * @return true / false；无障碍服务未连接时返回 null（调用方自行决定降级策略）。
+         */
+        fun isImeVisible(displayId: Int): Boolean? = instance?.hasImeWindow(displayId)
+
+        /**
+         * 当前正在显示输入法键盘的显示器集合；无障碍服务未连接时返回 null。
+         */
+        fun displaysWithIme(): Set<Int>? = instance?.imeDisplayIds()
+
         private const val MAX_TREE_DEPTH = 24
         private const val MAX_NODES = 600
         private const val LINE_MERGE_THRESHOLD_PX = 22

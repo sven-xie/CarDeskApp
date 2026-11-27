@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.orderassistant.OrderAccessibilityService
 import com.sven.cardesk.superserver.ShizukuApiHelper
 import java.util.concurrent.Executors
 
@@ -64,8 +65,18 @@ class WindowInputHelper(private val display: WindowDisplayController) {
         // 注入时按窗口密度补偿拖动速度（点击 / 长按不补偿）。
         val velocityGain = display.touchVelocityGain
         val dragSlopPx = display.touchDragSlopPx
+        // 键盘可见时不做焦点预热：预热是 DOWN+CANCEL，输入法会把 CANCEL
+        // 当成取消手势，表现为点键盘时键盘直接消失、无法输入。
+        // 无障碍服务不可用时（null）保守处理：下半屏不发预热（键盘总在底部）。
+        val allowFocusPrepulse = when (OrderAccessibilityService.isImeVisible(displayId)) {
+            true -> false
+            false -> true
+            null -> copy.y < display.displayHeight * 0.5f
+        }
         executor.execute {
-            ShizukuApiHelper.touch(copy, displayId, velocityGain, dragSlopPx)
+            ShizukuApiHelper.touch(
+                copy, displayId, velocityGain, dragSlopPx, allowFocusPrepulse
+            )
         }
     }
 

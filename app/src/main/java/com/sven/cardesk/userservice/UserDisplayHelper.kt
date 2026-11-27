@@ -110,7 +110,7 @@ object UserDisplayHelper {
                 "createVirtualDisplayWithFlags111 name=$name ${width}x$height dpi=$dpi displayId=$displayId" +
                         "flags=0x${effectiveFlags.toString(16)}"
             )
-            setDisplayImePolicyLocal(displayId)
+            applyImePolicyLocal(displayId)
             return displayId
         }
         return createVirtualDisplayInternal(
@@ -163,7 +163,7 @@ object UserDisplayHelper {
         UserMyLogUtils.logI(
             "MyUserService createVirtualDisplay success displayId=${display.display.displayId}"
         )
-        setDisplayImePolicyLocal(display.display.displayId)
+        applyImePolicyLocal(display.display.displayId)
         return display.display.displayId
     }
 
@@ -175,42 +175,34 @@ object UserDisplayHelper {
      * 此时窗口里的输入框虽然能拿到焦点，但点击键盘时注入的触摸实际落在了键盘后面的
      * 应用窗口上，应用认为点击了输入框外部，于是主动收起键盘，之后就再也弹不出来、
      * 也无法输入内容。创建虚拟屏后显式设置为 LOCAL，让键盘跟随虚拟屏。
+     *
+     * 幂等：建屏后、启动应用后都会调用一次，并读回策略写日志，便于真机确认是否生效。
      */
-    private fun setDisplayImePolicyLocal(displayId: Int) {
+    fun applyImePolicyLocal(displayId: Int) {
         if (displayId <= 0) return
         runCatching {
-            val binder = Class.forName("android.os.ServiceManager")
-                .getDeclaredMethod("getService", String::class.java)
-                .apply { isAccessible = true }
-                .invoke(null, "window") as? android.os.IBinder
-                ?: return@runCatching
-            val windowManager = Class.forName("android.view.IWindowManager\$Stub")
-                .getMethod("asInterface", android.os.IBinder::class.java)
-                .invoke(null, binder)
-                ?: return@runCatching
+            val windowManager = windowManagerService() ?: run {
+                UserMyLogUtils.logI(TAG, "applyImePolicyLocal IWindowManager unavailable displayId=$displayId")
+                return
+            }
             val interfaceClass = Class.forName("android.view.IWindowManager")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // API 31+：setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_LOCAL)。
                 // LOCAL 的枚举值从系统常量反射读取（个别 ROM 魔改过数值），读不到回落 0。
-                val localPolicy = runCatching {
-                    Class.forName("android.view.WindowManager")
-                        .getField("DISPLAY_IME_POLICY_LOCAL")
-                        .getInt(null)
-                }.getOrElse {
-                    UserMyLogUtils.logI(
-                        TAG,
-                        "DISPLAY_IME_POLICY_LOCAL unavailable, fallback 0: $it"
-                    )
-                    DISPLAY_IME_POLICY_LOCAL
-                }
+                val localPolicy = displayImePolicyLocal()
                 interfaceClass.getMethod(
                     "setDisplayImePolicy",
                     Int::class.javaPrimitiveType,
                     Int::class.javaPrimitiveType
                 ).invoke(windowManager, displayId, localPolicy)
+                val readBack = runCatching {
+                    interfaceClass.getMethod("getDisplayImePolicy", Int::class.javaPrimitiveType)
+                        .invoke(windowManager, displayId) as? Int
+                }.getOrNull()
                 UserMyLogUtils.logI(
                     TAG,
-                    "setDisplayImePolicy LOCAL($localPolicy) displayId=$displayId"
+                    "applyImePolicyLocal displayId=$displayId local=$localPolicy readBack=$readBack" +
+                            if (readBack != null && readBack != localPolicy) "（未生效）" else ""
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // API 29/30：setShouldShowIme(displayId, true) 等价于 LOCAL
@@ -219,13 +211,51 @@ object UserDisplayHelper {
                     Int::class.javaPrimitiveType,
                     Boolean::class.javaPrimitiveType
                 ).invoke(windowManager, displayId, true)
-                UserMyLogUtils.logI(TAG, "setShouldShowIme LOCAL displayId=$displayId")
+                val readBack = runCatching {
+                    interfaceClass.getMethod("shouldShowIme", Int::class.javaPrimitiveType)
+                        .invoke(windowManager, displayId) as? Boolean
+                }.getOrNull()
+                UserMyLogUtils.logI(TAG, "applyImePolicyLocal displayId=$displayId shouldShowIme=$readBack")
             } else {
-                UserMyLogUtils.logI(TAG, "setDisplayImePolicy unsupported sdk=${Build.VERSION.SDK_INT}")
+                UserMyLogUtils.logI(TAG, "applyImePolicyLocal unsupported sdk=${Build.VERSION.SDK_INT}")
             }
         }.onFailure {
-            UserMyLogUtils.logI(TAG, "setDisplayImePolicy LOCAL failed displayId=$displayId", it)
+            UserMyLogUtils.logI(
+                TAG,
+                "applyImePolicyLocal failed displayId=$displayId cause=${unwrapReflectCause(it)}",
+                it
+            )
         }
+    }
+
+    private fun windowManagerService(): Any? {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getDeclaredMethod("getService", String::class.java)
+            .apply { isAccessible = true }
+            .invoke(null, "window") as? android.os.IBinder
+            ?: return null
+        return Class.forName("android.view.IWindowManager\$Stub")
+            .getMethod("asInterface", android.os.IBinder::class.java)
+            .invoke(null, binder)
+    }
+
+    private fun displayImePolicyLocal(): Int = runCatching {
+        Class.forName("android.view.WindowManager")
+            .getField("DISPLAY_IME_POLICY_LOCAL")
+            .getInt(null)
+    }.getOrElse {
+        UserMyLogUtils.logI(TAG, "DISPLAY_IME_POLICY_LOCAL unavailable, fallback 0: $it")
+        DISPLAY_IME_POLICY_LOCAL
+    }
+
+    private fun unwrapReflectCause(throwable: Throwable): Throwable {
+        var cause = throwable
+        while (cause is java.lang.reflect.InvocationTargetException &&
+            cause.targetException != null
+        ) {
+            cause = cause.targetException
+        }
+        return cause
     }
 
     /**
@@ -339,6 +369,8 @@ object UserDisplayHelper {
                     ) as? Int
                 }.getOrNull()
                 if (result != null && result >= 0) {
+                    // 应用启动后再确保一次 IME 策略：部分 ROM 会在新任务创建后重置该屏的 IME 策略。
+                    applyImePolicyLocal(displayId)
                     return true
                 }
             }

@@ -270,7 +270,8 @@ class AppWindowHostView @JvmOverloads constructor(
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                requestFocus()
+                // requestFocus() 会让宿主窗口里其它已聚焦控件（如搜索框）失焦，
+                // InputMethodManager 可能因此把整块键盘收起（包括虚拟屏上的键盘）。
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
 

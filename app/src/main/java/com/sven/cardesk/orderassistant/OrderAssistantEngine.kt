@@ -523,6 +523,23 @@ object OrderAssistantEngine : OrderAssistantHost {
         windows.firstOrNull { it.orderPackageName == packageName }
 
     /**
+     * 是否有任意窗口的虚拟屏正在显示输入法键盘。
+     *
+     * 宿主窗口据此决定是否让出输入焦点：窗口里的键盘可见时宿主窗口不能再抢焦点，
+     * 否则系统会把输入法切回主屏并销毁键盘（表现为点键盘键盘就消失、无法输入）。
+     * 无障碍服务未连接时返回 false（拿不到键盘状态，维持原有行为）。
+     */
+    fun hasVisibleImeOnAnyWindow(): Boolean {
+        val imeDisplays = OrderAccessibilityService.displaysWithIme() ?: return false
+        if (imeDisplays.isEmpty()) return false
+        for (window in windows) {
+            val displayId = window.orderDisplayId
+            if (displayId > 0 && displayId in imeDisplays) return true
+        }
+        return false
+    }
+
+    /**
      * 媒体键路由。事件被助手消费时返回 true。
      */
     fun handleMediaKeyEvent(keyCode: Int, action: Int): Boolean {

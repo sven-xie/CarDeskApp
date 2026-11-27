@@ -431,6 +431,24 @@ object ShizukuApiHelper {
     /** 触摸事件统一使用虚拟设备，避免携带物理触屏的 deviceId / 边缘标记。 */
     private const val VIRTUAL_TOUCH_DEVICE_ID = 0
 
+    /**
+     * 注入事件使用的 deviceId。
+     *
+     * `adb shell input` 使用的是真实触摸屏设备 id（InputDevice.getDeviceIds() 中
+     * 支持 SOURCE_TOUCHSCREEN 的那个），不是 0。本机 ROM（T70Pro / Android 16）对
+     * deviceId=0 的注入触摸只分发给应用窗口、不会命中输入法窗口：表现为点键盘时
+     * 键盘直接消失、无法输入。这里跟随系统 input 命令的做法。
+     */
+    private val injectionTouchDeviceId: Int by lazy {
+        runCatching {
+            InputDevice.getDeviceIds().firstOrNull { id ->
+                InputDevice.getDevice(id)?.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) == true
+            } ?: VIRTUAL_TOUCH_DEVICE_ID
+        }.getOrDefault(VIRTUAL_TOUCH_DEVICE_ID).also {
+            AppLog.logI("ShizukuApiHelper injectionTouchDeviceId=$it")
+        }
+    }
+
     /** 拖动阶段做速度补偿时，注入时间戳最多落后墙钟多少毫秒（避免陈旧事件）。 */
     private const val MAX_GESTURE_TIME_LAG_MS = 2_000L
 
@@ -473,6 +491,9 @@ object ShizukuApiHelper {
      * @param velocityGain 拖动阶段的时间轴压缩系数：>1 表示目标 App 算出的
      * 速度按该倍数放大，用于补偿小窗口 density 过低导致的惯性距离偏短。
      * @param dragSlopPx 判定“已经进入拖动”的位移阈值（虚拟屏像素）。
+     * @param allowFocusPrepulse 是否允许注入焦点预热（DOWN+CANCEL）。
+     * 键盘（输入法）可见时必须为 false：预热里的 CANCEL 会被输入法当成取消手势，
+     * 表现就是“点键盘键盘就消失、无法输入”。
      * @return false 表示本次事件被系统丢弃（调用方可据此判断窗口触摸是否失效）。
      */
     fun touch(
@@ -480,6 +501,7 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float = 1f,
         dragSlopPx: Float = 0f,
+        allowFocusPrepulse: Boolean = true,
     ): Boolean {
         try {
             // 多指手势只关心“两根手指的相对位移”，不做速度补偿：双指缩放没有
@@ -496,9 +518,9 @@ object ShizukuApiHelper {
             // 多指事件不做补发：缩放不需要速度精度，少注入一半事件能让指针
             // 状态机更稳定。
             if (!multiPointer && sourceEvent.actionMasked == MotionEvent.ACTION_MOVE) {
-                injectTouchHistory(sourceEvent, displayId, gain, slop)
+                injectTouchHistory(sourceEvent, displayId, gain, slop, allowFocusPrepulse)
             }
-            return injectTouch(sourceEvent, displayId, gain, slop)
+            return injectTouch(sourceEvent, displayId, gain, slop, allowFocusPrepulse)
         } catch (throwable: Throwable) {
             AppLog.logW("ShizukuApiHelper touch error displayId=$displayId: $throwable")
             return false
@@ -519,6 +541,7 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float,
         dragSlopPx: Float,
+        allowFocusPrepulse: Boolean,
     ) {
         val historySize = sourceEvent.historySize
         if (historySize <= 0) return
@@ -553,13 +576,13 @@ object ShizukuApiHelper {
                 0,
                 1f,
                 1f,
-                VIRTUAL_TOUCH_DEVICE_ID,
+                injectionTouchDeviceId,
                 0,
                 InputDevice.SOURCE_TOUCHSCREEN,
                 0
             )
             try {
-                injectTouch(event, displayId, velocityGain, dragSlopPx)
+                injectTouch(event, displayId, velocityGain, dragSlopPx, allowFocusPrepulse)
             } finally {
                 event.recycle()
             }
@@ -571,6 +594,7 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float,
         dragSlopPx: Float,
+        allowFocusPrepulse: Boolean,
     ): Boolean {
         // 和 CarPhoneExtention 的 CarLinkCastHelper.getTouchData() 一致：
         // 宿主事件相对本轮 DOWN 的毫秒偏移，注入侧用 downTime + offTime 还原。
@@ -615,7 +639,8 @@ object ShizukuApiHelper {
                     }
                 }
                 // 焦点预热：让主屏触摸造成的 display focus 切换先完成。
-                if (FOCUS_PREPULSE_ENABLED) {
+                // 键盘可见时不能做：预热里的 CANCEL 会被输入法当成取消手势收起键盘。
+                if (FOCUS_PREPULSE_ENABLED && allowFocusPrepulse) {
                     injectFocusPrepulseLocked(sourceEvent, displayId)
                 }
             } else if (action == MotionEvent.ACTION_CANCEL) {
@@ -1089,7 +1114,7 @@ object ShizukuApiHelper {
             0,
             1f,
             1f,
-            VIRTUAL_TOUCH_DEVICE_ID,
+            injectionTouchDeviceId,
             0,
             InputDevice.SOURCE_TOUCHSCREEN,
             0
@@ -1146,7 +1171,7 @@ object ShizukuApiHelper {
             0,
             1f,
             1f,
-            VIRTUAL_TOUCH_DEVICE_ID,
+            injectionTouchDeviceId,
             0,
             InputDevice.SOURCE_TOUCHSCREEN,
             0
@@ -1221,7 +1246,7 @@ object ShizukuApiHelper {
             0,
             1f,
             1f,
-            VIRTUAL_TOUCH_DEVICE_ID,
+            injectionTouchDeviceId,
             0,
             InputDevice.SOURCE_TOUCHSCREEN,
             0
