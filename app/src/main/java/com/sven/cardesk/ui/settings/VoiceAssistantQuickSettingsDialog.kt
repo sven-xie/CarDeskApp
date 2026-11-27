@@ -57,6 +57,7 @@ class VoiceAssistantQuickSettingsDialog(
             },
             onDismiss = {
                 binding = null
+                panel.release()
             }
         )
     }

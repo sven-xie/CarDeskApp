@@ -227,6 +227,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- 离线语音包下载：前台服务 + 进度通知，支持断点续传与取消 -->
+        <service
+            android:name=".voice.tts.TtsPackageDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <receiver
             android:name=".ui.BootReceiver"
             android:enabled="true"

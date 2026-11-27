@@ -6,6 +6,7 @@ import android.os.Looper
 import com.k2fsa.sherpa.tts.SherpaOfflineTts
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.orderassistant.MyMediaTTSHelper
+import com.sven.cardesk.voice.tts.TtsPackageRepository
 
 /**
  * 语音助手 TTS。
@@ -30,15 +31,23 @@ class VoiceAssistantTts(context: Context) {
         preloadRunnable = null
         // 与接单助手共用系统 TTS 合成 + MediaPlayer 播放链路。
         MyMediaTTSHelper.init(appContext)
-        // 只有设备没有可用系统 TTS 时才预热内置 sherpa-onnx 离线模型：
-        // 模型约 143MB（Matcha 声学模型 + vocos 声码器 + espeak 数据），加载时占用大量
-        // CPU / 内存；有系统 TTS 的车机完全用不到，
-        // 提前加载只会增加语音助手开启瞬间的功耗。
+        // 离线语音包不再打进 APK：只有下载完成后才预热内置 Matcha 模型。
+        val modelDir = TtsPackageRepository.installedDir(appContext)
+        if (modelDir == null) {
+            AppLog.logI("VoiceAssistantTts 离线语音包未安装")
+            // 语音包被删除 / 未下载时释放可能残留的旧模型，避免继续占用内存。
+            SherpaOfflineTts.init(appContext, null)
+            return
+        }
+        // 只有设备没有可用系统 TTS 时才预热内置模型：加载会占用大量 CPU / 内存，
+        // 有系统 TTS 的车机完全用不到。
+        if (MyMediaTTSHelper.isTtsReady()) return
         val runnable = Runnable {
             preloadRunnable = null
             if (MyMediaTTSHelper.isTtsReady()) return@Runnable
+            val dir = TtsPackageRepository.installedDir(appContext) ?: return@Runnable
             AppLog.logI("VoiceAssistantTts 系统 TTS 不可用，预加载内置离线 TTS")
-            SherpaOfflineTts.init(appContext)
+            SherpaOfflineTts.init(appContext, dir)
         }
         preloadRunnable = runnable
         mainHandler.postDelayed(runnable, OFFLINE_TTS_PRELOAD_DELAY_MS)
@@ -54,7 +63,14 @@ class VoiceAssistantTts(context: Context) {
             }
             MyMediaTTSHelper.init(appContext)
             if (!MyMediaTTSHelper.isTtsReady()) {
+                val modelDir = TtsPackageRepository.installedDir(appContext)
+                if (modelDir == null) {
+                    AppLog.logW("系统 TTS 未就绪且离线语音包未安装，无法播报")
+                    onDone(false)
+                    return@post
+                }
                 AppLog.logW("系统 TTS 未就绪，改用 sherpa 离线 TTS")
+                SherpaOfflineTts.init(appContext, modelDir)
                 speakOffline(content, onDone)
                 return@post
             }

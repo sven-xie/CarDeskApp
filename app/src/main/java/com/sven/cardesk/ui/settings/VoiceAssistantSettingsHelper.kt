@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
@@ -16,6 +17,15 @@ import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.voice.tts.TtsPackageConfig
+import com.sven.cardesk.voice.tts.TtsPackageDownloadService
+import com.sven.cardesk.voice.tts.TtsPackageManifest
+import com.sven.cardesk.voice.tts.TtsPackagePrompter
+import com.sven.cardesk.voice.tts.TtsPackageRepository
+import com.sven.cardesk.voice.tts.TtsPackageState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /**
  * 语音助手设置分组：开关、自定义唤醒词与唤醒灵敏度。
@@ -36,6 +46,7 @@ class VoiceAssistantSettingsHelper(
     ) { granted ->
         if (granted) {
             VoiceAssistantService.start(activity)
+            TtsPackagePrompter.promptIfNeeded(activity)
         } else {
             preferences.voiceAssistantEnabled = false
             bindingProvider()?.voiceAssistantSwitch?.isChecked = false
@@ -43,6 +54,9 @@ class VoiceAssistantSettingsHelper(
             updateOptionsEnabled()
         }
     }
+
+    private var ttsPackageJob: Job? = null
+    private var ttsManifest: TtsPackageManifest? = null
 
     /**
      * 绑定当前视图并注册交互监听。
@@ -58,6 +72,8 @@ class VoiceAssistantSettingsHelper(
             if (checked) {
                 if (VoiceAssistantService.hasMicPermission(activity)) {
                     VoiceAssistantService.start(activity)
+                    // 首次开启时引导下载语音包：唤醒与识别可用，但语音播报需要离线模型。
+                    TtsPackagePrompter.promptIfNeeded(activity)
                 } else {
                     requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -74,6 +90,7 @@ class VoiceAssistantSettingsHelper(
             }
         }
         setupSensitivity(binding)
+        setupTtsPackage(binding)
         updateWakeWordUi()
         updateOptionsEnabled()
     }
@@ -85,7 +102,16 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantSensitivitySeek.progress =
             preferences.voiceAssistantWakeSensitivity
         updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
+        TtsPackageRepository.refresh(activity)
+        renderTtsPackage()
+        refreshTtsManifest()
         updateOptionsEnabled()
+    }
+
+    /** 快捷设置弹窗关闭时释放状态订阅。 */
+    fun release() {
+        ttsPackageJob?.cancel()
+        ttsPackageJob = null
     }
 
     /**
@@ -103,6 +129,7 @@ class VoiceAssistantSettingsHelper(
             if (enabled) View.GONE else View.VISIBLE
         setSettingEnabled(binding.voiceAssistantWakeWordEdit, enabled)
         setSettingEnabled(binding.voiceAssistantSensitivitySeek, enabled)
+        setSettingEnabled(binding.voiceTtsPackageAction, enabled)
     }
 
     private fun setSettingEnabled(view: View, enabled: Boolean) {
@@ -202,6 +229,136 @@ class VoiceAssistantSettingsHelper(
     private fun updateSensitivityLabel(level: Int) {
         bindingProvider()?.voiceAssistantSensitivityValue?.text =
             activity.getString(R.string.settings_voice_assistant_sensitivity_value, level)
+    }
+
+    // ---------------------------------------------------------------- 离线语音包
+
+    private fun setupTtsPackage(binding: SettingsSectionVoiceAssistantBinding) {
+        binding.voiceTtsPackageAction.setOnClickListener { handleTtsPackageAction() }
+        TtsPackageRepository.refresh(activity)
+        renderTtsPackage()
+        ttsPackageJob?.cancel()
+        ttsPackageJob = activity.lifecycleScope.launch {
+            TtsPackageRepository.state.collect { renderTtsPackage(it) }
+        }
+        refreshTtsManifest()
+    }
+
+    /** 拉取清单只用于显示“有新版本”和最新版本号，失败不影响本地已安装状态。 */
+    private fun refreshTtsManifest() {
+        activity.lifecycleScope.launch {
+            ttsManifest = runCatching { TtsPackageRepository.fetchManifest() }.getOrNull()
+            renderTtsPackage()
+        }
+    }
+
+    private fun renderTtsPackage(state: TtsPackageState = TtsPackageRepository.state.value) {
+        val binding = bindingProvider() ?: return
+        val progress = binding.voiceTtsPackageProgress
+        val action = binding.voiceTtsPackageAction
+        progress.visibility = if (state.isBusy) View.VISIBLE else View.GONE
+        progress.isIndeterminate = state !is TtsPackageState.Downloading
+        when (state) {
+            TtsPackageState.NotInstalled -> {
+                binding.voiceTtsPackageStatus.text = activity.getString(
+                    R.string.settings_voice_tts_package_status_missing,
+                    TtsPackageRepository.formatSize(TtsPackageConfig.ESTIMATED_SIZE_BYTES)
+                )
+                action.setText(R.string.settings_voice_tts_package_download)
+            }
+
+            is TtsPackageState.Downloading -> {
+                progress.progress = state.percent
+                binding.voiceTtsPackageStatus.text = activity.getString(
+                    R.string.settings_voice_tts_package_status_downloading,
+                    state.percent,
+                    TtsPackageRepository.formatSize(state.downloadedBytes),
+                    TtsPackageRepository.formatSize(state.totalBytes)
+                )
+                action.setText(R.string.settings_voice_tts_package_cancel)
+            }
+
+            TtsPackageState.Verifying -> {
+                binding.voiceTtsPackageStatus.text =
+                    activity.getString(R.string.settings_voice_tts_package_status_verifying)
+                action.setText(R.string.settings_voice_tts_package_cancel)
+            }
+
+            is TtsPackageState.Unpacking -> {
+                binding.voiceTtsPackageStatus.text =
+                    activity.getString(R.string.settings_voice_tts_package_status_unpacking)
+                action.setText(R.string.settings_voice_tts_package_cancel)
+            }
+
+            is TtsPackageState.Installed -> {
+                val manifest = ttsManifest
+                if (manifest != null && manifest.version != state.version) {
+                    binding.voiceTtsPackageStatus.text = activity.getString(
+                        R.string.settings_voice_tts_package_status_update,
+                        state.version,
+                        manifest.version
+                    )
+                    action.setText(R.string.settings_voice_tts_package_update)
+                } else {
+                    binding.voiceTtsPackageStatus.text = activity.getString(
+                        R.string.settings_voice_tts_package_status_installed,
+                        TtsPackageRepository.formatSize(state.sizeBytes)
+                    )
+                    action.setText(R.string.settings_voice_tts_package_delete)
+                }
+            }
+
+            is TtsPackageState.Failed -> {
+                binding.voiceTtsPackageStatus.text = if (state.cancelled) {
+                    activity.getString(R.string.settings_voice_tts_package_status_cancelled)
+                } else {
+                    activity.getString(
+                        R.string.settings_voice_tts_package_status_failed,
+                        state.message
+                    )
+                }
+                action.setText(R.string.settings_voice_tts_package_download)
+            }
+        }
+        action.isEnabled = preferences.voiceAssistantEnabled
+    }
+
+    private fun handleTtsPackageAction() {
+        when (val state = TtsPackageRepository.state.value) {
+            is TtsPackageState.Downloading,
+            TtsPackageState.Verifying,
+            is TtsPackageState.Unpacking -> TtsPackageDownloadService.cancel(activity)
+
+            is TtsPackageState.Installed -> {
+                val update = ttsManifest?.takeIf { it.version != state.version }
+                if (update != null) {
+                    TtsPackagePrompter.confirmAndDownload(activity)
+                } else {
+                    confirmDeleteTtsPackage()
+                }
+            }
+
+            else -> TtsPackagePrompter.confirmAndDownload(activity)
+        }
+    }
+
+    private fun confirmDeleteTtsPackage() {
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.settings_voice_tts_package_delete_title),
+                message = activity.getString(R.string.settings_voice_tts_package_delete_message),
+                cancelText = activity.getString(android.R.string.cancel),
+                confirmText = activity.getString(R.string.settings_voice_tts_package_delete),
+                widthDp = 520
+            ),
+            onConfirm = {
+                TtsPackageRepository.delete(activity)
+                ttsManifest = null
+                renderTtsPackage()
+                toast(activity.getString(R.string.settings_voice_tts_package_deleted))
+            }
+        )
     }
 
     // ---------------------------------------------------------------- 公共

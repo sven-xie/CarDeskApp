@@ -1,7 +1,6 @@
 package com.k2fsa.sherpa.tts
 
 import android.content.Context
-import android.content.res.AssetManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,12 +18,12 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * 内置离线 TTS（sherpa-onnx + Matcha-TTS 中英女声，16kHz）。
+ * 内置离线 TTS（sherpa-onnx + Matcha-TTS 中英女声 16kHz）。
  *
- * - 模型放在 `sherpa/src/main/assets/tts-zh`：Matcha 声学模型 + vocos 声码器，
- *   lexicon 覆盖中文与常用英文单词，espeak-ng-data 兜底未登录词的音素转换；
- * - 标准普通话、播音式吐字，支持中英混读（“播放 Taylor Swift 的 Love Story”），
- *   不再有 Piper 华言模型的方言口音；
+ * - 模型不再打进 APK，由 App 下载到应用私有目录后通过 [init] 传入目录；
+ * - 目录内需要：`model-steps-3.onnx`、`vocos-16khz-univ.onnx`、`lexicon.txt`、
+ *   `tokens.txt`、`espeak-ng-data/` 与三份规则 FST（见语音包 manifest）；
+ * - 标准普通话、播音式吐字，支持中英混读（“播放 Taylor Swift 的 Love Story”）；
  * - 合成结果直接写入 AudioTrack 播放，不生成临时音频文件；
  * - 模型加载、合成都在独立线程，回调回到主线程；
  * - [stop] 会丢弃当前轮次并释放 AudioTrack，被取消的轮次不会回调。
@@ -32,11 +31,12 @@ import java.util.concurrent.Executors
 object SherpaOfflineTts {
 
     private const val TAG = "SherpaOfflineTts"
-    private const val MODEL_DIR = "tts-zh"
     private const val ACOUSTIC_MODEL_FILE = "model-steps-3.onnx"
     private const val VOCODER_FILE = "vocos-16khz-univ.onnx"
     private const val LEXICON_FILE = "lexicon.txt"
     private const val TOKENS_FILE = "tokens.txt"
+    private const val ESPEAK_MARKER = "espeak-ng-data/phontab"
+    private const val RULE_FSTS = "phone-zh.fst,date-zh.fst,number-zh.fst"
     private const val NUM_THREADS = 2
 
     /** 逐句合成时的断句标点。 */
@@ -52,19 +52,44 @@ object SherpaOfflineTts {
     private val lock = Any()
 
     private var tts: OfflineTts? = null
+
+    /** 当前引擎实际加载的模型目录，用于语音包更新后自动重建。 */
+    private var loadedDir: String? = null
     private var initFailed = false
     private var generation = 0
     private var audioTrack: AudioTrack? = null
     private var enhancer: LoudnessEnhancer? = null
     private var oldStreamVolume = -1
     private var appContext: Context? = null
+    private var modelDir: String? = null
 
-    /** 预热模型；重复调用无副作用。 */
-    fun init(context: Context) {
-        val appContext = context.applicationContext
-        this.appContext = appContext
+    /**
+     * 预热模型；重复调用无副作用。
+     *
+     * @param modelDir 语音包解压目录；为空表示语音包未下载，此时不加载模型，
+     *                 [speak] 直接回调 false。
+     */
+    fun init(context: Context, modelDir: File?) {
+        appContext = context.applicationContext
+        val path = modelDir?.absolutePath
+        val changed = synchronized(lock) {
+            val changed = path != this.modelDir
+            this.modelDir = path
+            changed
+        }
+        if (path == null) {
+            Log.i(TAG, "语音包未安装，跳过离线 TTS 预热")
+            // 语音包被删除时释放已加载的旧模型，避免继续占用内存。
+            if (changed) {
+                executor.execute { releaseEngine() }
+            }
+            return
+        }
         executor.execute {
-            runCatching { ensureEngine(appContext) }
+            if (changed) {
+                releaseEngine()
+            }
+            runCatching { ensureEngine(path) }
                 .onFailure { Log.w(TAG, "离线 TTS 预热失败：${it.message}") }
         }
     }
@@ -72,14 +97,19 @@ object SherpaOfflineTts {
     /**
      * 播报文本。
      *
-     * @param onDone 主线程回调；true=完整播放，false=模型/合成/播放失败或文本为空。
+     * @param onDone 主线程回调；true=完整播放，false=语音包未安装 / 模型 / 合成 / 播放失败或文本为空。
      *               被 [stop] 取消时不回调。
      */
     fun speak(context: Context, text: String, onDone: (Boolean) -> Unit) {
-        val appContext = context.applicationContext
-        this.appContext = appContext
+        appContext = context.applicationContext
         val content = text.trim()
         if (content.isEmpty()) {
+            mainHandler.post { onDone(false) }
+            return
+        }
+        val dir = synchronized(lock) { modelDir }
+        if (dir.isNullOrEmpty()) {
+            Log.w(TAG, "语音包未安装，无法离线播报")
             mainHandler.post { onDone(false) }
             return
         }
@@ -89,7 +119,7 @@ object SherpaOfflineTts {
         }
         releaseTrack()
         executor.execute {
-            val engine = ensureEngine(appContext)
+            val engine = ensureEngine(dir)
             if (engine == null) {
                 finish(token, false, onDone)
                 return@execute
@@ -100,7 +130,7 @@ object SherpaOfflineTts {
                 finish(token, false, onDone)
                 return@execute
             }
-            val track = createTrack(appContext, sampleRate)
+            val track = createTrack(appContext ?: return@execute, sampleRate)
             if (track == null) {
                 finish(token, false, onDone)
                 return@execute
@@ -157,42 +187,46 @@ object SherpaOfflineTts {
         releaseTrack()
     }
 
-    /** 服务销毁时释放模型。下次 [speak] 会重新加载。 */
+    /** 服务销毁时释放模型。下次 [init] / [speak] 会重新加载。 */
     fun release() {
         stop()
-        executor.execute {
-            synchronized(lock) {
-                tts?.let { runCatching { it.release() } }
-                tts = null
-                initFailed = false
-            }
+        executor.execute { releaseEngine() }
+    }
+
+    /** 语音包更新 / 删除后调用：释放旧目录的模型，下次使用新目录重新加载。 */
+    fun onPackageChanged() {
+        stop()
+        executor.execute { releaseEngine() }
+    }
+
+    private fun releaseEngine() {
+        synchronized(lock) {
+            tts?.let { runCatching { it.release() } }
+            tts = null
+            loadedDir = null
+            initFailed = false
         }
     }
 
-    private fun ensureEngine(context: Context): OfflineTts? {
+    private fun ensureEngine(dir: String): OfflineTts? {
         synchronized(lock) {
-            tts?.let { return it }
-            if (initFailed) {
+            tts?.let { if (loadedDir == dir) return it }
+            initFailed = false
+            val missing = requiredFiles(dir).firstOrNull { !it.exists() }
+            if (missing != null) {
+                Log.w(TAG, "语音包缺少文件：${missing.absolutePath}")
                 return null
             }
             Log.i(TAG, "sherpa-onnx version=${VersionInfo.version} git=${VersionInfo.gitSha1}")
-            // espeak 音素模型要求 dataDir 是真实文件路径，Android 上需先把
-            // assets 里的 espeak-ng-data 复制到应用私有目录。
-            val dataDir = copyEspeakData(context)
-            if (dataDir.isNullOrEmpty()) {
-                Log.e(TAG, "espeak-ng-data 复制失败，无法加载 Matcha 模型")
-                initFailed = true
-                return null
-            }
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     matcha = OfflineTtsMatchaModelConfig(
-                        acousticModel = "$MODEL_DIR/$ACOUSTIC_MODEL_FILE",
-                        vocoder = "$MODEL_DIR/$VOCODER_FILE",
+                        acousticModel = File(dir, ACOUSTIC_MODEL_FILE).absolutePath,
+                        vocoder = File(dir, VOCODER_FILE).absolutePath,
                         // 中文与常用英文词由 lexicon 覆盖；未登录词交给 espeak-ng 前端。
-                        lexicon = "$MODEL_DIR/$LEXICON_FILE",
-                        tokens = "$MODEL_DIR/$TOKENS_FILE",
-                        dataDir = dataDir,
+                        lexicon = File(dir, LEXICON_FILE).absolutePath,
+                        tokens = File(dir, TOKENS_FILE).absolutePath,
+                        dataDir = File(dir, "espeak-ng-data").absolutePath,
                         dictDir = "",
                         noiseScale = 1.0f,
                         lengthScale = 1.0f
@@ -201,62 +235,38 @@ object SherpaOfflineTts {
                     debug = false,
                     provider = "cpu"
                 ),
-                ruleFsts = "$MODEL_DIR/phone-zh.fst,$MODEL_DIR/date-zh.fst,$MODEL_DIR/number-zh.fst",
+                ruleFsts = RULE_FSTS.split(',')
+                    .joinToString(",") { File(dir, it).absolutePath },
                 maxNumSentences = 1,
                 silenceScale = 0.2f
             )
-            val created = runCatching { OfflineTts(context.assets, config) }
+            // 语音包是应用私有目录里的真实文件，传 null 让 sherpa 走 newFromFile。
+            val created = runCatching { OfflineTts(config = config) }
                 .onFailure { Log.e(TAG, "加载离线 TTS 模型失败", it) }
                 .getOrNull()
             if (created == null) {
                 initFailed = true
                 return null
             }
+            tts?.let { runCatching { it.release() } }
             tts = created
+            loadedDir = dir
             Log.i(
                 TAG,
-                "离线 TTS 模型加载完成 sampleRate=${created.sampleRate()} " +
+                "离线 TTS 模型加载完成 dir=$dir sampleRate=${created.sampleRate()} " +
                         "speakers=${created.numSpeakers()}"
             )
             return created
         }
     }
 
-    /**
-     * 把 assets 里的 espeak-ng-data 复制到应用私有目录。
-     *
-     * espeak 只接受真实文件路径，不能直接读 asset。首次启动复制一次，
-     * 之后通过 phontab 标记判断已就绪，避免重复 IO。
-     */
-    private fun copyEspeakData(context: Context): String? {
-        val root = File(context.filesDir, "$MODEL_DIR/espeak-ng-data")
-        val marker = File(root, "phontab")
-        if (marker.exists() && marker.length() > 0L) {
-            return root.absolutePath
-        }
-        return runCatching {
-            root.deleteRecursively()
-            copyAssetDir(context.assets, "$MODEL_DIR/espeak-ng-data", root)
-            root.absolutePath
-        }.onFailure {
-            Log.e(TAG, "复制 espeak-ng-data 失败", it)
-        }.getOrNull()
-    }
-
-    private fun copyAssetDir(assets: AssetManager, assetPath: String, dest: File) {
-        val children = assets.list(assetPath) ?: return
-        if (children.isEmpty()) {
-            dest.parentFile?.mkdirs()
-            assets.open(assetPath).use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            }
-            return
-        }
-        dest.mkdirs()
-        for (child in children) {
-            copyAssetDir(assets, "$assetPath/$child", File(dest, child))
-        }
-    }
+    private fun requiredFiles(dir: String): List<File> = listOf(
+        File(dir, ACOUSTIC_MODEL_FILE),
+        File(dir, VOCODER_FILE),
+        File(dir, LEXICON_FILE),
+        File(dir, TOKENS_FILE),
+        File(dir, ESPEAK_MARKER)
+    )
 
     private fun createTrack(context: Context, sampleRate: Int): AudioTrack? {
         val minBuffer = AudioTrack.getMinBufferSize(

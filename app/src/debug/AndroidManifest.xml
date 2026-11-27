@@ -10,6 +10,15 @@
         </receiver>
 
         <receiver
+            android:name="com.sven.cardesk.debug.TtsPackageDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_TTS_PACKAGE" />
+                <action android:name="com.sven.cardesk.DEBUG_TTS_PACKAGE_DOWNLOAD" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name="com.sven.cardesk.debug.CrashDebugReceiver"
             android:exported="true">
             <intent-filter>

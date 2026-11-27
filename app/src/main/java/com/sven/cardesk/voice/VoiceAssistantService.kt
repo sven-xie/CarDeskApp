@@ -30,7 +30,10 @@ import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.transport.TransportArrivalDialog
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.orderassistant.MyMediaTTSHelper
 import com.sven.cardesk.ui.MainActivity
+import com.sven.cardesk.voice.tts.TtsPackagePrompter
+import com.sven.cardesk.voice.tts.TtsPackageRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,6 +108,7 @@ class VoiceAssistantService : Service() {
 
     /** 设备没有可用 TTS 引擎时只提示一次。 */
     private var ttsMissingNotified = false
+    private var ttsPackageToastNotified = false
 
     private val micBusyListener: (Boolean) -> Unit = { busy ->
         mainHandler.post { onExternalMicChanged(busy) }
@@ -147,6 +151,11 @@ class VoiceAssistantService : Service() {
             reloadVoiceAssistantConfig()
             return START_STICKY
         }
+        if (intent?.action == ACTION_TTS_CHANGED) {
+            // 语音包下载 / 删除后只重建 TTS，不打断唤醒监听。
+            tts.init()
+            return START_STICKY
+        }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
             AppLog.logW("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
             stopSelf()
@@ -183,6 +192,8 @@ class VoiceAssistantService : Service() {
         SherpaKwsEngine.release()
         commandEngine.stop()
         tts.stop()
+        // 语音包可能刚下载 / 被删除，重新按当前目录初始化离线 TTS。
+        tts.init()
         island.hide()
         cancelCommandWatchdog()
         cancelCommandAudioGuard()
@@ -609,9 +620,27 @@ class VoiceAssistantService : Service() {
     private fun onTtsFinished(spoken: Boolean) {
         if (spoken) {
             ttsMissingNotified = false
+            ttsPackageToastNotified = false
             return
         }
         AppLog.logW("VoiceAssistantService 设备未安装语音引擎或 TTS 初始化失败，回答仅文字展示")
+        // 没有系统 TTS 且离线语音包未下载：给出可操作的下载引导，而不是普通“播报不可用”。
+        val missingPackage = !MyMediaTTSHelper.isTtsReady() &&
+                !TtsPackageRepository.isInstalled(this)
+        if (missingPackage) {
+            if (!ttsPackageToastNotified) {
+                ttsPackageToastNotified = true
+                runCatching {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.settings_voice_tts_package_missing_reply),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                TtsPackagePrompter.promptMissingFromService(this)
+            }
+            return
+        }
         if (ttsMissingNotified) return
         ttsMissingNotified = true
         runCatching {
@@ -986,6 +1015,7 @@ class VoiceAssistantService : Service() {
         )
         private const val WAKE_ERROR_HOLD_MS = 3_500L
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
+        private const val ACTION_TTS_CHANGED = "com.sven.cardesk.voice.TTS_CHANGED"
 
         /** 在权限和开关允许时启动语音助手服务。 */
         fun start(context: Context) {
@@ -1018,6 +1048,21 @@ class VoiceAssistantService : Service() {
                 )
             }.onFailure {
                 AppLog.logW("VoiceAssistantService 重载配置失败：${it.message}")
+            }
+        }
+
+        /** 语音包下载 / 删除后通知服务按新目录重建 TTS，不重启唤醒引擎。 */
+        fun reloadTts(context: Context) {
+            val prefs = DesktopPreferences(context)
+            if (!prefs.voiceAssistantEnabled || !hasMicPermission(context)) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceAssistantService::class.java)
+                        .setAction(ACTION_TTS_CHANGED)
+                )
+            }.onFailure {
+                AppLog.logW("VoiceAssistantService 重载 TTS 失败：${it.message}")
             }
         }
 

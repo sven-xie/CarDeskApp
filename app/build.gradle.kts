@@ -36,8 +36,8 @@ fun signingValue(key: String): String? =
     keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
 /** 版本号，同时用于 APK 产物命名。 */
-val appVersionCode = 104
-val appVersionName = "1.0.4"
+val appVersionCode = 105
+val appVersionName = "1.0.5"
 
 val releaseSigningConfigured =
     listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
@@ -82,6 +82,13 @@ android {
             "String",
             "HUAWEI_ASR_API_KEY",
             "\"${localProperties.getProperty("huawei.asrApiKey", HUAWEI_ASR_DEFAULT_API_KEY)}\""
+        )
+        // 离线语音包（TTS 模型）下载目录，可在 local.properties 用 tts.packageBaseUrl 覆盖。
+        // 目录下需要 manifest.json 与 manifest 指定的 zip。
+        buildConfigField(
+            "String",
+            "TTS_PACKAGE_BASE_URL",
+            "\"${localProperties.getProperty("tts.packageBaseUrl", "https://www.imycar.cn/profile/tts").trim().trimEnd('/')}\""
         )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
