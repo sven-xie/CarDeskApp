@@ -31,7 +31,8 @@ class VoiceAssistantTts(context: Context) {
         // 与接单助手共用系统 TTS 合成 + MediaPlayer 播放链路。
         MyMediaTTSHelper.init(appContext)
         // 只有设备没有可用系统 TTS 时才预热内置 sherpa-onnx 离线模型：
-        // 该模型约 20MB，加载时占用大量 CPU / 内存；有系统 TTS 的车机完全用不到，
+        // 模型约 143MB（Matcha 声学模型 + vocos 声码器 + espeak 数据），加载时占用大量
+        // CPU / 内存；有系统 TTS 的车机完全用不到，
         // 提前加载只会增加语音助手开启瞬间的功耗。
         val runnable = Runnable {
             preloadRunnable = null

@@ -12,17 +12,19 @@ import android.os.Looper
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.k2fsa.sherpa.onnx.VersionInfo
 import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * 内置离线 TTS（sherpa-onnx + Piper 中文华言 22kHz 女声）。
+ * 内置离线 TTS（sherpa-onnx + Matcha-TTS 中英女声，16kHz）。
  *
- * - 模型放在 `sherpa/src/main/assets/tts-zh`，约 20MB；
- * - 22kHz 比原来的 8kHz aishell3 自然，且无需云端网络；
+ * - 模型放在 `sherpa/src/main/assets/tts-zh`：Matcha 声学模型 + vocos 声码器，
+ *   lexicon 覆盖中文与常用英文单词，espeak-ng-data 兜底未登录词的音素转换；
+ * - 标准普通话、播音式吐字，支持中英混读（“播放 Taylor Swift 的 Love Story”），
+ *   不再有 Piper 华言模型的方言口音；
  * - 合成结果直接写入 AudioTrack 播放，不生成临时音频文件；
  * - 模型加载、合成都在独立线程，回调回到主线程；
  * - [stop] 会丢弃当前轮次并释放 AudioTrack，被取消的轮次不会回调。
@@ -31,7 +33,10 @@ object SherpaOfflineTts {
 
     private const val TAG = "SherpaOfflineTts"
     private const val MODEL_DIR = "tts-zh"
-    private const val MODEL_FILE = "zh_CN-huayan-medium.onnx"
+    private const val ACOUSTIC_MODEL_FILE = "model-steps-3.onnx"
+    private const val VOCODER_FILE = "vocos-16khz-univ.onnx"
+    private const val LEXICON_FILE = "lexicon.txt"
+    private const val TOKENS_FILE = "tokens.txt"
     private const val NUM_THREADS = 2
 
     /** 逐句合成时的断句标点。 */
@@ -175,28 +180,28 @@ object SherpaOfflineTts {
             // assets 里的 espeak-ng-data 复制到应用私有目录。
             val dataDir = copyEspeakData(context)
             if (dataDir.isNullOrEmpty()) {
-                Log.e(TAG, "espeak-ng-data 复制失败，无法加载华言模型")
+                Log.e(TAG, "espeak-ng-data 复制失败，无法加载 Matcha 模型")
                 initFailed = true
                 return null
             }
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
-                    vits = OfflineTtsVitsModelConfig(
-                        model = "$MODEL_DIR/$MODEL_FILE",
-                        // 华言是 espeak 音素模型：不需要 lexicon，但要带 espeak-ng-data。
-                        lexicon = "",
-                        tokens = "$MODEL_DIR/tokens.txt",
+                    matcha = OfflineTtsMatchaModelConfig(
+                        acousticModel = "$MODEL_DIR/$ACOUSTIC_MODEL_FILE",
+                        vocoder = "$MODEL_DIR/$VOCODER_FILE",
+                        // 中文与常用英文词由 lexicon 覆盖；未登录词交给 espeak-ng 前端。
+                        lexicon = "$MODEL_DIR/$LEXICON_FILE",
+                        tokens = "$MODEL_DIR/$TOKENS_FILE",
                         dataDir = dataDir,
                         dictDir = "",
-                        noiseScale = 0.667f,
-                        noiseScaleW = 0.8f,
+                        noiseScale = 1.0f,
                         lengthScale = 1.0f
                     ),
                     numThreads = NUM_THREADS,
                     debug = false,
                     provider = "cpu"
                 ),
-                ruleFsts = "$MODEL_DIR/phone.fst,$MODEL_DIR/date.fst,$MODEL_DIR/number.fst",
+                ruleFsts = "$MODEL_DIR/phone-zh.fst,$MODEL_DIR/date-zh.fst,$MODEL_DIR/number-zh.fst",
                 maxNumSentences = 1,
                 silenceScale = 0.2f
             )
