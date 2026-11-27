@@ -98,53 +98,60 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/settings_voice_assistant_wake_word"
-                    android:textColor="@color/text_primary"
-                    android:textSize="17sp" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/voiceAssistantWakeWordValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:text="@string/settings_voice_assistant_wake_word_value"
-                    android:textColor="@color/accent_cyan"
-                    android:textSize="17sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_voice_tts_package"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:id="@+id/voiceTtsPackageStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/settings_voice_tts_package_status_preparing"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/settings_voice_tts_package_hint"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/voiceAssistantWakeWordEdit"
+                    android:id="@+id/voiceTtsPackageAction"
                     style="@style/Widget.MyCarDesk.Button.Outlined"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginStart="12dp"
                     android:minWidth="0dp"
-                    android:text="@string/settings_voice_assistant_wake_word_edit"
+                    android:text="@string/settings_voice_tts_package_download"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <TextView
+            <ProgressBar
+                android:id="@+id/voiceTtsPackageProgress"
+                style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/settings_voice_assistant_wake_word_hint"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/settings_voice_assistant_engine"
-                android:textColor="@color/text_tertiary"
-                android:textSize="12sp" />
+                android:layout_height="6dp"
+                android:layout_marginTop="10dp"
+                android:max="100"
+                android:progress="0"
+                android:visibility="gone"
+                tools:progress="40" />
 
             <View
                 android:layout_width="match_parent"
@@ -261,60 +268,53 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:text="@string/settings_voice_assistant_wake_word"
+                    android:textColor="@color/text_primary"
+                    android:textSize="17sp" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_voice_tts_package"
-                        android:textColor="@color/text_primary"
-                        android:textSize="17sp" />
-
-                    <TextView
-                        android:id="@+id/voiceTtsPackageStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/settings_voice_tts_package_status_preparing"
-                        android:textColor="@color/accent_cyan"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/settings_voice_tts_package_hint"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/voiceAssistantWakeWordValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="@string/settings_voice_assistant_wake_word_value"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="17sp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/voiceTtsPackageAction"
+                    android:id="@+id/voiceAssistantWakeWordEdit"
                     style="@style/Widget.MyCarDesk.Button.Outlined"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
                     android:layout_marginStart="12dp"
                     android:minWidth="0dp"
-                    android:text="@string/settings_voice_tts_package_download"
+                    android:text="@string/settings_voice_assistant_wake_word_edit"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <ProgressBar
-                android:id="@+id/voiceTtsPackageProgress"
-                style="?android:attr/progressBarStyleHorizontal"
+            <TextView
                 android:layout_width="match_parent"
-                android:layout_height="6dp"
-                android:layout_marginTop="10dp"
-                android:max="100"
-                android:progress="0"
-                android:visibility="gone"
-                tools:progress="40" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/settings_voice_assistant_wake_word_hint"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/settings_voice_assistant_engine"
+                android:textColor="@color/text_tertiary"
+                android:textSize="12sp" />
 
         </LinearLayout>
 

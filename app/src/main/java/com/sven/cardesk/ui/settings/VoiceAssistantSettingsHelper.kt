@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
- * 语音助手设置分组：开关、自定义唤醒词与唤醒灵敏度。
+ * 语音助手设置分组：总开关、离线语音包、唤醒灵敏度与自定义唤醒词。
  *
  * 该 Helper 同时被设置页和桌面底部操作栏的快捷设置弹窗复用：
  * - 设置页通过 `settings_section_voice_assistant.xml` 绑定；

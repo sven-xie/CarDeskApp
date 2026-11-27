@@ -531,9 +531,9 @@
     <!-- 语音助手 -->
     <string name="settings_voice_assistant">语音助手</string>
     <string name="settings_voice_assistant_summary">本地离线唤醒，语音指令由 AI 回答，顶部灵动岛展示并通过 TTS 播报</string>
-    <string name="settings_voice_assistant_enable">语音唤醒</string>
-    <string name="settings_voice_assistant_enable_summary">使用本地离线模型持续监听，不依赖网络和系统语音服务</string>
-    <string name="settings_voice_assistant_master_hint">语音助手总开关未打开，其他设置暂不可用；请先开启“语音唤醒”。</string>
+    <string name="settings_voice_assistant_enable">开启语音助手</string>
+    <string name="settings_voice_assistant_enable_summary">支持“小伴小伴”语音唤醒；快速响应你的语音快捷指令（比如打开微信）；亦可通过大模型为你快速解答；</string>
+    <string name="settings_voice_assistant_master_hint">语音助手总开关未打开，其他设置暂不可用；请先打开“开启语音助手”开关。</string>
     <string name="settings_voice_assistant_enable_first">请先打开语音助手总开关</string>
     <string name="settings_voice_assistant_wake_word">唤醒词</string>
     <string name="settings_voice_assistant_wake_word_value">小伴小伴</string>
@@ -549,7 +549,7 @@
     <string name="settings_voice_assistant_sensitivity_value">%1$d 档</string>
     <string name="settings_voice_assistant_engine">唤醒：本地 KWS 离线模型，播放视频 / 音乐时自动抑制回声并增强灵敏度；识别：华为在线（网络异常时切换 sherpa 本地），交互期间自动暂停媒体；AI 模型由服务端后台统一配置</string>
     <string name="settings_voice_assistant_mic_missing">请先授予麦克风权限</string>
-    <string name="settings_voice_tts_package">离线语音包</string>
+    <string name="settings_voice_tts_package">离线语音包下载</string>
     <string name="settings_voice_tts_package_summary">标准普通话女声，支持中英混读；未下载时语音回答只显示文字</string>
     <string name="settings_voice_tts_package_hint">建议在 Wi-Fi 下下载，一次下载长期使用</string>
     <string name="settings_voice_tts_package_status_missing">未下载 · 约 %1$s</string>
