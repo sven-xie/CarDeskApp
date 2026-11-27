@@ -417,17 +417,6 @@ object ShizukuApiHelper {
     private val touchStuckListeners = HashMap<Int, () -> Unit>()
     private val touchStuckReportedAt = HashMap<Int, Long>()
 
-    /**
-     * 每次新手势开始前先注入一个 DOWN+CANCEL 预热。
-     *
-     * <p>Huawei/HarmonyOS 的 PC 多窗口模式在收到主屏（宿主窗口）触摸时，会把
-     * display focus 切到主屏，虚拟屏上的 Activity 会在手势中途变成 onTop=false；
-     * 随后注入到虚拟屏的触摸又把焦点切回来。两次焦点切换会吃掉部分点击。
-     * 预热脉冲让焦点切换在真实手势之前完成，真实 DOWN/UP 在稳定状态下分发。</p>
-     */
-    private const val FOCUS_PREPULSE_ENABLED = true
-    private const val FOCUS_PREPULSE_SETTLE_MS = 20L
-
     /** 触摸事件统一使用虚拟设备，避免携带物理触屏的 deviceId / 边缘标记。 */
     private const val VIRTUAL_TOUCH_DEVICE_ID = 0
 
@@ -491,9 +480,6 @@ object ShizukuApiHelper {
      * @param velocityGain 拖动阶段的时间轴压缩系数：>1 表示目标 App 算出的
      * 速度按该倍数放大，用于补偿小窗口 density 过低导致的惯性距离偏短。
      * @param dragSlopPx 判定“已经进入拖动”的位移阈值（虚拟屏像素）。
-     * @param allowFocusPrepulse 是否允许注入焦点预热（DOWN+CANCEL）。
-     * 键盘（输入法）可见时必须为 false：预热里的 CANCEL 会被输入法当成取消手势，
-     * 表现就是“点键盘键盘就消失、无法输入”。
      * @return false 表示本次事件被系统丢弃（调用方可据此判断窗口触摸是否失效）。
      */
     fun touch(
@@ -501,7 +487,6 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float = 1f,
         dragSlopPx: Float = 0f,
-        allowFocusPrepulse: Boolean = true,
     ): Boolean {
         try {
             // 多指手势只关心“两根手指的相对位移”，不做速度补偿：双指缩放没有
@@ -518,9 +503,9 @@ object ShizukuApiHelper {
             // 多指事件不做补发：缩放不需要速度精度，少注入一半事件能让指针
             // 状态机更稳定。
             if (!multiPointer && sourceEvent.actionMasked == MotionEvent.ACTION_MOVE) {
-                injectTouchHistory(sourceEvent, displayId, gain, slop, allowFocusPrepulse)
+                injectTouchHistory(sourceEvent, displayId, gain, slop)
             }
-            return injectTouch(sourceEvent, displayId, gain, slop, allowFocusPrepulse)
+            return injectTouch(sourceEvent, displayId, gain, slop)
         } catch (throwable: Throwable) {
             AppLog.logW("ShizukuApiHelper touch error displayId=$displayId: $throwable")
             return false
@@ -541,7 +526,6 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float,
         dragSlopPx: Float,
-        allowFocusPrepulse: Boolean,
     ) {
         val historySize = sourceEvent.historySize
         if (historySize <= 0) return
@@ -582,7 +566,7 @@ object ShizukuApiHelper {
                 0
             )
             try {
-                injectTouch(event, displayId, velocityGain, dragSlopPx, allowFocusPrepulse)
+                injectTouch(event, displayId, velocityGain, dragSlopPx)
             } finally {
                 event.recycle()
             }
@@ -594,7 +578,6 @@ object ShizukuApiHelper {
         displayId: Int,
         velocityGain: Float,
         dragSlopPx: Float,
-        allowFocusPrepulse: Boolean,
     ): Boolean {
         // 和 CarPhoneExtention 的 CarLinkCastHelper.getTouchData() 一致：
         // 宿主事件相对本轮 DOWN 的毫秒偏移，注入侧用 downTime + offTime 还原。
@@ -638,11 +621,8 @@ object ShizukuApiHelper {
                         reportTouchStuckLocked(displayId)
                     }
                 }
-                // 焦点预热：让主屏触摸造成的 display focus 切换先完成。
-                // 键盘可见时不能做：预热里的 CANCEL 会被输入法当成取消手势收起键盘。
-                if (FOCUS_PREPULSE_ENABLED && allowFocusPrepulse) {
-                    injectFocusPrepulseLocked(sourceEvent, displayId)
-                }
+                // 焦点预热（DOWN+CANCEL）已移除：键盘弹出时它会让输入法收起键盘。
+                // 宿主窗口抢焦点的问题改由“键盘可见时宿主窗口不可获焦”解决。
             } else if (action == MotionEvent.ACTION_CANCEL) {
                 // 宿主的 CANCEL（父控件拦截 / 三指手势被 WindowBoardView 接管）：
                 // 不能照搬宿主事件里的指针集合。接管发生时第三根手指的
@@ -1038,87 +1018,6 @@ object ShizukuApiHelper {
         runCatching { listener() }.onFailure {
             AppLog.logW("ShizukuApiHelper touch stuck listener error displayId=$displayId: $it")
         }
-    }
-
-    /**
-     * 注入一次 DOWN+CANCEL 焦点预热（不会触发点击）。
-     *
-     * <p>Huawei/HarmonyOS 的 PC 多窗口模式收到主屏触摸时会把 display focus 切到
-     * 主屏，虚拟屏上的 Activity 在手势中途变成 onTop=false；随后注入到虚拟屏的
-     * 触摸又把焦点切回来。两次焦点切换会吃掉部分点击。预热让焦点切换在真实手势
-     * 之前完成。</p>
-     */
-    private fun injectFocusPrepulseLocked(sourceEvent: MotionEvent, displayId: Int) {
-        val now = SystemClock.uptimeMillis()
-        val x = sourceEvent.getX(0)
-        val y = sourceEvent.getY(0)
-        val down = buildSinglePointerEvent(now, now, MotionEvent.ACTION_DOWN, x, y)
-        val downInjected = try {
-            injectTouchEvent(down, displayId)
-        } catch (throwable: Throwable) {
-            AppLog.logW("injectTouch focus prepulse down error displayId=$displayId: $throwable")
-            false
-        } finally {
-            down.recycle()
-        }
-        val cancel = buildSinglePointerEvent(now, now + 1L, MotionEvent.ACTION_CANCEL, x, y)
-        val cancelInjected = try {
-            injectTouchEvent(cancel, displayId)
-        } catch (throwable: Throwable) {
-            AppLog.logW("injectTouch focus prepulse cancel error displayId=$displayId: $throwable")
-            false
-        } finally {
-            cancel.recycle()
-        }
-        if (downInjected && !cancelInjected) {
-            // 预热 DOWN 被系统接受、CANCEL 却被丢弃：目标端会残留一个按下的
-            // 指针。记录下来，下一次 DOWN 会按这个 downTime 先补 CANCEL；
-            // 否则预热本身也可能把 display 的触摸状态卡住。
-            AppLog.logW(
-                "injectTouch focus prepulse cancel lost displayId=$displayId downTime=$now"
-            )
-            if (touchPendingGestures[displayId] == null) {
-                touchPendingGestures[displayId] = PendingGesture(now).apply {
-                    points[0] = floatArrayOf(x, y)
-                }
-            }
-        }
-        SystemClock.sleep(FOCUS_PREPULSE_SETTLE_MS)
-    }
-
-    private fun buildSinglePointerEvent(
-        downTime: Long,
-        eventTime: Long,
-        action: Int,
-        x: Float,
-        y: Float
-    ): MotionEvent {
-        val properties = MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = MotionEvent.TOOL_TYPE_FINGER
-        }
-        val coords = MotionEvent.PointerCoords().apply {
-            this.x = x
-            this.y = y
-            pressure = 1f
-            size = 1f
-        }
-        return MotionEvent.obtain(
-            downTime,
-            eventTime,
-            action,
-            1,
-            arrayOf(properties),
-            arrayOf(coords),
-            0,
-            0,
-            1f,
-            1f,
-            injectionTouchDeviceId,
-            0,
-            InputDevice.SOURCE_TOUCHSCREEN,
-            0
-        )
     }
 
     /**
