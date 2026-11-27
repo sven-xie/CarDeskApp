@@ -186,7 +186,16 @@ interface OrderAssistantWindow {
     fun orderSetRoiHashListener(listener: ((OrderOcrHelper.RoiHashResult) -> Unit)?)
     fun orderSetRoiHashRegion(left: Float, top: Float, right: Float, bottom: Float)
     fun orderHasGlHash(): Boolean
-    fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame?
+
+    /**
+     * 截取一帧用于 OCR。
+     *
+     * @param fullPage true 截取整个显示区域；false 只截取底部 hash ROI。
+     * @param expandRatio 未识别到 type 时放大截图区域的比例：截图高度上下各扩展
+     *        `原截图高度 * expandRatio`，总高度变为原来的 `1 + 2 * expandRatio` 倍
+     *        （向下最多扩展到窗口最底部）。0 表示不放大。
+     */
+    fun orderCaptureOcrFrame(fullPage: Boolean, expandRatio: Float = 0f): OcrFrame?
     fun orderGlRioHash(): OrderOcrHelper.RoiHashResult?
 }
 
@@ -296,6 +305,10 @@ data class OrderWindowState(
     var lastTipAt: Long = 0L,
     var isDriverApp: Boolean = false,
     var rioHashChangeValue: Float = 0.01F,
+    /** 上一次没有识别到 type（type=-1）时的 roiHash；对应参考实现的 lastOcrErrorResultRioHash。 */
+    var lastOcrErrorRioHash: Float = -1f,
+    /** 是否已经针对 [lastOcrErrorRioHash] 用放大后的截图重试过；对应 adjustBottomCaptureTopStatus。 */
+    var ocrErrorExpanded: Boolean = false,
     /** 窗口尺寸 / 布局版本；变化后需要丢弃旧尺寸下的识别结果并重新识别。 */
     var layoutGeneration: Int = 0,
 ) : BaseBean() {

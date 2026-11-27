@@ -794,10 +794,10 @@ class WindowDisplayController(
 
     fun hasGlHash(): Boolean = renderer?.isRunning() == true
 
-    fun captureOcrFrame(fullPage: Boolean): OcrFrame? {
+    fun captureOcrFrame(fullPage: Boolean, expandRatio: Float = 0f): OcrFrame? {
         val renderer = renderer ?: return null
         if (!renderer.isRunning()) return null
-        return renderer.captureOcrFrame(fullPage)
+        return renderer.captureOcrFrame(fullPage, expandRatio)
     }
 
     fun orderGlRioHash(): OrderOcrHelper.RoiHashResult? {

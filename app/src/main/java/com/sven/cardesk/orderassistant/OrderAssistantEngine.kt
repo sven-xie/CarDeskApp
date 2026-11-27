@@ -14,6 +14,7 @@ import com.sven.cardesk.order.RemoteAdbManager
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingDeque
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -45,6 +46,19 @@ object OrderAssistantEngine : OrderAssistantHost {
     // 同时限制检测窗口，让持续动画也至少得到一次 OCR。
     private const val BOTTOM_DETECT_DELAY_MS = 500L
     private const val DETECT_WINDOW_MS = 2_000L
+
+    /**
+     * 底部 OCR 没有识别到 type（type=-1）时，放大截图区域重试一次（参考 CarPhoneExtention
+     * `OpenGLCaptureHelper.captureBottomROI` 的 adjustBottomCaptureTopStatus）：
+     * 截图高度上下各扩展 原高度 * 0.1，总高度为原来的 1.2 倍，向下最多到窗口最底部。
+     */
+    private const val OCR_RETRY_EXPAND_RATIO = 0.1f
+
+    /**
+     * type=-1 后延迟重新截图识别的时间（参考 CarPhoneExtention
+     * `checkAndCaptureOrderPageInfo` 中 `startCheckOrderBottomUtilStatusChanged(false, FROM_BOTTOM, 500)`）。
+     */
+    private const val OCR_RETRY_DELAY_MS = 500L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val windows = CopyOnWriteArrayList<OrderAssistantWindow>()
@@ -101,6 +115,8 @@ object OrderAssistantEngine : OrderAssistantHost {
         state: OrderWindowState,
         result: OrderClassification
     ) {
+        // roiHash 缓存命中也代表重新识别到了订单类型，清空 type=-1 的重试状态。
+        clearOcrErrorState(state)
         resultManager.handleClassification(window, state, result)
     }
 
@@ -440,6 +456,8 @@ object OrderAssistantEngine : OrderAssistantHost {
             state.lastRoiHash = -1f
             state.lastOcrAt = 0L
             state.lastScanAt = 0L
+            state.lastOcrErrorRioHash = -1f
+            state.ocrErrorExpanded = false
         }
         ocrEventQueue.removeAll { it.window === window }
         roiHashManager.reset(state, resetRoiRegion = true)
@@ -673,15 +691,11 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (!running || !isAssistantEnabled()) return
         if (synchronized(stateLock) { states[window] !== state }) return
         val packageName = window.orderPackageName ?: return
-        if (delayMs > 0L) {
-            mainHandler.postDelayed({
-                enqueueOcrEventNow(
-                    window, state, packageName, fromType, changeDriven, phoneDigits
-                )
-            }, delayMs)
-        } else {
-            enqueueOcrEventNow(window, state, packageName, fromType, changeDriven, phoneDigits)
-        }
+        mainHandler.postDelayed({
+            enqueueOcrEventNow(
+                window, state, packageName, fromType, changeDriven, phoneDigits
+            )
+        }, delayMs)
     }
 
     private fun enqueueOcrEventNow(
@@ -798,15 +812,37 @@ object OrderAssistantEngine : OrderAssistantHost {
         )
 
         // 1. 先截图：与参考实现一致，出队之后才截取当前帧。
+        //    参考 OpenGLRunner.requestCapture：底部状态上一次 type=-1 的 errorRioHash 与当前
+        //    roiHash 相同时，第二次截图放大区域；已经放大过仍相同则不再截图 OCR。
         //    这里仍需要帧来计算 ROI hash / 黑屏判断；Bitmap 是惰性创建的，
         //    无障碍命中时不会分配 Bitmap，也不会进入 OCR。
-        val frame = window.orderCaptureOcrFrame(entry.fullPage)
+        val captureDecision = if (OrderTypes.isCaptureBottom(entry.fromType)) {
+            decideBottomCapture(window, state)
+        } else {
+            BottomCaptureDecision.NORMAL
+        }
+        if (captureDecision == BottomCaptureDecision.SKIP) {
+            AppLog.logI(
+                "OrderAssistantEngine type=-1 且 errorRioHash 未变化，已放大重试过，跳过 OCR " +
+                        "pkg=${entry.packageName} fromType=${entry.fromType}"
+            )
+            return
+        }
+        val expanded = captureDecision == BottomCaptureDecision.EXPANDED
+        val frame = window.orderCaptureOcrFrame(
+            entry.fullPage,
+            if (expanded) OCR_RETRY_EXPAND_RATIO else 0f
+        )
         if (frame == null) {
             AppLog.logW("OrderAssistantEngine 截帧失败 pkg=${entry.packageName} fromType=${entry.fromType}")
+            // 没有拿到画面：本次没有识别结论，清空 type=-1 的重试状态，等下一次事件重新开始。
+            clearOcrErrorState(state)
             synchronized(state) { state.lastRoiHash = -1f }
             return
         }
         val curRoiHash = frame.hash.hash
+        // 记录本次实际截图的 hash：type=-1 的下一次重试判定依赖它判断画面是否变化。
+        synchronized(state) { state.lastRoiHash = curRoiHash }
         val isVoicePhoneTail = OrderTypes.isVoicePhoneTail(entry.fromType)
         if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
         if (!isVoicePhoneTail &&
@@ -849,6 +885,7 @@ object OrderAssistantEngine : OrderAssistantHost {
                 entry, window, state, accessibilityGroups, frame.hash, frame.ocrRect, width, height
             )
             if (handled) {
+                clearOcrErrorState(state)
                 val now = System.currentTimeMillis()
                 synchronized(state) {
                     state.lastRoiHash = curRoiHash
@@ -870,6 +907,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
         if (frame.hash.isBlack) {
             // FLAG_SECURE / 黑屏页面不做识别。
+            clearOcrErrorState(state)
             synchronized(state) {
                 state.lastRoiHash = -1f
                 state.lastOcrAt = System.currentTimeMillis()
@@ -882,34 +920,24 @@ object OrderAssistantEngine : OrderAssistantHost {
             AppLog.logW("OrderAssistantEngine handleOcrEvent pkg=${entry.packageName} curRoiHash=${curRoiHash}")
             synchronized(state) {
                 val now = System.currentTimeMillis()
-                state.lastRoiHash = curRoiHash
                 state.lastOcrAt = now
                 state.lastScanAt = now
             }
             // 3. OCR 识别（无障碍不可用或未命中规则时的兜底）。
             //    尾号输入页 OCR 失败时仍继续走结果处理，以便使用上次缓存的键盘坐标。
-            val groups = OrderOcrHelper.recognize(bitmap)
-                ?: if (isVoicePhoneTail) emptyList<OrderTextGroup>() else return
+            val ocrResult = OrderOcrHelper.recognize(bitmap)
+            if (ocrResult == null && !isVoicePhoneTail) {
+                // 识别超时 / 失败：本次没有结论，清空 type=-1 的重试状态。
+                clearOcrErrorState(state)
+                return
+            }
+            val groups = ocrResult ?: emptyList()
 
             if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
 
             // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
-            val regionLeft = (frame.ocrRect.left * width).roundToInt()
-            val regionTop = (frame.ocrRect.top * height).roundToInt()
-            val regionRight = (frame.ocrRect.right * width).roundToInt()
-            val regionBottom = (frame.ocrRect.bottom * height).roundToInt()
-            val scaleX = if (frame.width > 0) {
-                (regionRight - regionLeft).toFloat() / frame.width
-            } else {
-                1f
-            }
-            val scaleY = if (frame.height > 0) {
-                (regionBottom - regionTop).toFloat() / frame.height
-            } else {
-                1f
-            }
             // 计算出OCR 的文本的占据整个窗口的Rect的坐标
-            val mapped = offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
+            val mapped = mapGroupsToFrame(groups, frame, width, height)
 
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
@@ -918,9 +946,17 @@ object OrderAssistantEngine : OrderAssistantHost {
 
             AppLog.logI("OrderAssistantEngine OCR result mapped=$mapped")
             // 4. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
-            resultManager.dealWithOcrText(
+            val handled = resultManager.dealWithOcrText(
                 entry, window, state, mapped, frame.hash, frame.ocrRect, width, height
             )
+            if (handled) {
+                clearOcrErrorState(state)
+            } else if (!isVoicePhoneTail && OrderTypes.isCaptureBottom(entry.fromType)) {
+                // 5. 没有识别到 type（type=-1）：记录 errorRioHash，并延迟 500ms 重新截图识别。
+                //    连续两次 errorRioHash 相同时，下一次截图放大区域；
+                //    放大后仍然 type=-1 就不再触发延迟 OCR，等下一次 roiHash 变化。
+                scheduleNoTypeRetryOrStop(window, state, curRoiHash, expanded)
+            }
         } catch (t: Throwable) {
             AppLog.logE("OrderAssistantEngine OCR 处理异常 pkg=${entry.packageName}", t)
         } finally {
@@ -928,6 +964,159 @@ object OrderAssistantEngine : OrderAssistantHost {
                 bitmap.recycle()
             }
         }
+    }
+
+    private enum class BottomCaptureDecision { NORMAL, EXPANDED, SKIP }
+
+    /**
+     * 底部截图前的重试判定（参考 CarPhoneExtention `OpenGLRunner.requestCapture`）：
+     * - 没有 type=-1 记录：普通截图；
+     * - 画面与上一次 type=-1 时一致、还没放大过：本次用放大后的截图；
+     * - 已经放大过且画面没变：不再截图 OCR，直接等 roiHash 变化；
+     * - 画面已经变化：清空 errorRioHash，按普通截图重新开始。
+     *
+     * 比较使用 [OrderWindowState.lastRoiHash]（GL 每帧 hash 变化时更新，OCR 截图后也会更新），
+     * 不再额外调用一次 GL 采样，避免两次采样值不一致导致一直判定为“画面已变化”而反复重试。
+     */
+    private fun decideBottomCapture(
+        window: OrderAssistantWindow,
+        state: OrderWindowState
+    ): BottomCaptureDecision {
+        var errorHash = -1f
+        var lastHash = -1f
+        val decision = synchronized(state) {
+            errorHash = state.lastOcrErrorRioHash
+            lastHash = state.lastRoiHash
+            when {
+                errorHash < 0f -> BottomCaptureDecision.NORMAL
+
+                lastHash < 0f ||
+                        abs(lastHash - errorHash) > 0F -> {
+                    // 画面已经变化：开始新的识别周期
+                    state.lastOcrErrorRioHash = -1f
+                    state.ocrErrorExpanded = false
+                    BottomCaptureDecision.NORMAL
+                }
+
+                state.ocrErrorExpanded -> BottomCaptureDecision.SKIP
+
+                else -> {
+                    state.ocrErrorExpanded = true
+                    BottomCaptureDecision.EXPANDED
+                }
+            }
+        }
+        if (decision != BottomCaptureDecision.NORMAL) {
+            AppLog.logI(
+                "OrderAssistantEngine 底部重试判定 pkg=${window.orderPackageName} " +
+                        "decision=$decision errorHash=$errorHash lastRoiHash=$lastHash"
+            )
+        }
+        return decision
+    }
+
+    /**
+     * 底部识别没有 type（type=-1）后的处理（参考 CarPhoneExtention `checkAndCaptureOrderPageInfo`
+     * 的 type==-1 分支）：
+     * - 记录 errorRioHash，并通过 [enqueueOcrEvent] 延迟 [OCR_RETRY_DELAY_MS] 重新截图识别；
+     * - 连续两次 errorRioHash 相同（画面没有变化）时，下一次截图会放大区域（见 [decideBottomCapture]）；
+     * - 放大后仍然 type=-1：不再触发延迟 OCR，确认当前就是 type=-1，等下一次 roiHash 变化再识别。
+     */
+    private fun scheduleNoTypeRetryOrStop(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        errorHash: Float,
+        wasExpanded: Boolean
+    ) {
+        val stop = synchronized(state) {
+            val previous = state.lastOcrErrorRioHash
+            val samePicture = previous >= 0f &&
+                    abs(errorHash - previous) <= 0F
+            if (wasExpanded && samePicture) {
+                // 已经用放大截图重试过，画面仍然没有变化：确认 type=-1，不再延迟 OCR。
+                true
+            } else {
+                if (previous < 0f || samePicture) {
+                    state.lastOcrErrorRioHash = errorHash
+                }
+                // 没有放大过的失败：下一次截图用放大区域；
+                // 画面已经变化：保留上一次 errorHash，下一次判定会因 hash 不同自动重置。
+                state.ocrErrorExpanded = false
+                false
+            }
+        }
+        if (stop) {
+            settleNoType(window, state, errorHash)
+            return
+        }
+        AppLog.logI(
+            "OrderAssistantEngine type=-1 记录 errorRioHash，延迟重新截图识别 " +
+                    "pkg=${window.orderPackageName} errorHash=$errorHash " +
+                    "expanded=$wasExpanded delayMs=$OCR_RETRY_DELAY_MS"
+        )
+        enqueueOcrEvent(window, state, OrderTypes.FROM_BOTTOM, delayMs = OCR_RETRY_DELAY_MS)
+    }
+
+    /** 重新识别到订单类型后清空 type=-1 的重试状态。 */
+    private fun clearOcrErrorState(state: OrderWindowState) {
+        synchronized(state) {
+            state.lastOcrErrorRioHash = -1f
+            state.ocrErrorExpanded = false
+        }
+    }
+
+    /** 两次识别都没有 type 且画面未变化：确认当前状态就是 type=-1，并停在该 hash 上等待变化。 */
+    private fun settleNoType(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        roiHash: Float
+    ) {
+        val now = System.currentTimeMillis()
+        val typeChanged = synchronized(state) {
+            val previous = state.type
+            state.type = OrderTypes.TYPE_NONE
+            state.fromType = OrderTypes.FROM_BOTTOM
+            state.mainText = ""
+            state.mainRect = Rect()
+            state.captureAt = now
+            state.lastRoiHash = roiHash
+            state.lastOcrAt = now
+            state.lastScanAt = now
+            state.lastOcrErrorRioHash = roiHash
+            state.ocrErrorExpanded = true
+            previous != OrderTypes.TYPE_NONE
+        }
+        AppLog.logI(
+            "OrderAssistantEngine 放大重试仍未识别到 type，确认当前 type=-1，等待 roiHash 变化 " +
+                    "pkg=${window.orderPackageName} hash=$roiHash"
+        )
+        if (typeChanged) {
+            resultManager.updateStatusBar(window, state)
+        }
+    }
+
+    /** 把裁剪位图上的 OCR 坐标映射回整帧像素空间。 */
+    private fun mapGroupsToFrame(
+        groups: List<OrderTextGroup>,
+        frame: OcrFrame,
+        width: Int,
+        height: Int
+    ): List<OrderTextGroup> {
+        val regionLeft = (frame.ocrRect.left * width).roundToInt()
+        val regionTop = (frame.ocrRect.top * height).roundToInt()
+        val regionRight = (frame.ocrRect.right * width).roundToInt()
+        val regionBottom = (frame.ocrRect.bottom * height).roundToInt()
+        val scaleX = if (frame.width > 0) {
+            (regionRight - regionLeft).toFloat() / frame.width
+        } else {
+            1f
+        }
+        val scaleY = if (frame.height > 0) {
+            (regionBottom - regionTop).toFloat() / frame.height
+        } else {
+            1f
+        }
+        return offsetGroups(groups, regionLeft, regionTop, scaleX, scaleY)
     }
 
     /**

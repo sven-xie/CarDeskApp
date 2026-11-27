@@ -36,6 +36,13 @@ interface OrderWindowRenderer {
 
     fun stop()
 
-    fun captureOcrFrame(fullPage: Boolean): OcrFrame?
+    /**
+     * 截取一帧用于 OCR。
+     *
+     * @param expandRatio 未识别到 type 时放大截图区域的比例：截图高度上下各扩展
+     *        `原截图高度 * expandRatio`，总高度变为原来的 `1 + 2 * expandRatio` 倍
+     *        （向下最多扩展到窗口最底部）。0 表示不放大。
+     */
+    fun captureOcrFrame(fullPage: Boolean, expandRatio: Float = 0f): OcrFrame?
     fun orderRoiHashResult(): OrderOcrHelper.RoiHashResult?
 }

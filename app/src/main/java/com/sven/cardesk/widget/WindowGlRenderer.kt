@@ -766,25 +766,25 @@ class WindowGlRenderer : OrderWindowRenderer {
      * 在 GL 线程上捕获当前帧，并以正向 Bitmap 的形式返回。
      * 在支持 GL 的窗口上，它替代 TextureView.getBitmap 用于 OCR 路径。
      */
-    override fun captureOcrFrame(fullPage: Boolean): OcrFrame? {
+    override fun captureOcrFrame(fullPage: Boolean, expandRatio: Float): OcrFrame? {
         if (!running || !hasFrame) return null
         val glHandler = handler ?: return null
         // 从 GL/哈希回调调用时：直接在本线程同步截图，使
         // bitmap 与 roiHash 来自完全相同的帧。
         if (Looper.myLooper() == glHandler.looper) {
-            return runCatching { captureOcrFrameGl(fullPage) }
+            return runCatching { captureOcrFrameGl(fullPage, expandRatio) }
                 .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
                 .getOrNull()
         }
         val latch = CountDownLatch(1)
         var result: OcrFrame? = null
         glHandler.post {
-            result = runCatching { captureOcrFrameGl(fullPage) }
+            result = runCatching { captureOcrFrameGl(fullPage, expandRatio) }
                 .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
                 .getOrNull()
             latch.countDown()
         }
-        runCatching { latch.await(1_500L, TimeUnit.MILLISECONDS) }
+        awaitGlLatch(latch, 1_500L)
         return result
     }
 
@@ -805,16 +805,41 @@ class WindowGlRenderer : OrderWindowRenderer {
                 .getOrNull()
             latch.countDown()
         }
-        runCatching { latch.await(1_500L, TimeUnit.MILLISECONDS) }
+        awaitGlLatch(latch, 1_500L)
         return result
     }
 
-    private fun captureOcrFrameGl(fullPage: Boolean): OcrFrame? {
+    /**
+     * 等待 GL 线程完成一次截图 / hash 采样。
+     * 线程被中断时（助手停止 / 关闭）恢复中断标记，让 OCR 线程的循环能立即结束。
+     */
+    private fun awaitGlLatch(latch: CountDownLatch, timeoutMs: Long) {
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun captureOcrFrameGl(fullPage: Boolean, expandRatio: Float): OcrFrame? {
         if (!running || !hasFrame) return null
         val roiL = roiLeft
         val roiT = roiTop
         val roiR = roiRight
         val roiB = roiBottom
+        // 未识别到 type 时放大截图区域（参考 CarPhoneExtention 的 adjustBottomCaptureTopStatus）：
+        // 截图高度上下各扩展 原高度 * expandRatio，总高度变为 1.2 倍（expandRatio=0.1）；
+        // 向上最高到窗口顶部，向下最多到窗口最底部。
+        val captureTop: Float
+        val captureBottom: Float
+        if (fullPage) {
+            captureTop = 0f
+            captureBottom = 1f
+        } else {
+            val expand = (roiB - roiT).coerceAtLeast(0f) * expandRatio.coerceAtLeast(0f)
+            captureTop = (roiT - expand).coerceIn(0f, roiT)
+            captureBottom = (roiB + expand).coerceIn(roiB, 1f)
+        }
         val display = eglDisplay
         val context = eglContext
         if (display == EGL14.EGL_NO_DISPLAY || context == EGL14.EGL_NO_CONTEXT) return null
@@ -869,8 +894,8 @@ class WindowGlRenderer : OrderWindowRenderer {
         } else {
             left = (roiL * width).roundToInt().coerceIn(0, width - 1)
             right = (roiR * width).roundToInt().coerceIn(left + 1, width)
-            topRow = (roiT * height).roundToInt().coerceIn(0, height - 1)
-            bottomRow = (roiB * height).roundToInt().coerceIn(topRow + 1, height)
+            topRow = (captureTop * height).roundToInt().coerceIn(0, height - 1)
+            bottomRow = (captureBottom * height).roundToInt().coerceIn(topRow + 1, height)
         }
         val regionWidth = right - left
         val regionHeight = bottomRow - topRow
@@ -934,9 +959,9 @@ class WindowGlRenderer : OrderWindowRenderer {
         // 上报实际捕获的区域，便于下游的矩形映射把 OCR
         // 坐标还原到全屏空间（fullPage => 整个 0..1 帧）。
         val frameLeft = if (fullPage) 0f else roiL
-        val frameTop = if (fullPage) 0f else roiT
+        val frameTop = if (fullPage) 0f else captureTop
         val frameRight = if (fullPage) 1f else roiR
-        val frameBottom = if (fullPage) 1f else roiB
+        val frameBottom = if (fullPage) 1f else captureBottom
         // 只有 OCR 真正需要时才由 flipBuffer 延迟创建 bitmap。
         return OcrFrame(
             flipBuffer,

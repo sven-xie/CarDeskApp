@@ -61,6 +61,12 @@ object OrderOcrHelper {
                 AppLog.logW("OrderOcrHelper OCR 识别超时 timeoutMs=$timeoutMs")
                 return null
             }
+        } catch (_: InterruptedException) {
+            // OCR 线程被中断（助手停止 / 关闭）：恢复中断标记并安静退出，
+            // 让 OCR 线程的循环能立即结束，不当作识别异常。
+            Thread.currentThread().interrupt()
+            AppLog.logW("OrderOcrHelper OCR 识别被中断，取消本次识别")
+            return null
         } catch (t: Throwable) {
             AppLog.logE("OrderOcrHelper OCR 识别异常", t)
             return null

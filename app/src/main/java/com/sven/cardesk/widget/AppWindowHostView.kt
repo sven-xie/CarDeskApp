@@ -313,8 +313,8 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun orderHasGlHash(): Boolean = displayController.hasGlHash()
 
-    override fun orderCaptureOcrFrame(fullPage: Boolean): OcrFrame? =
-        displayController.captureOcrFrame(fullPage)
+    override fun orderCaptureOcrFrame(fullPage: Boolean, expandRatio: Float): OcrFrame? =
+        displayController.captureOcrFrame(fullPage, expandRatio)
 
     override fun orderGlRioHash(): OrderOcrHelper.RoiHashResult? {
         return displayController.orderGlRioHash()
