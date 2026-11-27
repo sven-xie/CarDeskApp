@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -15,6 +16,9 @@ import com.sven.cardesk.userservice.scrcpy.DisplayManager
 object UserDisplayHelper {
 
     private const val TAG = "UserDisplayHelper"
+
+    /** WindowManager.DISPLAY_IME_POLICY_LOCAL：输入法显示在虚拟屏自己上面。 */
+    private const val DISPLAY_IME_POLICY_LOCAL = 0
 
     private val displays = HashMap<Int, VirtualDisplay>()
 
@@ -106,6 +110,7 @@ object UserDisplayHelper {
                 "createVirtualDisplayWithFlags111 name=$name ${width}x$height dpi=$dpi displayId=$displayId" +
                         "flags=0x${effectiveFlags.toString(16)}"
             )
+            setDisplayImePolicyLocal(displayId)
             return displayId
         }
         return createVirtualDisplayInternal(
@@ -158,7 +163,69 @@ object UserDisplayHelper {
         UserMyLogUtils.logI(
             "MyUserService createVirtualDisplay success displayId=${display.display.displayId}"
         )
+        setDisplayImePolicyLocal(display.display.displayId)
         return display.display.displayId
+    }
+
+    /**
+     * 让系统输入法显示在虚拟屏上（对应 CarPhoneExtention 的
+     * `WindowManager.setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_LOCAL)`）。
+     *
+     * 虚拟屏默认 IME 策略是 FALLBACK_DISPLAY：键盘会显示在主屏，而不是窗口所在的虚拟屏。
+     * 此时窗口里的输入框虽然能拿到焦点，但点击键盘时注入的触摸实际落在了键盘后面的
+     * 应用窗口上，应用认为点击了输入框外部，于是主动收起键盘，之后就再也弹不出来、
+     * 也无法输入内容。创建虚拟屏后显式设置为 LOCAL，让键盘跟随虚拟屏。
+     */
+    private fun setDisplayImePolicyLocal(displayId: Int) {
+        if (displayId <= 0) return
+        runCatching {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getDeclaredMethod("getService", String::class.java)
+                .apply { isAccessible = true }
+                .invoke(null, "window") as? android.os.IBinder
+                ?: return@runCatching
+            val windowManager = Class.forName("android.view.IWindowManager\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java)
+                .invoke(null, binder)
+                ?: return@runCatching
+            val interfaceClass = Class.forName("android.view.IWindowManager")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // API 31+：setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_LOCAL)。
+                // LOCAL 的枚举值从系统常量反射读取（个别 ROM 魔改过数值），读不到回落 0。
+                val localPolicy = runCatching {
+                    Class.forName("android.view.WindowManager")
+                        .getField("DISPLAY_IME_POLICY_LOCAL")
+                        .getInt(null)
+                }.getOrElse {
+                    UserMyLogUtils.logI(
+                        TAG,
+                        "DISPLAY_IME_POLICY_LOCAL unavailable, fallback 0: $it"
+                    )
+                    DISPLAY_IME_POLICY_LOCAL
+                }
+                interfaceClass.getMethod(
+                    "setDisplayImePolicy",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                ).invoke(windowManager, displayId, localPolicy)
+                UserMyLogUtils.logI(
+                    TAG,
+                    "setDisplayImePolicy LOCAL($localPolicy) displayId=$displayId"
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // API 29/30：setShouldShowIme(displayId, true) 等价于 LOCAL
+                interfaceClass.getMethod(
+                    "setShouldShowIme",
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType
+                ).invoke(windowManager, displayId, true)
+                UserMyLogUtils.logI(TAG, "setShouldShowIme LOCAL displayId=$displayId")
+            } else {
+                UserMyLogUtils.logI(TAG, "setDisplayImePolicy unsupported sdk=${Build.VERSION.SDK_INT}")
+            }
+        }.onFailure {
+            UserMyLogUtils.logI(TAG, "setDisplayImePolicy LOCAL failed displayId=$displayId", it)
+        }
     }
 
     /**
