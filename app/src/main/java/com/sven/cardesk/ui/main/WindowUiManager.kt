@@ -104,6 +104,9 @@ class WindowUiManager(
         }
         board.onWindowPartiallyVisible = { showWindowScrollGuide() }
         board.onThreeFingerScrollUsed = { onThreeFingerScrollUsed() }
+        board.onScrollRoomChanged = { hasRoom ->
+            if (!hasRoom) dismissWindowScrollGuide()
+        }
         binding.windowScrollGuideReplay.setOnClickListener {
             AppLog.logI("WindowUiManager 重播三指滑动演示")
             board.playThreeFingerSwipeDemo()
@@ -290,6 +293,7 @@ class WindowUiManager(
     private fun showWindowScrollGuide() {
         if (preferences.threeFingerScrollGuideDone) return
         if (board.currentFullscreenIndex != null) return
+        if (!board.hasScrollRoom) return
         val guide = binding.windowScrollGuide
         if (guide.visibility != View.VISIBLE) {
             guide.animate().cancel()
@@ -311,6 +315,23 @@ class WindowUiManager(
             preferences.threeFingerScrollGuideDone = true
         }
         board.cancelThreeFingerSwipeDemo(restore = false)
+        fadeOutWindowScrollGuide()
+        AppLog.logI("WindowUiManager 三指滑动已生效，隐藏引导")
+    }
+
+    /**
+     * 窗口板已经不需要滚动（例如关闭窗口后已能全部显示）时收起引导，
+     * 但不写入“已学会”标记，之后新增窗口仍可再次引导。
+     */
+    private fun dismissWindowScrollGuide() {
+        if (preferences.threeFingerScrollGuideDone) return
+        if (binding.windowScrollGuide.visibility != View.VISIBLE) return
+        board.cancelThreeFingerSwipeDemo(restore = true)
+        fadeOutWindowScrollGuide()
+        AppLog.logI("WindowUiManager 窗口板已无滚动空间，隐藏三指滑动引导")
+    }
+
+    private fun fadeOutWindowScrollGuide() {
         val guide = binding.windowScrollGuide
         if (guide.visibility != View.VISIBLE) return
         guide.animate().cancel()
@@ -318,7 +339,6 @@ class WindowUiManager(
             guide.visibility = View.GONE
             guide.alpha = 1f
         }.start()
-        AppLog.logI("WindowUiManager 三指滑动已生效，隐藏引导")
     }
 
     fun registerOrderAssistantWindows() {
@@ -661,6 +681,7 @@ class WindowUiManager(
         beginWindowResizeTransition()
         val target = if (board.currentFullscreenIndex == index) null else index
         fullscreenWindowIndex = target
+        if (target != null) dismissWindowScrollGuide()
         board.setFullscreen(target)
         finishWindowResizeTransition()
     }

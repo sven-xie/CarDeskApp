@@ -108,6 +108,13 @@ class WindowBoardView @JvmOverloads constructor(
     private var swipeDemoStartOffset = 0
     private var swipeDemoIconRes = R.drawable.ic_three_finger_drag_left
 
+    /**
+     * 演示专用的临时视觉位移（px，正值表示窗口内容左移）。
+     * 窗口板已经滚到边界、真实偏移量无法继续变化时，用它让窗口列表
+     * 仍然跟着手指动画移动，演示结束后归零。
+     */
+    private var demoOffset = 0
+
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
     var onWindowClick: ((Int, WindowAppBinding) -> Unit)? = null
@@ -121,6 +128,11 @@ class WindowBoardView @JvmOverloads constructor(
 
     /** 用户第一次真正通过三指滑动移动了窗口板内容时回调。 */
     var onThreeFingerScrollUsed: (() -> Unit)? = null
+
+    /** 窗口板是否还有可滚动空间发生变化时回调；false 表示三指滑动引导已无意义。 */
+    var onScrollRoomChanged: ((Boolean) -> Unit)? = null
+
+    private var lastScrollRoom: Boolean? = null
 
     val windowBindings: List<WindowAppBinding>
         get() = items.map { it.binding }
@@ -183,11 +195,16 @@ class WindowBoardView @JvmOverloads constructor(
         deferWindowShadows()
     }
 
-    private fun reportThreeFingerScrollIfNeeded() {
+    private fun reportThreeFingerScrollIfNeeded(dragDistance: Float) {
         if (threeFingerScrollReported) return
-        if (abs(scrollOffset - pageGestureStartOffset) < dp(10)) return
+        // 以用户手指实际拖动的距离判断是否“学会”，不再要求 offset 变化量：
+        // 新增窗口只露出一条边时最大可滚动距离可能不足 10dp，按 offset 判断
+        // 会导致手势已经生效、提示却永远不消失。
+        if (abs(dragDistance) < dp(10)) return
         threeFingerScrollReported = true
-        AppLog.logI("WindowBoardView 三指滑动生效 offset=$scrollOffset")
+        AppLog.logI(
+            "WindowBoardView 三指滑动生效 drag=${dragDistance.roundToInt()} offset=$scrollOffset"
+        )
         onThreeFingerScrollUsed?.invoke()
     }
 
@@ -212,8 +229,8 @@ class WindowBoardView @JvmOverloads constructor(
                     scrollOffset = target
                     recycler.requestLayout()
                     items.forEach { it.binding.windowGlass.invalidate() }
-                    reportThreeFingerScrollIfNeeded()
                 }
+                reportThreeFingerScrollIfNeeded(drag)
                 deferWindowShadows()
             }
 
@@ -449,6 +466,7 @@ class WindowBoardView @JvmOverloads constructor(
     fun closeWindow(index: Int) {
         if (index !in items.indices) return
         if (items[index].binding.appWindowHost.currentPackageName == null) return
+        cancelThreeFingerSwipeDemo(restore = true)
         removeWindowItem(index)
         if (items.none { it.binding.appWindowHost.currentPackageName == null }) {
             addWindowItem(null)
@@ -559,6 +577,7 @@ class WindowBoardView @JvmOverloads constructor(
     fun windowAt(index: Int): WindowAppBinding? = items.getOrNull(index)?.binding
 
     fun setFullscreen(index: Int?) {
+        cancelThreeFingerSwipeDemo(restore = true)
         pageSnapAnimator?.cancel()
         pageSnapAnimator = null
         pageGestureActive = false
@@ -601,13 +620,36 @@ class WindowBoardView @JvmOverloads constructor(
         return left >= 0 && left + width <= viewportWidth()
     }
 
+    /** 窗口板当前是否还有可滚动空间（三指滑动引导是否仍有意义）。 */
+    val hasScrollRoom: Boolean
+        get() = canPage()
+
+    /** 指定窗口被可视区域裁切掉的水平宽度（px）。 */
+    private fun hiddenWidthOf(index: Int): Int {
+        val start = pageStarts.getOrNull(index) ?: return 0
+        val width = pageWidths.getOrNull(index) ?: return 0
+        val left = start - scrollOffset
+        val hiddenLeft = (-left).coerceAtLeast(0)
+        val hiddenRight = (left + width - viewportWidth()).coerceAtLeast(0)
+        return hiddenLeft + hiddenRight
+    }
+
     /**
      * 播放三指左右滑动演示：先用左滑图标展示窗口向左滑动，
      * 再切换右滑图标展示窗口向右滑动并回到原位。
+     *
+     * <p>窗口板已经滚到边界、真实偏移量无法继续变化时，剩余距离用
+     * [demoOffset] 做临时视觉位移，保证“手指动、窗口列表也动”，
+     * 演示结束后窗口内容回到原位。</p>
      */
     fun playThreeFingerSwipeDemo() {
         if (fullscreenIndex != null || items.isEmpty() || pageGestureActive) return
         cancelThreeFingerSwipeDemo(restore = true)
+        if (pageStarts.isEmpty()) {
+            // 还没有完成首次布局，窗口位置未知，等布局完成后再演示。
+            recycler.requestLayout()
+            return
+        }
 
         val start = scrollOffset
         val maxOffset = maxScrollOffset()
@@ -615,27 +657,16 @@ class WindowBoardView @JvmOverloads constructor(
             (viewportWidth() * 0.16f).roundToInt(),
             dp(140)
         ).coerceAtLeast(dp(48))
-        val minDistance = dp(32)
         val leftRoom = (maxOffset - start).coerceAtLeast(0)
         val rightRoom = start.coerceAtLeast(0)
         // 新窗口通常在右侧，优先演示左滑；左侧空间不足时再演示右滑。
         val leftFirst = leftRoom >= rightRoom
         val available = if (leftFirst) leftRoom else rightRoom
-        val scrollDistance = if (available >= minDistance) {
-            min(desiredDistance, available)
-        } else {
-            0
-        }
-        val peak = if (leftFirst) start + scrollDistance else start - scrollDistance
-        // 即使当前所有窗口已完整显示、窗口板无法真正滚动，也要播放手指动画；
-        // 这时只移动手指图标，不移动窗口内容。
-        val iconTravelX = if (scrollDistance > 0) {
-            (start - peak).toFloat()
-        } else if (leftFirst) {
-            -dpFloat(42f)
-        } else {
-            dpFloat(42f)
-        }
+        // 真实可滚动距离写入 scrollOffset，超出边界的部分用临时视觉位移补齐。
+        val realScroll = min(desiredDistance, available)
+        val visualScroll = desiredDistance - realScroll
+        val direction = if (leftFirst) 1 else -1
+        val iconTravelX = (-direction * desiredDistance).toFloat()
         val firstIcon = if (leftFirst) {
             R.drawable.ic_three_finger_drag_left
         } else {
@@ -670,11 +701,12 @@ class WindowBoardView @JvmOverloads constructor(
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { animation ->
                 val progress = animation.animatedValue as Float
-                if (scrollDistance > 0) {
-                    scrollOffset = (start + (peak - start) * progress)
-                        .roundToInt()
-                        .coerceIn(0, maxOffset)
-                }
+                val moved = desiredDistance * progress
+                val realPart = min(moved, realScroll.toFloat())
+                scrollOffset = (start + direction * realPart)
+                    .roundToInt()
+                    .coerceIn(0, maxOffset)
+                demoOffset = (direction * (moved - realPart)).roundToInt()
                 swipeDemoIcon.translationX = iconTravelX * progress
                 val icon = if (progress >= 0.999f) secondIcon else firstIcon
                 if (icon != swipeDemoIconRes) {
@@ -696,13 +728,14 @@ class WindowBoardView @JvmOverloads constructor(
                         swipeDemoIcon.translationX = 0f
                         swipeDemoIcon.setImageResource(R.drawable.ic_three_finger_drag_left)
                     }.start()
-                    if (scrollDistance > 0) {
-                        scrollOffset = swipeDemoStartOffset
-                        recycler.requestLayout()
-                        items.forEach { it.binding.windowGlass.invalidate() }
-                    }
+                    // 演示结束：真实滚动与临时视觉位移都回到原位。
+                    scrollOffset = swipeDemoStartOffset
+                    demoOffset = 0
+                    recycler.requestLayout()
+                    items.forEach { it.binding.windowGlass.invalidate() }
                     AppLog.logI(
-                        "WindowBoardView 三指滑动演示结束 scrollDistance=$scrollDistance"
+                        "WindowBoardView 三指滑动演示结束 " +
+                                "realScroll=$realScroll visualScroll=$visualScroll"
                     )
                 }
             })
@@ -711,7 +744,8 @@ class WindowBoardView @JvmOverloads constructor(
         swipeDemoAnimator = animator
         AppLog.logI(
             "WindowBoardView 开始三指滑动演示 leftFirst=$leftFirst " +
-                    "scrollDistance=$scrollDistance iconTravel=$iconTravelX"
+                    "realScroll=$realScroll visualScroll=$visualScroll " +
+                    "iconTravel=$iconTravelX"
         )
     }
 
@@ -725,8 +759,13 @@ class WindowBoardView @JvmOverloads constructor(
         swipeDemoIcon.visibility = View.GONE
         swipeDemoIcon.alpha = 1f
         swipeDemoIcon.translationX = 0f
-        if (restore && hadDemo && scrollOffset != startOffset) {
+        val hadVisualOffset = demoOffset != 0
+        demoOffset = 0
+        if (restore && hadDemo) {
             scrollOffset = startOffset
+        }
+        // 演示期间窗口内容可能已经位移，复位后需要重新布局。
+        if (hadVisualOffset || (restore && hadDemo)) {
             recycler.requestLayout()
             items.forEach { it.binding.windowGlass.invalidate() }
         }
@@ -1109,7 +1148,7 @@ class WindowBoardView @JvmOverloads constructor(
                 val childWidth = widths[index]
                 val childHeight = windowHeight
                 measureExact(view, childWidth, childHeight)
-                val left = paddingLeft + starts[index] - scrollOffset
+                val left = paddingLeft + starts[index] - scrollOffset - demoOffset
                 val top = windowTop
                 layoutDecoratedWithMargins(
                     view,
@@ -1128,9 +1167,18 @@ class WindowBoardView @JvmOverloads constructor(
                 guideIndex in items.indices &&
                 guideWidth != null &&
                 guideWidth <= viewportWidth() &&
-                !isWindowFullyVisible(guideIndex)
+                // 只露出几像素时窗口实际等同完整显示，提示和演示都会
+                // 因为没有滚动空间而显得“窗口不动”，这里加最小隐藏宽度。
+                hiddenWidthOf(guideIndex) >= dp(GUIDE_MIN_HIDDEN_DP)
             ) {
                 post { onWindowPartiallyVisible?.invoke(guideIndex) }
+            }
+
+            // 滚动空间消失（例如窗口被关闭后已能全部显示）时通知上层收起引导。
+            val hasRoom = maxOffset > 0
+            if (hasRoom != lastScrollRoom) {
+                lastScrollRoom = hasRoom
+                post { onScrollRoomChanged?.invoke(hasRoom) }
             }
         }
 
@@ -1469,5 +1517,8 @@ class WindowBoardView @JvmOverloads constructor(
 
         /** 顶部三个点左右滑动触发返回的最小水平距离（dp）。 */
         const val SWIPE_BACK_THRESHOLD_DP = 14
+
+        /** 窗口被裁切超过该宽度（dp）才展示三指滑动引导，避免为几像素的边角弹提示。 */
+        const val GUIDE_MIN_HIDDEN_DP = 12
     }
 }
