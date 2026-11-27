@@ -113,9 +113,9 @@ object OrderTypes {
     /** 与 CarPhoneExtention 使用的包名判定保持一致。 */
     fun isDriverApp(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
-        if (BuildConfig.DEBUG) {
-            return true
-        }
+//        if (BuildConfig.DEBUG) {
+//            return true
+//        }
         if (packageName == "com.xiaolachuxing.driver") return false
         if (driverPackages.contains(packageName)) return true
         return packageName.contains("driver", ignoreCase = true)
