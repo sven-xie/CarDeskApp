@@ -5,11 +5,16 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
+import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.utils.ToastUtils
 import org.greenrobot.eventbus.EventBus
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.max
@@ -65,6 +70,25 @@ internal class OrderResultManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeTripPackage = AtomicReference<String?>(null)
 
+    /** 每个窗口 + APP 分别保存学习到的“打乘客电话”位置。 */
+    private data class CallButtonKey(
+        val window: OrderAssistantWindow,
+        val packageName: String
+    )
+
+    private data class CachedCallButton(
+        val x: Float,
+        val y: Float,
+        val cachedAt: Long
+    )
+
+    private val callButtonCache = ConcurrentHashMap<CallButtonKey, CachedCallButton>()
+
+    /** 串行查询顶层 Activity；避免在主线程 / OCR 线程阻塞 Binder。 */
+    private val dialCheckExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "OrderDialCheck").apply { isDaemon = true }
+    }
+
     private var lastStopAllAt = 0L
     private var lastStartAllAt = 0L
     private var lastNewOrderTtsAt = 0L
@@ -79,6 +103,11 @@ internal class OrderResultManager(
     /** 窗口被移除或切换应用时调用，避免行程引用指向已失效的窗口。 */
     fun onWindowRemoved(packageName: String) {
         activeTripPackage.compareAndSet(packageName, null)
+    }
+
+    /** 窗口从窗口板移除时调用：该窗口的所有 APP 打电话位置都失效。 */
+    fun onWindowDestroyed(window: OrderAssistantWindow) {
+        callButtonCache.keys.removeIf { it.window === window }
     }
 
     /**
@@ -107,7 +136,11 @@ internal class OrderResultManager(
             state.numericKeypadFront = null
             state.lastAutoClickKey = ""
             state.lastAutoClickAt = 0L
+            // 窗口尺寸变化后旧坐标不再可靠，重新学习“打乘客电话”位置。
+            state.dialLearnTouchAt = 0L
+            state.dialCallRequestAt = 0L
         }
+        callButtonCache.keys.removeIf { it.window === window }
         updateStatusBar(window, state)
     }
 
@@ -279,6 +312,190 @@ internal class OrderResultManager(
             }, 150L + index * VOICE_PHONE_KEY_DELAY_MS)
         }
         return true
+    }
+
+    /**
+     * 语音“打乘客电话”。
+     *
+     * 点击学习到的位置后延迟 2 秒读取当前最上层 Activity：只有确认是拨号 /
+     * 正在拨号 / 通话中的电话 Activity，才通过无障碍点击拨号按钮触发拨打。
+     */
+    fun callPassenger(): String {
+        if (!host.isAssistantActive()) return "接单助手未开启"
+        val window = activeTripWindow() ?: return "当前没有正在行程中的订单"
+        val state = host.stateOf(window) ?: return "当前没有正在行程中的订单"
+        val type = synchronized(state) { state.type }
+        val cached = callButtonCache[CallButtonKey(window, state.packageName)]
+        if (type != OrderTypes.TYPE_START_NEW_ORDER &&
+            type != OrderTypes.TYPE_ARRIVE_END
+        ) {
+            // 从拨号页返回的瞬间，底部 OCR 可能短暂把 type 置为 NONE；
+            // 只要窗口仍是当前行程窗口且已经学习过打电话位置，就允许继续拨打。
+            if (type != OrderTypes.TYPE_NONE || cached == null) {
+                return "当前没有正在行程中的订单"
+            }
+        }
+        if (cached == null) {
+            return "还没有学习到打电话位置，请先手动点击一次打电话按钮"
+        }
+        val context = host.assistantContext ?: return "桌面未就绪，请先打开车小伴"
+        val widthPx = window.orderWidth.toFloat().coerceAtLeast(1f)
+        val heightPx = window.orderHeight.toFloat().coerceAtLeast(1f)
+        val clickX = cached.x.coerceIn(1f, widthPx - 1f)
+        val clickY = cached.y.coerceIn(1f, heightPx - 1f)
+        val displayId = window.orderDisplayId
+        val requestToken = SystemClock.uptimeMillis()
+        synchronized(state) {
+            state.dialCallRequestAt = requestToken
+        }
+        MyMediaTTSHelper.stopNewOrderAlarm()
+        window.showOrderAssistantTip("接单助手 · 正在拨打乘客电话", true)
+        AppLog.logI(
+            "OrderAssistant 语音打乘客电话 pkg=${window.orderPackageName} " +
+                    "x=$clickX y=$clickY cachedAt=${cached.cachedAt} type=$type"
+        )
+        dialCheckExecutor.execute {
+            // 用户可能已经手动打开了拨号页，此时不要再点缓存位置。
+            val topActivity = ShizukuApiHelper.getTopActivity(context, displayId)
+            if (OrderPhonePageDetector.isPhoneActivity(topActivity)) {
+                mainHandler.post {
+                    if (!isCurrentCallRequest(state, requestToken)) return@post
+                    triggerDialCall(window, state, topActivity)
+                }
+            } else {
+                mainHandler.post {
+                    if (!isCurrentCallRequest(state, requestToken)) return@post
+                    window.orderTap(clickX, clickY)
+                    mainHandler.postDelayed({
+                        dialCheckExecutor.execute {
+                            val topAfter = ShizukuApiHelper.getTopActivity(context, displayId)
+                            mainHandler.post {
+                                if (!isCurrentCallRequest(state, requestToken)) return@post
+                                if (OrderPhonePageDetector.isPhoneActivity(topAfter)) {
+                                    triggerDialCall(window, state, topAfter)
+                                } else {
+                                    callButtonCache.remove(
+                                        CallButtonKey(window, state.packageName)
+                                    )
+                                    window.showOrderAssistantTip(
+                                        "接单助手 · 未跳转到电话页面，已清除打电话位置",
+                                        true
+                                    )
+                                    AppLog.logW(
+                                        "OrderAssistant 打乘客电话失败：未跳转到电话页面 " +
+                                                "pkg=${window.orderPackageName} " +
+                                                "top=$topAfter"
+                                    )
+                                }
+                            }
+                        }
+                    }, PHONE_PAGE_CHECK_DELAY_MS)
+                }
+            }
+        }
+        return "正在拨打乘客电话"
+    }
+
+    /**
+     * 用户点击行程页后延迟 2 秒检查最上层 Activity：
+     * 是电话 / 拨号页面则缓存刚才点击的位置，否则清除旧位置。
+     */
+    fun onUserTap(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        x: Float,
+        y: Float
+    ) {
+        val now = SystemClock.uptimeMillis()
+        synchronized(state) {
+            val pendingAt = state.dialLearnTouchAt
+            if (pendingAt > 0L && now - pendingAt < DIAL_LEARN_PENDING_MS) {
+                // 等待检查期间，用户可能已经在拨号页上继续点击，不能用它覆盖原位置。
+                return
+            }
+            state.dialLearnTouchX = x
+            state.dialLearnTouchY = y
+            state.dialLearnTouchAt = now
+        }
+        val context = host.assistantContext
+        if (context == null) {
+            synchronized(state) { state.dialLearnTouchAt = 0L }
+            return
+        }
+        val displayId = window.orderDisplayId
+        mainHandler.postDelayed({
+            if (!host.isAssistantActive()) return@postDelayed
+            if (host.stateOf(window) !== state) return@postDelayed
+            if (synchronized(state) { state.dialLearnTouchAt } != now) return@postDelayed
+            dialCheckExecutor.execute {
+                val topActivity = ShizukuApiHelper.getTopActivity(context, displayId)
+                mainHandler.post {
+                    if (!host.isAssistantActive() || host.stateOf(window) !== state) return@post
+                    if (synchronized(state) { state.dialLearnTouchAt } != now) return@post
+                    if (OrderPhonePageDetector.isPhoneActivity(topActivity)) {
+                        callButtonCache[CallButtonKey(window, state.packageName)] =
+                            CachedCallButton(x, y, System.currentTimeMillis())
+                        window.showOrderAssistantTip(
+                            "接单助手 · 已记录打乘客电话位置",
+                            false
+                        )
+                        AppLog.logI(
+                            "OrderAssistant 学习打电话位置 pkg=${window.orderPackageName} " +
+                                    "x=$x y=$y top=$topActivity"
+                        )
+                    } else {
+                        val removed = callButtonCache.remove(
+                            CallButtonKey(window, state.packageName)
+                        ) != null
+                        if (removed) {
+                            window.showOrderAssistantTip(
+                                "接单助手 · 未跳转到电话页面，已清除打电话位置",
+                                true
+                            )
+                            AppLog.logI(
+                                "OrderAssistant 未跳转到电话页面，清除打电话位置 " +
+                                        "pkg=${window.orderPackageName} top=$topActivity"
+                            )
+                        }
+                    }
+                    synchronized(state) { state.dialLearnTouchAt = 0L }
+                }
+            }
+        }, PHONE_PAGE_CHECK_DELAY_MS)
+    }
+
+    private fun isCurrentCallRequest(state: OrderWindowState, token: Long): Boolean =
+        synchronized(state) { state.dialCallRequestAt } == token
+
+    /**
+     * 确认电话页面后触发拨打：优先无障碍点击“拨号 / 呼叫”按钮，
+     * 找不到按钮时注入 KEYCODE_CALL 兜底。
+     */
+    private fun triggerDialCall(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        topActivity: String?
+    ) {
+        val targetPackage = OrderPhonePageDetector.packageNameOf(topActivity)
+        val alreadyInCall = OrderPhonePageDetector.isInCallActivity(topActivity) ||
+                OrderAccessibilityService.instance
+                    ?.hasInCallButton(window.orderDisplayId, targetPackage) == true
+        if (alreadyInCall) {
+            window.showOrderAssistantTip("接单助手 · 已拨通乘客电话", false)
+            synchronized(state) { state.dialCallRequestAt = 0L }
+            return
+        }
+        val clicked = OrderAccessibilityService.instance
+            ?.clickDialButtonOnDisplay(window.orderDisplayId, targetPackage) == true
+        if (!clicked) {
+            window.orderKeyTap(KeyEvent.KEYCODE_CALL)
+            AppLog.logI(
+                "OrderAssistant 无障碍未找到拨号按钮，注入 KEYCODE_CALL " +
+                        "pkg=${window.orderPackageName}"
+            )
+        }
+        window.showOrderAssistantTip("接单助手 · 正在拨打号码", true)
+        synchronized(state) { state.dialCallRequestAt = 0L }
     }
 
     private fun dealWithAgainCheckOcr(
@@ -1001,5 +1218,11 @@ internal class OrderResultManager(
 
         /** 语音结束行程后检查“继续接单 / 继续听单”按钮的时间点。 */
         val RESUME_LISTEN_DELAYS_MS = longArrayOf(1_200L, 2_600L, 4_200L, 6_000L)
+
+        /** 点击后统一延迟 2 秒再判断最上层 Activity 是否为电话页面。 */
+        private const val PHONE_PAGE_CHECK_DELAY_MS = 2_000L
+
+        /** 学习检查等待期间，忽略拨号页上的后续点击（2s 检查 + 少量 Binder 余量）。 */
+        private const val DIAL_LEARN_PENDING_MS = 2_500L
     }
 }

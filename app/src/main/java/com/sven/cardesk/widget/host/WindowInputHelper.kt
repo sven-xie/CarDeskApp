@@ -18,6 +18,19 @@ import java.util.concurrent.Executors
 class WindowInputHelper(private val display: WindowDisplayController) {
 
     /**
+     * 用户单指点击（非滑动 / 多指手势）回调，参数是虚拟屏坐标。
+     *
+     * 接单助手用它学习“点击打电话按钮后页面跳转到拨号页”的位置；自动注入的
+     * [tap] / [swipe] 不会触发该回调。
+     */
+    var onUserTap: ((Float, Float) -> Unit)? = null
+
+    private var userDownTime = 0L
+    private var userDownX = 0f
+    private var userDownY = 0f
+    private var userMultiTouch = false
+
+    /**
      * 触摸注入专用线程。
      *
      * <p>每次手势会连续转发几十个 MOVE，线程若按普通优先级调度，容易被渲染 /
@@ -48,6 +61,7 @@ class WindowInputHelper(private val display: WindowDisplayController) {
             bindTouchStuckListener(displayId)
         }
         val copy = display.transformToDisplay(event)
+        trackUserTap(event, copy)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 记录“手指在宿主 View 上的坐标”和“换算后注入到虚拟屏的坐标”，
             // 用于确认窗口 / 虚拟屏尺寸不一致时坐标是否仍然正确。
@@ -67,6 +81,42 @@ class WindowInputHelper(private val display: WindowDisplayController) {
         val dragSlopPx = display.touchDragSlopPx
         executor.execute {
             ShizukuApiHelper.touch(copy, displayId, velocityGain, dragSlopPx)
+        }
+    }
+
+    /**
+     * 只把“短按且位移在拖动阈值内”的单指手势视为点击。
+     * 滑动、三指手势、长按都不会触发接单助手的学习逻辑。
+     */
+    private fun trackUserTap(event: MotionEvent, copy: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                userDownTime = event.eventTime
+                userDownX = copy.x
+                userDownY = copy.y
+                userMultiTouch = event.pointerCount > 1
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount > 1) userMultiTouch = true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val duration = event.eventTime - userDownTime
+                val dx = copy.x - userDownX
+                val dy = copy.y - userDownY
+                val slop = display.touchDragSlopPx * 2f
+                if (!userMultiTouch &&
+                    duration in 0..TAP_MAX_DURATION_MS &&
+                    dx * dx + dy * dy <= slop * slop
+                ) {
+                    onUserTap?.invoke(userDownX, userDownY)
+                }
+                userMultiTouch = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> userMultiTouch = false
         }
     }
 
@@ -182,5 +232,8 @@ class WindowInputHelper(private val display: WindowDisplayController) {
     private companion object {
         const val TAP_DURATION_MS = 35L
         const val SWIPE_STEPS = 10
+
+        /** 用户点击最长持续时间；超过按长按处理，不参与打电话位置学习。 */
+        const val TAP_MAX_DURATION_MS = 600L
     }
 }

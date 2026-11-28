@@ -311,6 +311,12 @@ data class OrderWindowState(
     var ocrErrorExpanded: Boolean = false,
     /** 窗口尺寸 / 布局版本；变化后需要丢弃旧尺寸下的识别结果并重新识别。 */
     var layoutGeneration: Int = 0,
+    /** 最近一次用户点击的坐标和时间，用于延迟判断是否跳转到电话页面。 */
+    var dialLearnTouchX: Float = -1f,
+    var dialLearnTouchY: Float = -1f,
+    var dialLearnTouchAt: Long = 0L,
+    /** 语音“打乘客电话”请求序号，防止旧检查覆盖新请求。 */
+    var dialCallRequestAt: Long = 0L,
 ) : BaseBean() {
     init {
         isDriverApp = OrderTypes.isDriverApp(packageName)

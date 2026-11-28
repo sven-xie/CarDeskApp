@@ -438,6 +438,200 @@ class OrderAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * 指定显示器最上层应用窗口的包名（排除输入法窗口）。
+     */
+    fun topPackageOnDisplay(displayId: Int): String? {
+        val window = findTopWindowOnDisplay(displayId) ?: return null
+        val root = runCatching { window.root }.getOrNull() ?: return null
+        return try {
+            root.packageName?.toString()
+        } finally {
+            runCatching { root.recycle() }
+        }
+    }
+
+    /**
+     * 当前显示器是否显示系统拨号 / 通话页面。
+     */
+    fun isDialerPage(displayId: Int): Boolean {
+        val packageName = topPackageOnDisplay(displayId) ?: return false
+        return OrderPhonePageDetector.isDialerPackage(packageName)
+    }
+
+    /**
+     * 在当前显示器的所有应用窗口里点击“拨打 / 呼叫”按钮。
+     *
+     * 系统拨号器的绿色呼叫键通常没有文字，只有 contentDescription；平台内的
+     * 拨号弹窗也可能是独立窗口。这里按 layer 从高到低遍历所有非输入法窗口，
+     * 找到可点击的拨号节点就执行 ACTION_CLICK，排除“挂断 / 结束通话 / 取消”。
+     */
+    fun clickDialButtonOnDisplay(displayId: Int, targetPackage: String? = null): Boolean {
+        val windows = windowsOnAllDisplays().toWindowList(displayId)
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .sortedByDescending { it.layer }
+        // 只查目标 Activity 所在的应用窗口，避免误点桌面 / 系统悬浮窗里的
+        // “拨打电话”类节点；targetPackage 为空时仅用于 debug 全窗口测试。
+        val preferred = if (targetPackage.isNullOrBlank()) {
+            windows
+        } else {
+            windows.filter { window ->
+                val root = runCatching { window.root }.getOrNull() ?: return@filter false
+                try {
+                    root.packageName?.toString() == targetPackage
+                } finally {
+                    runCatching { root.recycle() }
+                }
+            }
+        }
+        for (window in preferred) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            try {
+                if (clickDialButtonInRoot(root, displayId)) return true
+            } finally {
+                runCatching { root.recycle() }
+            }
+        }
+        AppLog.logW(
+            "OrderAccessibilityService 未找到可点击的拨号按钮 " +
+                    "displayId=$displayId targetPackage=$targetPackage"
+        )
+        return false
+    }
+
+    /**
+     * 当前显示器是否已经有“挂断 / 结束通话”按钮（说明已经接通，不能再点呼叫）。
+     */
+    fun hasInCallButton(displayId: Int, targetPackage: String? = null): Boolean {
+        val windows = windowsOnAllDisplays().toWindowList(displayId)
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .sortedByDescending { it.layer }
+        for (window in windows) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            try {
+                if (!targetPackage.isNullOrBlank() &&
+                    root.packageName?.toString() != targetPackage
+                ) {
+                    continue
+                }
+                if (containsClickableText(root, 0, HANGUP_KEYWORDS)) return true
+            } finally {
+                runCatching { root.recycle() }
+            }
+        }
+        return false
+    }
+
+    private fun containsClickableText(
+        node: AccessibilityNodeInfo?,
+        depth: Int,
+        keywords: List<String>
+    ): Boolean {
+        if (node == null || depth > MAX_TREE_DEPTH) return false
+        val textValue = runCatching { node.text?.toString()?.trim() }.getOrNull()
+        val descValue = runCatching { node.contentDescription?.toString()?.trim() }.getOrNull()
+        val raw = textValue?.takeIf { it.isNotBlank() } ?: descValue.orEmpty()
+        if (raw.isNotEmpty()) {
+            val text = raw.lowercase()
+            if (keywords.any { text.contains(it) } && findClickableAncestor(node) != null) {
+                return true
+            }
+        }
+        val childCount = runCatching { node.childCount }.getOrDefault(0)
+        for (index in 0 until childCount) {
+            val child = runCatching { node.getChild(index) }.getOrNull() ?: continue
+            if (containsClickableText(child, depth + 1, keywords)) return true
+        }
+        return false
+    }
+
+    private fun clickDialButtonInRoot(root: AccessibilityNodeInfo, displayId: Int): Boolean {
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        val candidates = ArrayList<ClickCandidate>()
+        collectDialClickCandidates(root, 0, candidates)
+        if (candidates.isEmpty()) return false
+        val lowerHalf = candidates.filter {
+            it.bounds.centerY() >= rootBounds.centerY()
+        }
+        val target = (if (lowerHalf.isNotEmpty()) lowerHalf else candidates)
+            .maxByOrNull { it.bounds.centerY() } ?: return false
+        val clicked = runCatching {
+            target.clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }.getOrDefault(false)
+        AppLog.logI(
+            "OrderAccessibilityService 拨号按钮点击 displayId=$displayId " +
+                    "text=${target.text} rect=${target.bounds} clicked=$clicked"
+        )
+        return clicked
+    }
+
+    private data class ClickCandidate(
+        val clickable: AccessibilityNodeInfo,
+        val bounds: Rect,
+        val text: String
+    )
+
+    private fun collectDialClickCandidates(
+        node: AccessibilityNodeInfo?,
+        depth: Int,
+        output: MutableList<ClickCandidate>
+    ) {
+        if (node == null || depth > MAX_TREE_DEPTH || output.size >= 20) return
+        val textValue = runCatching { node.text?.toString()?.trim() }.getOrNull()
+        val descValue = runCatching { node.contentDescription?.toString()?.trim() }.getOrNull()
+        val raw = textValue?.takeIf { it.isNotBlank() } ?: descValue.orEmpty()
+        if (raw.isNotEmpty()) {
+            val text = raw.lowercase()
+            val excluded = DIAL_EXCLUDED_KEYWORDS.any { text.contains(it) }
+            // 通话记录条目会用很长的 contentDescription 描述“呼叫 xxx”，
+            // 这里只接受短按钮文案，避免把整条记录当呼叫按钮。
+            val matched = !excluded &&
+                    raw.length <= 12 &&
+                    DIAL_BUTTON_KEYWORDS.any { text.contains(it) }
+            if (matched) {
+                val clickable = findClickableAncestor(node)
+                if (clickable != null) {
+                    val bounds = Rect()
+                    node.getBoundsInScreen(bounds)
+                    if (bounds.width() > 0 && bounds.height() > 0) {
+                        output.add(ClickCandidate(clickable, bounds, raw))
+                    }
+                    return
+                }
+            }
+        }
+        val childCount = runCatching { node.childCount }.getOrDefault(0)
+        for (index in 0 until childCount) {
+            val child = runCatching { node.getChild(index) }.getOrNull() ?: continue
+            collectDialClickCandidates(child, depth + 1, output)
+        }
+    }
+
+    private fun findClickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth < 5) {
+            if (runCatching { current.isClickable }.getOrDefault(false)) return current
+            val parent = runCatching { current.parent }.getOrNull()
+            if (current !== node) runCatching { current.recycle() }
+            current = parent
+            depth++
+        }
+        return null
+    }
+
+    private fun findTopWindowOnDisplay(displayId: Int): AccessibilityWindowInfo? {
+        return windowsOnAllDisplays().toWindowList(displayId)
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .sortedWith(
+                compareByDescending<AccessibilityWindowInfo> {
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                }.thenByDescending { it.layer }
+            )
+            .firstOrNull()
+    }
+
     /** 当前正在显示输入法键盘的显示器集合。 */
     private fun imeDisplayIds(): Set<Int> {
         val result = HashSet<Int>()
@@ -577,5 +771,17 @@ class OrderAccessibilityService : AccessibilityService() {
         private const val MAX_TREE_DEPTH = 24
         private const val MAX_NODES = 600
         private const val LINE_MERGE_THRESHOLD_PX = 22
+
+        private val DIAL_BUTTON_KEYWORDS = listOf(
+            "拨号", "拨打", "呼叫", "重拨", "call", "dial"
+        )
+
+        private val DIAL_EXCLUDED_KEYWORDS = listOf(
+            "挂断", "结束通话", "取消呼叫", "取消", "拨号盘", "拨号键盘", "联系人"
+        )
+
+        private val HANGUP_KEYWORDS = listOf(
+            "挂断", "结束通话", "结束呼叫"
+        )
     }
 }

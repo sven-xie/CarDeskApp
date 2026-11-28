@@ -242,6 +242,9 @@ object OrderAssistantEngine : OrderAssistantHost {
                 if (count > 0) "正在结束当前行程" else "当前没有可结束的行程"
             }
 
+            "打乘客电话", "拨打乘客电话", "联系乘客", "给乘客打电话" ->
+                resultManager.callPassenger()
+
             else -> "暂不支持该接单助手指令"
         }
     }
@@ -272,6 +275,36 @@ object OrderAssistantEngine : OrderAssistantHost {
             phoneDigits = digits
         )
         return true
+    }
+
+    /**
+     * 用户真实点击窗口后调用（自动注入的 orderTap 不会走这里）。
+     *
+     * 行程中用户点了一下页面后，延迟发起一次整页识别：如果页面跳到了电话拨号页，
+     * 说明刚才点击的位置就是“打乘客电话”按钮，缓存下来供语音指令复用；如果没有
+     * 跳到拨号页，则由 [OrderResultManager] 清除旧坐标。
+     */
+    fun onUserTap(window: OrderAssistantWindow, x: Float, y: Float) {
+        if (USE_COPIED_PIPELINE) return
+        if (!running || !isAssistantEnabled()) return
+        val state = stateOf(window) ?: return
+        if (!state.isDriverApp) return
+        if (resultManager.activeTripWindow() !== window) return
+        val type = synchronized(state) { state.type }
+        if (type != OrderTypes.TYPE_START_NEW_ORDER &&
+            type != OrderTypes.TYPE_ARRIVE_END
+        ) {
+            return
+        }
+        // 页面已经在系统拨号器上时，用户点的是拨号动作，不是平台里的“打乘客电话”按钮。
+        if (OrderAccessibilityService.instance?.isDialerPage(window.orderDisplayId) == true) {
+            return
+        }
+        AppLog.logI(
+            "OrderAssistantEngine 用户点击，准备学习打电话位置 " +
+                    "pkg=${window.orderPackageName} x=$x y=$y type=$type"
+        )
+        resultManager.onUserTap(window, state, x, y)
     }
 
     fun refreshConfig() {
@@ -397,6 +430,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         if (removed != null) {
             resultManager.onWindowRemoved(removed.packageName)
         }
+        resultManager.onWindowDestroyed(window)
         window.showOrderAssistantStatus(OrderTypes.TYPE_NONE, disabled = false, enabled = false)
     }
 

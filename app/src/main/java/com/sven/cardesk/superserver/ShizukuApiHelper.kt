@@ -361,6 +361,16 @@ object ShizukuApiHelper {
      * 无障碍树不完整的输入框，直接粘贴剪贴板内容比 ACTION_SET_TEXT 更通用。
      * 调用方应保证剪贴板已经写入，并在后台线程执行（内部会 sleep 20ms）。
      */
+    /**
+     * 指定 display 当前最上层 Activity，格式 `packageName/className`。
+     *
+     * 通过 MySuperServer shell 任务栈查询，供接单助手判断拨号 / 通话页面。
+     */
+    fun getTopActivity(context: Context, displayId: Int): String? {
+        if (displayId < 0) return null
+        return UserServiceClient.getTopActivity(context, displayId)
+    }
+
     fun pasteKey(displayId: Int): Boolean {
         if (displayId < 0) return false
         val now = SystemClock.uptimeMillis()

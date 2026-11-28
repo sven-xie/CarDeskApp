@@ -36,7 +36,9 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 6
+        const val SERVICE_IMPL_VERSION = 7
+
+        const val TASK_QUERY_MAX = 30
     }
 
     init {
@@ -209,6 +211,69 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             UserMyLogUtils.logI(TAG, "MyUserService setClipboardText error", throwable)
             false
         }
+    }
+
+    /**
+     * 指定 display 当前最上层 Activity，格式 `packageName/className`。
+     *
+     * ActivityManagerApis.getTasks 返回最近的运行任务（越靠前越新）；按 displayId
+     * 过滤后取第一条即可得到该虚拟屏最上层的 Activity。语音“打乘客电话”用它判断
+     * “号码输入 / 正在拨号 / 通话中”等电话页面，不再依赖 OCR。
+     */
+    override fun getTopActivity(displayId: Int): String? {
+        if (displayId < 0) return null
+        return try {
+            // 1) 优先取系统当前获得焦点的 root task。
+            val focused = runCatching {
+                ActivityManagerApis.getFocusedRootTaskInfo()
+            }.getOrNull()
+            if (focused != null && readTaskDisplayId(focused) == displayId) {
+                val component = focused.topActivity ?: focused.baseActivity
+                if (component != null) {
+                    val result = "${component.packageName}/${component.className}"
+                    UserMyLogUtils.logI(
+                        TAG,
+                        "MyUserService getTopActivity focused displayId=$displayId result=$result"
+                    )
+                    return result
+                }
+            }
+
+            // 2) 兜底：getTasks 按最近使用排序，取该 display 的第一条运行任务。
+            val tasks = ActivityManagerApis.getTasks(TASK_QUERY_MAX)
+            for (task in tasks.orEmpty()) {
+                if (task == null || !task.isRunning) continue
+                if (readTaskDisplayId(task) != displayId) continue
+                val component = task.topActivity ?: task.baseActivity ?: continue
+                val result = "${component.packageName}/${component.className}"
+                UserMyLogUtils.logI(
+                    TAG,
+                    "MyUserService getTopActivity task displayId=$displayId result=$result"
+                )
+                return result
+            }
+            UserMyLogUtils.logI(
+                TAG,
+                "MyUserService getTopActivity displayId=$displayId result=null"
+            )
+            null
+        } catch (throwable: Throwable) {
+            UserMyLogUtils.logI(TAG, "MyUserService getTopActivity error", throwable)
+            null
+        }
+    }
+
+    private fun readTaskDisplayId(task: Any): Int? {
+        var type: Class<*>? = task.javaClass
+        while (type != null) {
+            runCatching {
+                val field = type.getDeclaredField("displayId")
+                field.isAccessible = true
+                return field.getInt(task)
+            }
+            type = type.superclass
+        }
+        return null
     }
 
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {

@@ -79,4 +79,11 @@ interface IMyUserService {
      * Android 10+ “后台应用不能访问剪贴板”的前台焦点限制。
      */
     boolean setClipboardText(in String text) = 15;
+
+    /**
+     * 指定 display 当前最上层获得焦点的 Activity，格式 `packageName/className`。
+     *
+     * 用于语音“打乘客电话”延迟判断是否已经进入拨号 / 通话 Activity，不依赖 OCR。
+     */
+    String getTopActivity(in int displayId) = 16;
 }

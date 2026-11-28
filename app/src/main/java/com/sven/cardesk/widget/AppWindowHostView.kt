@@ -159,6 +159,11 @@ class AppWindowHostView @JvmOverloads constructor(
         )
 
         inputHelper = WindowInputHelper(displayController)
+        // 接单助手学习“用户点击打电话 → 跳到拨号页”的位置；只统计用户真实点击，
+        // 自动注入的 orderTap / orderSwipe 不会触发。
+        inputHelper.onUserTap = { x, y ->
+            OrderAssistantEngine.onUserTap(this@AppWindowHostView, x, y)
+        }
 
         // 触摸注入被系统连续丢弃（典型场景：双指手势的 UP 被丢弃后该
         // display 一直停留在“有手指按下”）时，把当前应用重新带回前台，

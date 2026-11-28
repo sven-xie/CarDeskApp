@@ -21,7 +21,7 @@ import com.sven.cardesk.superserver.MySuperServerClient.getRemoteService
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 6
+    private const val USER_SERVICE_VERSION = 7
 
     private val lock = Any()
 
@@ -199,6 +199,17 @@ object UserServiceClient {
         }.onFailure {
             AppLog.logW("$TAG injectKey error: ${it.message}")
         }.getOrDefault(false)
+    }
+
+    /** 指定 display 当前最上层 Activity，格式 `packageName/className`。 */
+    fun getTopActivity(context: Context, displayId: Int): String? {
+        if (displayId < 0) return null
+        val userService = get() ?: bind(context) ?: return null
+        return runCatching {
+            userService.getTopActivity(displayId)
+        }.onFailure {
+            AppLog.logW("$TAG getTopActivity error: ${it.message}")
+        }.getOrNull()
     }
 
     fun releaseVirtualDisplay(displayId: Int) {

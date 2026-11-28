@@ -35,5 +35,14 @@
                 <action android:name="com.sven.cardesk.DEBUG_KEYBOARD_INPUT" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.sven.cardesk.debug.OrderAssistantDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_TOP_ACTIVITY" />
+                <action android:name="com.sven.cardesk.DEBUG_CLICK_DIAL_BUTTON" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -451,6 +451,10 @@ class VoiceQuickCommandManager(
         "结束行程", "结束订单", "完成行程", "完成订单" ->
             OrderAssistantEngine.executeVoiceCommand("结束行程")
 
+        "打乘客电话", "打乘客的电话", "拨打乘客电话", "拨打乘客的电话",
+        "联系乘客", "给乘客打电话", "给乘客打个电话", "打给乘客" ->
+            OrderAssistantEngine.executeVoiceCommand("打乘客电话")
+
         else -> null
     }
 
