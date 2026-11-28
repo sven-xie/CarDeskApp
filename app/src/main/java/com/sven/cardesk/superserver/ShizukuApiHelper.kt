@@ -1,6 +1,8 @@
 package com.sven.cardesk.superserver
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -324,6 +326,60 @@ object ShizukuApiHelper {
             return
         }
         AppLog.logW("ShizukuApiHelper injectKey failed displayId=$displayId keyCode=${event.keyCode}")
+    }
+
+    /**
+     * 写入系统剪贴板。
+     *
+     * 优先交给 MySuperServer 的 shell 进程写入，避免 APP 在虚拟屏键盘弹出、
+     * 宿主窗口不可获焦时被 Android 10+ 的剪贴板前台限制拦截；shell 不可用时
+     * 再退回 APP 进程并读回校验，避免把旧剪贴板内容粘贴到目标输入框。
+     */
+    fun setClipboardText(context: Context, text: String): Boolean {
+        if (UserServiceClient.setClipboardText(context, text)) {
+            AppLog.logI("ShizukuApiHelper 剪贴板已由 shell 写入 length=${text.length}")
+            return true
+        }
+        val localOk = runCatching {
+            val manager = context.getSystemService(ClipboardManager::class.java)
+                ?: return@runCatching false
+            manager.setPrimaryClip(
+                ClipData.newPlainText("cardesk_voice_input", text)
+            )
+            manager.primaryClip?.getItemAt(0)?.text?.toString() == text
+        }.getOrDefault(false)
+        if (!localOk) {
+            AppLog.logW("ShizukuApiHelper 写入剪贴板失败 length=${text.length}")
+        }
+        return localOk
+    }
+
+    /**
+     * 向指定 display 注入 KEYCODE_PASTE。
+     *
+     * 对应 CarPhoneExtention 的 `input keyevent 279`：Flutter、WebView 以及
+     * 无障碍树不完整的输入框，直接粘贴剪贴板内容比 ACTION_SET_TEXT 更通用。
+     * 调用方应保证剪贴板已经写入，并在后台线程执行（内部会 sleep 20ms）。
+     */
+    fun pasteKey(displayId: Int): Boolean {
+        if (displayId < 0) return false
+        val now = SystemClock.uptimeMillis()
+        // 与 `input keyevent 279` 保持一致：键盘来源 + FLAG_FROM_SYSTEM。
+        val down = KeyEvent(
+            now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0,
+            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+        )
+        val up = KeyEvent(
+            now, now + 20, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0,
+            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+        )
+        val downOk = UserServiceClient.injectKey(down, displayId)
+        runCatching { Thread.sleep(20) }
+        val upOk = UserServiceClient.injectKey(up, displayId)
+        AppLog.logI(
+            "ShizukuApiHelper pasteKey displayId=$displayId down=$downOk up=$upOk"
+        )
+        return downOk || upOk
     }
 
     // ------------------------------------------------------------------

@@ -27,5 +27,13 @@
                 <action android:name="com.sven.cardesk.DEBUG_CRASH_ANR" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.sven.cardesk.debug.VoiceKeyboardDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_KEYBOARD_INPUT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

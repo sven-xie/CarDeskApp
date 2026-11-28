@@ -2,6 +2,7 @@ package com.sven.cardesk.widget.host
 
 import android.os.Process
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.sven.cardesk.core.log.AppLog
@@ -157,8 +158,16 @@ class WindowInputHelper(private val display: WindowDisplayController) {
         if (displayId < 0) return false
         executor.execute {
             val now = SystemClock.uptimeMillis()
-            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
-            val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0)
+            // 带上 SOURCE_KEYBOARD：粘贴等编辑快捷键需要键盘来源才会被
+            // TextView / WebView 当作按键快捷键处理。
+            val down = KeyEvent(
+                now, now, KeyEvent.ACTION_DOWN, keyCode, 0,
+                0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+            )
+            val up = KeyEvent(
+                now, now + 20, KeyEvent.ACTION_UP, keyCode, 0,
+                0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+            )
             try {
                 ShizukuApiHelper.injectKey(down, displayId)
                 Thread.sleep(20)

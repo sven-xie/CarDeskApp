@@ -21,7 +21,7 @@ import com.sven.cardesk.superserver.MySuperServerClient.getRemoteService
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 5
+    private const val USER_SERVICE_VERSION = 6
 
     private val lock = Any()
 
@@ -175,6 +175,21 @@ object UserServiceClient {
 //            AppLog.logW("$TAG injectTouch error: ${it.message}")
 //        }.getOrDefault(false)
 //    }
+
+    /**
+     * 通过 superServer shell 进程写入系统剪贴板。
+     *
+     * shell 进程不受 Android 10+ “后台应用不能访问剪贴板”的前台焦点限制，
+     * 供 Flutter / WebView 输入框的语音粘贴兜底使用。
+     */
+    fun setClipboardText(context: Context, text: String): Boolean {
+        val userService = bind(context) ?: return false
+        return runCatching {
+            userService.setClipboardText(text)
+        }.onFailure {
+            AppLog.logW("$TAG setClipboardText error: ${it.message}")
+        }.getOrDefault(false)
+    }
 
     /** 通过 superServer shell 进程设置 displayId 并注入按键。 */
     fun injectKey(event: android.view.KeyEvent, displayId: Int): Boolean {

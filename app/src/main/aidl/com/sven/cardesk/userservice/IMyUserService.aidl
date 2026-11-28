@@ -70,4 +70,13 @@ interface IMyUserService {
     void unregisterWindowApp(in int displayId) = 13;
 
     MyDisplayInfo getDiaplayInfo(in int displayId) = 14;
+
+    /**
+     * 在 MySuperServer 的 shell 进程中写入系统剪贴板。
+     *
+     * Flutter / WebView 输入框无法通过无障碍 ACTION_SET_TEXT 写入中文，
+     * 需要 APP 侧执行 ACTION_PASTE 或注入 KEYCODE_PASTE；shell 进程不受
+     * Android 10+ “后台应用不能访问剪贴板”的前台焦点限制。
+     */
+    boolean setClipboardText(in String text) = 15;
 }

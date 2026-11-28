@@ -1,6 +1,8 @@
 package com.sven.cardesk.userservice
 
 import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
@@ -34,7 +36,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 5
+        const val SERVICE_IMPL_VERSION = 6
     }
 
     init {
@@ -183,6 +185,30 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         val displayInfo = DisplayManager.getInstance().getDisplayInfo(this, displayId)
         UserMyLogUtils.logI("MyUserService getDiaplayInfo MyDisplayInfo=$displayInfo")
         return displayInfo
+    }
+
+    /**
+     * 在 shell 进程中写入系统剪贴板。
+     *
+     * 语音“键盘输入”对 Flutter / WebView 输入框无法使用 ACTION_SET_TEXT，
+     * 需要客户端执行 ACTION_PASTE / 注入 KEYCODE_PASTE。APP 进程在虚拟屏键盘
+     * 弹出时会主动放弃焦点，Android 10+ 会拒绝其访问剪贴板，因此改由 shell 进程写入，
+     * 与 CarPhoneExtention 的 adbServer ClipboardManager 做法一致。
+     */
+    override fun setClipboardText(text: String): Boolean {
+        val currentContext = context ?: return false
+        return try {
+            val manager = currentContext.getSystemService(ClipboardManager::class.java)
+                ?: return false
+            manager.setPrimaryClip(
+                ClipData.newPlainText("cardesk_voice_input", text)
+            )
+            UserMyLogUtils.logI(TAG, "MyUserService setClipboardText length=${text.length}")
+            true
+        } catch (throwable: Throwable) {
+            UserMyLogUtils.logI(TAG, "MyUserService setClipboardText error", throwable)
+            false
+        }
     }
 
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {

@@ -493,7 +493,7 @@
     <string name="setting_about_quit_content">是否退出车小伴？</string>
 
     <string name="order_assistant_name">接单助手</string>
-    <string name="order_assistant_accessibility_description">用于快速读取网约车应用的页面文字，提升接单助手识别速度（OCR 仍作为兜底）。</string>
+    <string name="order_assistant_accessibility_description">用于快速读取网约车应用的页面文字，提升接单助手识别速度（OCR 仍作为兜底）；同时把语音“键盘输入”的文字写入当前焦点输入框。</string>
     <string name="order_assistant_title">接单助手</string>
     <string name="order_assistant_summary">自动管理多个网约车平台的听单状态，减少来单时其他平台仍在听单造成的冲突。</string>
     <string name="order_assistant_switch">开启接单助手</string>
@@ -597,6 +597,8 @@
     <string name="voice_quick_commands_volume">大声点、小声点、音量调到 50</string>
     <string name="voice_quick_commands_window_label">窗口</string>
     <string name="voice_quick_commands_window">打开微信、关闭微信、打开 XX 应用、关闭 XX 应用</string>
+    <string name="voice_quick_commands_keyboard_label">键盘</string>
+    <string name="voice_quick_commands_keyboard">键盘输入 你好、键盘输入 目的地地址</string>
     <string name="voice_quick_commands_eye_care_label">护眼</string>
     <string name="voice_quick_commands_eye_care">打开护眼模式、关闭护眼模式</string>
     <string name="voice_quick_commands_switch_label">开关</string>

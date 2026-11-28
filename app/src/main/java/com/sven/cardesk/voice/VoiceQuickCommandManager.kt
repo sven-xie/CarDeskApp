@@ -61,7 +61,7 @@ object VoiceQuickCommandUiBridge {
  * 语音助手快捷指令管理器。
  *
  * 识别文本先经过这里：命中快捷指令时直接执行本地动作（音乐、音量、窗口、主题、
- * 开关、接单助手动作、航班 / 列车到站），不再请求大模型；未命中才交给 AI 对话。
+ * 开关、接单助手动作、航班 / 列车到站、键盘输入），不再请求大模型；未命中才交给 AI 对话。
  */
 class VoiceQuickCommandManager(
     private val context: Context,
@@ -81,6 +81,13 @@ class VoiceQuickCommandManager(
         // 识别文本先繁体转简体，再做同音热词纠正，最后才匹配快捷指令。
         val normalized = VoiceCommandHotwordCorrector.correct(normalize(text))
         if (normalized.isBlank()) return false
+
+        // “键盘输入 + 内容”：关键字后面的内容原样写入当前焦点输入框。
+        // 必须放在四位数字尾号识别之前，否则“键盘输入 1234”会被当成手机尾号。
+        matchKeyboardInputCommand(text)?.let { content ->
+            handleKeyboardInput(content, callback)
+            return true
+        }
 
         // 语音助手识别到四位数字且当前有行程窗口时，按语音输入手机尾号处理。
         // OCR 与按键点击在接单助手内部异步完成，这里先给出即时反馈。
@@ -133,6 +140,48 @@ class VoiceQuickCommandManager(
         if (handleAppCommand(normalized, callback)) return true
 
         return false
+    }
+
+    // ---------------------------------------------------------------- 键盘输入
+
+    /**
+     * 解析“键盘输入 ...”，返回关键字后面的文本；未命中返回 null。
+     *
+     * 关键字允许同音误识别（使用热词纠正后的文本定位），但写入输入框的内容始终取
+     * 转换后的识别文本，避免热词纠正把用户真正想输入的文字改掉。
+     */
+    private fun matchKeyboardInputCommand(raw: String): String? {
+        val source = TraditionalChineseConverter.toSimplified(context, raw).trim()
+        if (source.isEmpty()) return null
+        var keywordEnd = KEYBOARD_INPUT_PATTERN.find(source)?.range?.last?.plus(1)
+        if (keywordEnd == null) {
+            // 热词纠正按字符替换，长度保持不变，因此纠正后的下标可以直接用于原串。
+            val corrected = VoiceCommandHotwordCorrector.correct(source)
+            keywordEnd = KEYBOARD_INPUT_PATTERN.find(corrected)?.range?.last?.plus(1)
+        }
+        if (keywordEnd == null) return null
+        return source.substring(keywordEnd)
+            .trimStart { it.isWhitespace() || it in KEYBOARD_INPUT_SEPARATORS }
+            .trim()
+    }
+
+    private fun handleKeyboardInput(
+        content: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ) {
+        if (content.isBlank()) {
+            callback(VoiceQuickCommandResult("请说出要输入的内容"))
+            return
+        }
+        scope.launch {
+            val reply = runCatching {
+                VoiceKeyboardInput.submit(context, content)
+            }.getOrElse {
+                AppLog.logW("VoiceQuickCommandManager 键盘输入失败：${it.message}")
+                "键盘输入失败，请稍后再试"
+            }
+            callback(VoiceQuickCommandResult(reply))
+        }
     }
 
     // ---------------------------------------------------------------- 音乐 / 音量 / 主题
@@ -495,6 +544,12 @@ class VoiceQuickCommandManager(
 
     private companion object {
         const val TRANSPORT_TIMEOUT_MS = 20_000L
+
+        /** “键盘输入”关键字；允许识别结果在汉字之间插入空格。 */
+        val KEYBOARD_INPUT_PATTERN = Regex("键\\s*盘\\s*输\\s*入")
+
+        /** 关键字与正文之间允许被识别出来的分隔符。 */
+        const val KEYBOARD_INPUT_SEPARATORS = "，,：:。.、;；"
 
         val EXIT_APP_COMMANDS = setOf(
             "退出app", "退出应用", "退出当前app", "退出当前应用"
