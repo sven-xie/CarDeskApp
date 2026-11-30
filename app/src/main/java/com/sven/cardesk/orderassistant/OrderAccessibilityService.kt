@@ -55,11 +55,6 @@ class OrderAccessibilityService : AccessibilityService() {
         // 语音“键盘输入”需要知道用户最后交互的是哪个显示器：多个虚拟屏同时
         // 保留输入焦点时，仅按 IME / layer 排序会把文字写进之前用过的窗口。
         trackLastActiveDisplay(event)
-        if (!OrderAssistantEngine.isRunning() ||
-            !OrderAssistantEngine.isAssistantEnabled()
-        ) {
-            return
-        }
     }
 
     private fun trackLastActiveDisplay(event: AccessibilityEvent) {
@@ -71,12 +66,13 @@ class OrderAccessibilityService : AccessibilityService() {
         }
         val displayId = resolveEventDisplayId(event) ?: return
         val previous = lastActiveDisplayId
+        val previousPackageName = lastActivePackageName
         lastActiveDisplayId = displayId
         lastActivePackageName = event.packageName as String
-        if (previous != displayId) {
+        if (previous != displayId || previousPackageName != lastActivePackageName) {
             AppLog.logI(
                 "OrderAccessibilityService 记录最后交互 displayId=$displayId " +
-                        "pkg=${event.packageName} type=${event.eventType}"
+                        "pkg=$lastActivePackageName type=${event.eventType}"
             )
         }
     }
