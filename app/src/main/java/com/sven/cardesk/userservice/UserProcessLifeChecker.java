@@ -1,6 +1,7 @@
 package com.sven.cardesk.userservice;
 
 import android.app.ActivityManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -21,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import rikka.hidden.compat.ActivityManagerApis;
 import rikka.hidden.compat.adapter.ProcessObserverAdapter;
+import rikka.hidden.compat.adapter.TaskStackListenerAdapter;
 
 /**
  * 参考 CarPhoneExtention adbServer 的 RemoteBinderSender。
@@ -45,13 +47,29 @@ public final class UserProcessLifeChecker {
      */
     private static final long[] RETRY_DELAYS_MS = {0L, 300L, 800L, 1_500L, 2_500L, 4_000L};
 
-    private static IMyAppService sService;
+    private static final String MSG_TYPE_WINDOW_TOP_ACTIVITY = "window_top_activity";
+
+    /**
+     * onForegroundActivitiesChanged 后延迟查询一次任务栈，给系统把新 Activity
+     * 置顶 / 任务排序留出时间，同时合并短时间内的多次进程回调。
+     */
+    private static final long TOP_ACTIVITY_CHECK_DELAY_MS = 250L;
+
+    private static volatile IMyAppService sService;
     /**
      * 一次任务栈查询的最大任务数。
      */
     private static final int TASK_QUERY_MAX = 100;
     private static volatile Handler sHandler;
     private static final ProcessObserver sObserver = new ProcessObserver();
+    private static final MyTaskObserver taskObserver = new MyTaskObserver();
+
+    /**
+     * 已注册窗口 displayId -> 最近一次上报的最上层 Activity（`package/class`）。
+     * 只在 Activity 真正变化时通知 APP，避免频繁的进程回调刷屏。
+     */
+    private static final ConcurrentHashMap<Integer, String> sLastTopActivities =
+            new ConcurrentHashMap<>();
 
     /**
      * 当前窗口正在承载的第三方 APP：displayId -> 应用信息。
@@ -87,63 +105,24 @@ public final class UserProcessLifeChecker {
             // UserService 是从 APP APK 加载到 MySuperServer 进程的，
             // 该 classloader 下 compat 的 Services 可能拿不到 IActivityManager。
             // 走 ActivityManager.getService() 与 startActivity 使用同一套入口。
-//            registerProcessObserver(sObserver);
             ActivityManagerApis.registerProcessObserver(sObserver);
             UserMyLogUtils.logI(TAG + " UserProcessLifeChecker 已注册进程监听");
         } catch (Throwable throwable) {
             UserMyLogUtils.logE(TAG + " UserProcessLifeChecker 注册进程监听失败", throwable);
         }
+
+        try {
+            // 这里不能直接用 rikka.hidden.compat.ActivityManagerApis：
+            // UserService 是从 APP APK 加载到 MySuperServer 进程的，
+            // 该 classloader 下 compat 的 Services 可能拿不到 IActivityManager。
+            // 走 ActivityManager.getService() 与 startActivity 使用同一套入口。
+            ActivityManagerApis.registerTaskStackListener(taskObserver);
+            UserMyLogUtils.logI(TAG + " registerTaskStackListener 已注册任务栈监听");
+        } catch (Throwable throwable) {
+            UserMyLogUtils.logE(TAG + " registerTaskStackListener 注册任务栈监听失败", throwable);
+        }
     }
 
-
-//    private static Object sActivityManager;
-//
-//    private static Object getActivityManager() throws Exception {
-//        if (sActivityManager != null) {
-//            return sActivityManager;
-//        }
-//        Object activityManager = Class.forName("android.app.ActivityManager")
-//                .getMethod("getService")
-//                .invoke(null);
-//        if (activityManager != null) {
-//            sActivityManager = activityManager;
-//            return activityManager;
-//        }
-//        Object binder = Class.forName("android.os.ServiceManager")
-//                .getMethod("getService", String.class)
-//                .invoke(null, "activity");
-//        if (binder == null) {
-//            return null;
-//        }
-//        activityManager = Class.forName("android.app.IActivityManager$Stub")
-//                .getMethod("asInterface", IBinder.class)
-//                .invoke(null, binder);
-//        sActivityManager = activityManager;
-//        return activityManager;
-//    }
-//
-//    private static void registerProcessObserver(ProcessObserver observer) throws Exception {
-//        Object activityManager = getActivityManager();
-//        if (activityManager == null) {
-//            throw new IllegalStateException("ActivityManager.getService() returned null");
-//        }
-//        Method method = Class.forName("android.app.IActivityManager")
-//                .getMethod("registerProcessObserver",
-//                        Class.forName("android.app.IProcessObserver"));
-//        method.invoke(activityManager, observer);
-//    }
-//
-//    @SuppressWarnings("unchecked")
-//    private static List<ActivityManager.RunningTaskInfo> getRunningTasks(int max)
-//            throws Exception {
-//        Object activityManager = getActivityManager();
-//        if (activityManager == null) {
-//            return null;
-//        }
-//        Method method = Class.forName("android.app.IActivityManager")
-//                .getMethod("getTasks", int.class);
-//        return (List<ActivityManager.RunningTaskInfo>) method.invoke(activityManager, max);
-//    }
 
     /**
      * 注册窗口承载的第三方 APP。注册后开始监听该 uid 的进程死亡事件，
@@ -162,12 +141,17 @@ public final class UserProcessLifeChecker {
             }
         }
         WindowApp info = new WindowApp(packageName, displayId, uid);
+        info.setCheckLiveRunnable(new Runnable() {
+            @Override
+            public void run() {
+                notifyWindowAppSleeping(info);
+            }
+        });
         sWindowApps.put(displayId, info);
         sSleepNotified.remove(displayId);
         UserMyLogUtils.logI(TAG + " registerWindowApp package=" + packageName
                 + " displayId=" + displayId + " uid=" + uid);
         // 注册时应用可能已经因为资源紧张被回收，延迟确认一次。
-        checkWindowAppAlive(info, 5_000L);
     }
 
     public static void unregisterWindowApp(int displayId) {
@@ -176,108 +160,80 @@ public final class UserProcessLifeChecker {
         }
         WindowApp removed = sWindowApps.remove(displayId);
         sSleepNotified.remove(displayId);
+        sLastTopActivities.remove(displayId);
         if (removed != null) {
             UserMyLogUtils.logI(TAG + " unregisterWindowApp package=" + removed.packageName
                     + " displayId=" + displayId);
         }
     }
 
-    private static final CheckRunnable checkRunnable = new CheckRunnable();
+//    /**
+//     * 判断窗口 APP 是否仍在运行。
+//     *
+//     * <p>优先使用任务栈：窗口 display 上存在该包正在运行的任务，说明窗口
+//     * 仍然有 Activity 在显示；没有运行中的任务时，再结合进程 / Activity
+//     * 进程是否存活，避免窗口切换和任务重建瞬间误报。</p>
+//     */
+//    private static boolean isPackageRunning(WindowApp info) {
+//        return isWindowTaskRunning(info);
+//    }
+//
+//    /**
+//     * 窗口 display 上是否存在该包正在运行的任务。
+//     *
+//     * @return true 有运行中任务；false 没有；null 任务栈查询失败。
+//     */
+//    private static boolean isWindowTaskRunning(WindowApp info) {
+//        try {
+//            List<ActivityManager.RunningTaskInfo> tasks = ActivityManagerApis.getTasks(TASK_QUERY_MAX);
+//            if (tasks == null) {
+//                return true;
+//            }
+//            for (ActivityManager.RunningTaskInfo task : tasks) {
+//                if (task == null || !task.isRunning) {
+//                    continue;
+//                }
+//                int displayId = getTaskDisplayId(task);
+//                if (displayId != Integer.MIN_VALUE && info.displayId > 0
+//                        && displayId != info.displayId) {
+//                    continue;
+//                }
+//                String packageName = getTaskPackageName(task);
+//                if (info.packageName.equals(packageName)) {
+//                    UserMyLogUtils.logI(TAG + " isWindowTaskRunning matched package="
+//                            + info.packageName + " displayId=" + info.displayId
+//                            + " taskId=" + task.taskId + " taskDisplayId=" + displayId);
+//                    return true;
+//                }
+//            }
+//            UserMyLogUtils.logI(TAG + " isWindowTaskRunning no running task package="
+//                    + info.packageName + " displayId=" + info.displayId);
+//            return false;
+//        } catch (Throwable throwable) {
+//            UserMyLogUtils.logW(TAG + " isWindowTaskRunning error: " + throwable);
+//            return true;
+//        }
+//    }
 
-    private static void checkWindowAppAlive(final WindowApp info, long delayMs) {
-        Handler handler = sHandler;
-        if (handler == null) {
-            return;
-        }
-        sHandler.removeCallbacks(checkRunnable);
-        checkRunnable.setInfo(info);
-        handler.postDelayed(checkRunnable, delayMs);
-    }
 
-    private static class CheckRunnable implements Runnable {
-        private WindowApp info;
-
-        public void setInfo(WindowApp info) {
-            this.info = info;
-        }
-
-        @Override
-        public void run() {
-            WindowApp current = sWindowApps.get(info.displayId);
-            if (current == null || !current.packageName.equals(info.packageName)) {
-                // 窗口已经切换应用 / 关闭。
-                return;
-            }
-            if (isPackageRunning(current)) {
-                UserMyLogUtils.logI(TAG + " checkWindowAppAlive package=" + current.packageName
-                        + " 仍存活 displayId=" + current.displayId);
-                return;
-            }
-            UserMyLogUtils.logI(TAG + " checkWindowAppAlive package=" + current.packageName
-                    + " 已死亡/休眠 displayId=" + current.displayId);
-            notifyWindowAppSleeping(current);
-        }
-    }
-
-    /**
-     * 判断窗口 APP 是否仍在运行。
-     *
-     * <p>优先使用任务栈：窗口 display 上存在该包正在运行的任务，说明窗口
-     * 仍然有 Activity 在显示；没有运行中的任务时，再结合进程 / Activity
-     * 进程是否存活，避免窗口切换和任务重建瞬间误报。</p>
-     */
-    private static boolean isPackageRunning(WindowApp info) {
-        return isWindowTaskRunning(info);
-    }
-
-    /**
-     * 窗口 display 上是否存在该包正在运行的任务。
-     *
-     * @return true 有运行中任务；false 没有；null 任务栈查询失败。
-     */
-    private static boolean isWindowTaskRunning(WindowApp info) {
-        try {
-            List<ActivityManager.RunningTaskInfo> tasks = ActivityManagerApis.getTasks(TASK_QUERY_MAX);
-            if (tasks == null) {
-                return true;
-            }
-            for (ActivityManager.RunningTaskInfo task : tasks) {
-                if (task == null || !task.isRunning) {
-                    continue;
-                }
-                int displayId = getTaskDisplayId(task);
-                if (displayId != Integer.MIN_VALUE && info.displayId > 0
-                        && displayId != info.displayId) {
-                    continue;
-                }
-                String packageName = getTaskPackageName(task);
-                if (info.packageName.equals(packageName)) {
-                    UserMyLogUtils.logI(TAG + " isWindowTaskRunning matched package="
-                            + info.packageName + " displayId=" + info.displayId
-                            + " taskId=" + task.taskId + " taskDisplayId=" + displayId);
-                    return true;
-                }
-            }
-            UserMyLogUtils.logI(TAG + " isWindowTaskRunning no running task package="
-                    + info.packageName + " displayId=" + info.displayId);
-            return false;
-        } catch (Throwable throwable) {
-            UserMyLogUtils.logW(TAG + " isWindowTaskRunning error: " + throwable);
-            return true;
-        }
-    }
+    private static Field displayIdField;
+    private static Field displayIdField2;
 
     private static int getTaskDisplayId(ActivityManager.RunningTaskInfo task) {
         try {
-            Field field = task.getClass().getField("displayId");
-            return field.getInt(task);
+            if (displayIdField == null) {
+                displayIdField = task.getClass().getField("displayId");
+            }
+            return displayIdField.getInt(task);
         } catch (Throwable ignore) {
             try {
-                Field field = task.getClass().getDeclaredField("displayId");
-                field.setAccessible(true);
-                return field.getInt(task);
+                if (displayIdField2 == null) {
+                    displayIdField2 = task.getClass().getDeclaredField("displayId");
+                }
+                displayIdField2.setAccessible(true);
+                return displayIdField2.getInt(task);
             } catch (Throwable throwable) {
-                return Integer.MIN_VALUE;
+                return -1;
             }
         }
     }
@@ -285,11 +241,142 @@ public final class UserProcessLifeChecker {
     private static String getTaskPackageName(ActivityManager.RunningTaskInfo task) {
         if (task.topActivity != null) {
             return task.topActivity.getPackageName();
-        }
-        if (task.baseActivity != null) {
+        } else if (task.baseActivity != null) {
             return task.baseActivity.getPackageName();
         }
         return null;
+    }
+
+//    /**
+//     * 记录窗口当前的最上层 Activity，作为后续变化判断的基线。
+//     */
+//    private static void seedLastTopActivity(int displayId) {
+//        try {
+//            List<ActivityManager.RunningTaskInfo> tasks =
+//                    ActivityManagerApis.getTasks(TASK_QUERY_MAX);
+//            String component = findTopComponent(tasks, displayId);
+//            if (component != null) {
+//                sLastTopActivities.put(displayId, component);
+//            }
+//        } catch (Throwable throwable) {
+//            UserMyLogUtils.logW(TAG + " seedLastTopActivity error: " + throwable);
+//        }
+//    }
+
+//    private static void scheduleTopActivityCheck() {
+//        Handler handler = sHandler;
+//        if (handler == null) {
+//            return;
+//        }
+//        // 短时间内的多次进程回调只查询一次；不重复 removeCallbacks，避免
+//        // 持续回调把检查一直往后推。
+//        if (handler.hasCallbacks(sTopActivityCheck)) {
+//            return;
+//        }
+//        handler.postDelayed(sTopActivityCheck, TOP_ACTIVITY_CHECK_DELAY_MS);
+//    }
+
+//    /**
+//     * 进程前台状态变化后，检查所有窗口虚拟屏的最上层 Activity。
+//     *
+//     * <p>onForegroundActivitiesChanged 只告诉我们“某个进程进入了 / 退出了前台”，
+//     * 不包含 displayId 和 Activity。这里统一查询一次任务栈，按 displayId 比较
+//     * topActivity，只有真正切换页面时才把结果通过 IMyAppService.sendMsg 推给 APP。</p>
+//     */
+//    private static void checkWindowAppsTopActivity() {
+//        if (sWindowApps.isEmpty()) {
+//            return;
+//        }
+//        List<ActivityManager.RunningTaskInfo> tasks;
+//        try {
+//            tasks = ActivityManagerApis.getTasks(TASK_QUERY_MAX);
+//        } catch (Throwable throwable) {
+//            UserMyLogUtils.logW(TAG + " checkWindowAppsTopActivity getTasks error: " + throwable);
+//            return;
+//        }
+//        if (tasks == null) {
+//            return;
+//        }
+//        for (Map.Entry<Integer, WindowApp> entry : sWindowApps.entrySet()) {
+//            int displayId = entry.getKey();
+//            WindowApp info = entry.getValue();
+//            String component = findTopComponent(tasks, displayId);
+//            if (component == null) {
+//                continue;
+//            }
+//            String previous = sLastTopActivities.put(displayId, component);
+//            if (previous == null || previous.equals(component)) {
+//                continue;
+//            }
+//            notifyWindowTopActivity(info, component);
+//        }
+//    }
+
+//    /**
+//     * 任务栈按最近使用排序，取指定 display 的第一条运行任务即可得到最上层 Activity。
+//     */
+//    private static String findTopComponent(
+//            List<ActivityManager.RunningTaskInfo> tasks,
+//            int displayId
+//    ) {
+//        if (tasks == null) {
+//            return null;
+//        }
+//        for (ActivityManager.RunningTaskInfo task : tasks) {
+//            if (task == null || !task.isRunning) {
+//                continue;
+//            }
+//            if (getTaskDisplayId(task) != displayId) {
+//                continue;
+//            }
+//            String component = getTaskActivityComponent(task);
+//            if (component != null) {
+//                return component;
+//            }
+//        }
+//        return null;
+//    }
+
+    private static String getTaskActivityComponent(ActivityManager.RunningTaskInfo task) {
+        String packageName;
+        String className;
+        if (task.topActivity != null) {
+            packageName = task.topActivity.getPackageName();
+            className = task.topActivity.getClassName();
+        } else if (task.baseActivity != null) {
+            packageName = task.baseActivity.getPackageName();
+            className = task.baseActivity.getClassName();
+        } else {
+            return null;
+        }
+        if (packageName.isEmpty()) {
+            return null;
+        }
+        if (className.isEmpty()) {
+            return packageName;
+        }
+        return packageName + "/" + className;
+    }
+
+    private static void notifyWindowTopActivity(WindowApp info, String topActivity) {
+        IMyAppService service = sService;
+        if (service == null || service.asBinder() == null
+                || !service.asBinder().isBinderAlive()) {
+            UserMyLogUtils.logW(TAG + " notifyWindowTopActivity app binder unavailable");
+            return;
+        }
+        try {
+            JSONObject json = new JSONObject();
+            json.put("type", MSG_TYPE_WINDOW_TOP_ACTIVITY);
+            json.put("packageName", info.packageName);
+            json.put("displayId", info.displayId);
+            json.put("topActivity", topActivity);
+            service.sendMsg(json.toString());
+            UserMyLogUtils.logI(TAG + " notifyWindowTopActivity package=" + info.packageName
+                    + " displayId=" + info.displayId + " top=" + topActivity);
+        } catch (Throwable throwable) {
+            UserMyLogUtils.logW(TAG + " notifyWindowTopActivity error: " + throwable);
+        }
     }
 
     private static void recordUidPid(int uid, int pid) {
@@ -341,6 +428,23 @@ public final class UserProcessLifeChecker {
         }
     }
 
+    private static void checkAndNotifyWindowTopActivity(ActivityManager.RunningTaskInfo taskInfo) {
+        String component = getTaskActivityComponent(taskInfo);
+        if (component == null) {
+            return;
+        }
+        int displayId = getTaskDisplayId(taskInfo);
+        if (displayId < -1) {
+            return;
+        }
+        for (WindowApp info : sWindowApps.values()) {
+            if (component.startsWith(info.packageName) && info.displayId == displayId) {
+                notifyWindowTopActivity(info, component);
+                break;
+            }
+        }
+    }
+
     private static void clearSleepNotifiedForUid(int uid) {
         for (Map.Entry<Integer, WindowApp> entry : sWindowApps.entrySet()) {
             WindowApp info = entry.getValue();
@@ -369,9 +473,32 @@ public final class UserProcessLifeChecker {
         @Override
         public void onForegroundActivitiesChanged(int pid, int uid, boolean foregroundActivities)
                 throws RemoteException {
+            Handler handler = sHandler;
+            WindowApp windowApp = null;
+            for (WindowApp info : sWindowApps.values()) {
+                if (info.uid == uid || info.uid <= 0) {
+                    windowApp = info;
+                    break;
+                }
+            }
+            if (windowApp != null) {
+                UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onForegroundActivitiesChanged windowApp="
+                        + windowApp.packageName + " uid=" + uid + " isForeground=" + foregroundActivities);
+            } else {
+                UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onForegroundActivitiesChanged  uid=" + uid + " isForeground=" + foregroundActivities);
+            }
             if (foregroundActivities) {
                 recordUidPid(uid, pid);
                 clearSleepNotifiedForUid(uid);
+
+                if (windowApp != null) {
+                    handler.removeCallbacks(windowApp.checkLiveRunnable);
+                }
+            } else {
+                // 说明这个窗口的APP不处于前台；提示用户恢复窗口按钮；
+                if (windowApp != null) {
+                    handler.postDelayed(windowApp.checkLiveRunnable, 2000);
+                }
             }
         }
 
@@ -388,13 +515,43 @@ public final class UserProcessLifeChecker {
             removeUidPid(uid, pid);
             // 进程死亡后延迟确认，
             // 避免把瞬时重启误判为休眠；确认后通过 IMyAppService 通知 APP。
-            for (WindowApp info : sWindowApps.values()) {
-                if (info.uid == uid || info.uid <= 0) {
-                    UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onProcessDied pid=" + pid
-                            + " uid=" + uid);
-                    checkWindowAppAlive(info, 5_000L);
-                }
-            }
+        }
+    }
+
+
+    private static class MyTaskObserver extends TaskStackListenerAdapter {
+        @Override
+        public void onTaskStackChanged() {
+            UserMyLogUtils.i("RemoteBinderSender MyTaskObserver onTaskStackChanged");
+        }
+
+        @Override
+        public void onTaskDisplayChanged(int taskId, int newDisplayId) {
+            UserMyLogUtils.logI("RemoteBinderSender MyTaskObserver onTaskDisplayChanged taskId=" + taskId + ";newDisplayId=" + newDisplayId);
+        }
+
+        @Override
+        public void onTaskMovedToFront(ActivityManager.RunningTaskInfo taskInfo) {
+//            UserMyLogUtils.i("RemoteBinderSender MyTaskObserver onTaskMovedToFront taskInfo=" + taskInfo);
+//            checkAndNotifyWindowTopActivity(taskInfo);
+        }
+
+        @Override
+        public void onTaskCreated(int taskId, ComponentName componentName) {
+            String packageName = componentName.getPackageName();
+            UserMyLogUtils.logI("RemoteBinderSender MyTaskObserver onTaskCreated taskId=" + taskId + ";packageName=" + packageName);
+        }
+
+        @Override
+        public void onActivityRotation(int displayId) {
+        }
+
+        @Override
+        public void onTaskRequestedOrientationChanged(int taskId, int requestedOrientation) {
+        }
+
+        @Override
+        public void onActivityRequestedOrientationChanged(int taskId, int requestedOrientation) {
         }
     }
 
@@ -403,11 +560,16 @@ public final class UserProcessLifeChecker {
         final String packageName;
         final int displayId;
         final int uid;
+        Runnable checkLiveRunnable;
 
         WindowApp(String packageName, int displayId, int uid) {
             this.packageName = packageName == null ? "" : packageName;
             this.displayId = displayId;
             this.uid = uid;
+        }
+
+        public void setCheckLiveRunnable(Runnable checkLiveRunnable) {
+            this.checkLiveRunnable = checkLiveRunnable;
         }
     }
 }
