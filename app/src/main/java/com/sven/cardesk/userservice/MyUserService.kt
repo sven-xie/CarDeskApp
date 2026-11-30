@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -13,6 +14,7 @@ import android.os.Process
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import androidx.annotation.RequiresApi
 import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.scrcpy.ActivityManager
@@ -220,6 +222,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
      * 过滤后取第一条即可得到该虚拟屏最上层的 Activity。语音“打乘客电话”用它判断
      * “号码输入 / 正在拨号 / 通话中”等电话页面，不再依赖 OCR。
      */
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun getTopActivity(displayId: Int): String? {
         if (displayId < 0) return null
         return try {
