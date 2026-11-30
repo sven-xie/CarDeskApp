@@ -14,6 +14,7 @@ import org.json.JSONObject;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,12 +65,7 @@ public final class UserProcessLifeChecker {
     private static final ProcessObserver sObserver = new ProcessObserver();
     private static final MyTaskObserver taskObserver = new MyTaskObserver();
 
-    /**
-     * 已注册窗口 displayId -> 最近一次上报的最上层 Activity（`package/class`）。
-     * 只在 Activity 真正变化时通知 APP，避免频繁的进程回调刷屏。
-     */
-    private static final ConcurrentHashMap<Integer, String> sLastTopActivities =
-            new ConcurrentHashMap<>();
+    private static final HashMap<Integer, List<Integer>> uidPidListMap = new HashMap<>();
 
     /**
      * 当前窗口正在承载的第三方 APP：displayId -> 应用信息。
@@ -160,7 +156,6 @@ public final class UserProcessLifeChecker {
         }
         WindowApp removed = sWindowApps.remove(displayId);
         sSleepNotified.remove(displayId);
-        sLastTopActivities.remove(displayId);
         if (removed != null) {
             UserMyLogUtils.logI(TAG + " unregisterWindowApp package=" + removed.packageName
                     + " displayId=" + displayId);
@@ -385,6 +380,18 @@ public final class UserProcessLifeChecker {
         }
         sUidPids.computeIfAbsent(uid, key -> Collections.synchronizedSet(new HashSet<>()))
                 .add(pid);
+
+        Handler handler = sHandler;
+        WindowApp windowApp = null;
+        for (WindowApp info : sWindowApps.values()) {
+            if (info.uid == uid || info.uid <= 0) {
+                windowApp = info;
+                break;
+            }
+        }
+        if (windowApp != null) {
+            handler.removeCallbacks(windowApp.checkLiveRunnable);
+        }
     }
 
     private static void removeUidPid(int uid, int pid) {
@@ -399,6 +406,18 @@ public final class UserProcessLifeChecker {
             pids.remove(pid);
             if (pids.isEmpty()) {
                 sUidPids.remove(uid);
+
+                Handler handler = sHandler;
+                WindowApp windowApp = null;
+                for (WindowApp info : sWindowApps.values()) {
+                    if (info.uid == uid || info.uid <= 0) {
+                        windowApp = info;
+                        break;
+                    }
+                }
+                if (windowApp != null) {
+                    handler.postDelayed(windowApp.checkLiveRunnable, 1500);
+                }
             }
         }
     }
@@ -473,45 +492,23 @@ public final class UserProcessLifeChecker {
         @Override
         public void onForegroundActivitiesChanged(int pid, int uid, boolean foregroundActivities)
                 throws RemoteException {
-            Handler handler = sHandler;
-            WindowApp windowApp = null;
-            for (WindowApp info : sWindowApps.values()) {
-                if (info.uid == uid || info.uid <= 0) {
-                    windowApp = info;
-                    break;
-                }
-            }
-            if (windowApp != null) {
-                UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onForegroundActivitiesChanged windowApp="
-                        + windowApp.packageName + " uid=" + uid + " isForeground=" + foregroundActivities);
-            } else {
-                UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onForegroundActivitiesChanged  uid=" + uid + " isForeground=" + foregroundActivities);
-            }
-            if (foregroundActivities) {
-                recordUidPid(uid, pid);
-                clearSleepNotifiedForUid(uid);
-
-                if (windowApp != null) {
-                    handler.removeCallbacks(windowApp.checkLiveRunnable);
-                }
-            } else {
-                // 说明这个窗口的APP不处于前台；提示用户恢复窗口按钮；
-                if (windowApp != null) {
-                    handler.postDelayed(windowApp.checkLiveRunnable, 2000);
-                }
-            }
+            recordUidPid(uid, pid);
+            clearSleepNotifiedForUid(uid);
         }
 
         @Override
         public void onForegroundServicesChanged(int pid, int uid, int serviceTypes)
                 throws RemoteException {
             recordUidPid(uid, pid);
+            clearSleepNotifiedForUid(uid);
             UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onForegroundServicesChanged pid="
                     + pid + " uid=" + uid);
         }
 
         @Override
         public void onProcessDied(int pid, int uid) {
+            UserMyLogUtils.logI(TAG + " UserProcessLifeChecker onProcessDied pid="
+                    + pid + " uid=" + uid);
             removeUidPid(uid, pid);
             // 进程死亡后延迟确认，
             // 避免把瞬时重启误判为休眠；确认后通过 IMyAppService 通知 APP。
