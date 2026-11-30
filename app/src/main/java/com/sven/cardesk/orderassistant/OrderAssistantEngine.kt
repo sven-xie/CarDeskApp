@@ -9,8 +9,12 @@ import android.view.KeyEvent
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.data.WindowTopActivityEvent
 import com.sven.cardesk.order.MyRobotOrderBean
 import com.sven.cardesk.order.RemoteAdbManager
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingDeque
@@ -134,6 +138,9 @@ object OrderAssistantEngine : OrderAssistantHost {
         }
         MyMediaTTSHelper.init(application)
         running = true
+        if (!EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().register(this)
+        }
         if (USE_COPIED_PIPELINE) {
             RobotOrderBridge.syncSettings(
                 enabled = true,
@@ -182,6 +189,9 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     fun stop() {
         running = false
+        if (EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().unregister(this)
+        }
         val stateSnapshot = synchronized(stateLock) { states.values.toList() }
         stateSnapshot.forEach { state ->
             roiHashManager.reset(state)
@@ -305,6 +315,20 @@ object OrderAssistantEngine : OrderAssistantHost {
                     "pkg=${window.orderPackageName} x=$x y=$y type=$type"
         )
         resultManager.onUserTap(window, state, x, y)
+    }
+
+    /**
+     * 承接 MySuperServer 通过 IMyAppService.sendMsg 推送的窗口最上层 Activity。
+     *
+     * <p>点击窗口内“打乘客电话”按钮 / 用户手动点击后，服务端会在
+     * onForegroundActivitiesChanged 回调里查询任务栈并 push 最新 topActivity。
+     * 这里交给 [OrderResultManager] 判断是否已经进入拨号 / 通话页面，
+     * 不再只依赖固定 2 秒后的轮询。</p>
+     */
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onWindowTopActivity(event: WindowTopActivityEvent) {
+        if (!running || !isAssistantEnabled()) return
+        resultManager.onWindowTopActivity(event.packageName, event.displayId, event.topActivity)
     }
 
     fun refreshConfig() {

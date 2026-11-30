@@ -63,6 +63,10 @@ object OrderPhonePageDetector {
     private fun split(component: String?): Pair<String, String>? {
         if (component.isNullOrBlank()) return null
         val separator = component.indexOf('/')
+        if (separator < 0) {
+            // 服务端有时只能拿到包名（没有 Activity 类名），按“包名 + 空类名”处理。
+            return if (component.contains('.')) component to "" else null
+        }
         if (separator <= 0 || separator >= component.length - 1) return null
         return component.substring(0, separator) to component.substring(separator + 1)
     }

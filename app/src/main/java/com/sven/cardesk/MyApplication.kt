@@ -4,6 +4,7 @@ import android.app.Application
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.log.BuglyCrashReporter
 import com.sven.cardesk.core.privacy.PrivacyConsent
+import com.sven.cardesk.core.system.LandscapeLock
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.ui.helper.AppForegroundTracker
 import com.sven.cardesk.utils.LifecycleUtils
@@ -24,6 +25,8 @@ class MyApplication : Application() {
         if (PrivacyConsent.isAgreed(this)) {
             BuglyCrashReporter.init(this)
         }
+        // 固定横屏：Manifest 已声明 landscape，这里在系统构建下再锁定设备旋转。
+        LandscapeLock.apply(this)
         ThemeController.applyFixedDarkTheme()
         AppLog.logI("MyApplication 基础初始化完成")
     }

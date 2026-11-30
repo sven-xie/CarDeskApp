@@ -23,6 +23,7 @@ import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.AppExit
+import com.sven.cardesk.core.system.LandscapeLock
 import com.sven.cardesk.core.trafficlight.TrafficLightUiState
 import com.sven.cardesk.core.weather.WeatherInfo
 import com.sven.cardesk.data.AppInfo
@@ -140,6 +141,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         if (!PrivacyGuard.ensureAgreed(this)) return
         privacyReady = true
         AppLog.logI("MainActivity onCreate")
+        LandscapeLock.applyToActivity(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -203,6 +205,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         if (!privacyReady) return
         allowTemporaryLeave = false
         AppLog.logI("MainActivity onResume 恢复前台")
+        // 用户可能在系统设置里重新打开自动旋转，回到桌面时再次锁定横屏。
+        LandscapeLock.applyToActivity(this)
         permissionGuide.onResume()
         val backgroundKey = "${preferences.backgroundUri}|${preferences.backgroundType}"
         val backgroundChanged = backgroundKey != lastBackgroundKey

@@ -151,6 +151,14 @@ internal class OrderResultManager(
         lastStartAllAt = 0L
         lastNewOrderTtsAt = 0L
         lastAutoConfirmAt = 0L
+        // 助手停止后不再处理旧的拨号 / 点击学习请求，避免恢复后误触发。
+        for (window in host.allWindows()) {
+            val state = host.stateOf(window) ?: continue
+            synchronized(state) {
+                state.dialCallRequestAt = 0L
+                state.dialLearnTouchAt = 0L
+            }
+        }
     }
 
     /** 与 MyRobotOrderBean.isCaptureTimeOk() 一致的期望类型；超时后自动清除。 */
@@ -428,7 +436,7 @@ internal class OrderResultManager(
             if (host.stateOf(window) !== state) return@postDelayed
             if (synchronized(state) { state.dialLearnTouchAt } != now) return@postDelayed
             dialCheckExecutor.execute {
-                val topActivity = ShizukuApiHelper.getTopActivity(context, displayId)
+                val topActivity = OrderAccessibilityService.instance?.lastActivePackageName
                 mainHandler.post {
                     if (!host.isAssistantActive() || host.stateOf(window) !== state) return@post
                     if (synchronized(state) { state.dialLearnTouchAt } != now) return@post
@@ -462,6 +470,61 @@ internal class OrderResultManager(
                 }
             }
         }, PHONE_PAGE_CHECK_DELAY_MS)
+    }
+
+    /**
+     * 服务端通过 UserProcessLifeChecker.onForegroundActivitiesChanged 推送的
+     * 虚拟屏最上层 Activity。
+     *
+     * <p>点击“打乘客电话”后不再只等固定 2 秒轮询：只要服务端观察到电话页面进入前台，
+     * 就立即触发拨号；用户手动点击学习打电话位置时，也立即记录坐标。非电话页面
+     * 的变化不处理，继续由原来的延迟检查兜底。</p>
+     */
+    fun onWindowTopActivity(windowPackageName: String?, displayId: Int, topActivity: String?) {
+        if (displayId <= 0) return
+        if (!OrderPhonePageDetector.isPhoneActivity(topActivity)) return
+        val window = host.allWindows().firstOrNull { it.orderDisplayId == displayId } ?: return
+        // 窗口刚切换应用时，服务端可能还有上一条旧应用的推送；包名对不上直接忽略。
+        if (!windowPackageName.isNullOrBlank() &&
+            !window.orderPackageName.isNullOrBlank() &&
+            windowPackageName != window.orderPackageName
+        ) {
+            return
+        }
+        val state = host.stateOf(window) ?: return
+        val callToken = synchronized(state) { state.dialCallRequestAt }
+        if (callToken != 0L) {
+            if (!isCurrentCallRequest(state, callToken)) return
+            if (SystemClock.uptimeMillis() - callToken > DIAL_CALL_PENDING_MS) {
+                synchronized(state) { state.dialCallRequestAt = 0L }
+                return
+            }
+            AppLog.logI(
+                "OrderAssistant 前台变化确认已进入电话页面，立即拨号 " +
+                        "pkg=${window.orderPackageName} top=$topActivity"
+            )
+            triggerDialCall(window, state, topActivity)
+            return
+        }
+        val learnToken = synchronized(state) { state.dialLearnTouchAt }
+        if (learnToken == 0L) return
+        if (SystemClock.uptimeMillis() - learnToken >= DIAL_LEARN_PENDING_MS) return
+        val learnX: Float
+        val learnY: Float
+        synchronized(state) {
+            learnX = state.dialLearnTouchX
+            learnY = state.dialLearnTouchY
+            state.dialLearnTouchAt = 0L
+        }
+        if (learnX < 0f || learnY < 0f) return
+        val packageName = state.packageName
+        callButtonCache[CallButtonKey(window, packageName)] =
+            CachedCallButton(learnX, learnY, System.currentTimeMillis())
+        window.showOrderAssistantTip("接单助手 · 已记录打乘客电话位置", false)
+        AppLog.logI(
+            "OrderAssistant 前台变化确认电话页面，学习打电话位置 " +
+                    "pkg=$packageName x=$learnX y=$learnY top=$topActivity"
+        )
     }
 
     private fun isCurrentCallRequest(state: OrderWindowState, token: Long): Boolean =
@@ -1220,7 +1283,10 @@ internal class OrderResultManager(
         val RESUME_LISTEN_DELAYS_MS = longArrayOf(1_200L, 2_600L, 4_200L, 6_000L)
 
         /** 点击后统一延迟 2 秒再判断最上层 Activity 是否为电话页面。 */
-        private const val PHONE_PAGE_CHECK_DELAY_MS = 2_000L
+        private const val PHONE_PAGE_CHECK_DELAY_MS = 1000L
+
+        /** 语音拨打请求的有效期：超过后即使收到电话页面事件也不再自动拨号。 */
+        private const val DIAL_CALL_PENDING_MS = 3_000L
 
         /** 学习检查等待期间，忽略拨号页上的后续点击（2s 检查 + 少量 Binder 余量）。 */
         private const val DIAL_LEARN_PENDING_MS = 2_500L

@@ -32,6 +32,9 @@ class OrderAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastActiveDisplayId = -1
 
+    @Volatile
+    var lastActivePackageName = ""
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -69,6 +72,7 @@ class OrderAccessibilityService : AccessibilityService() {
         val displayId = resolveEventDisplayId(event) ?: return
         val previous = lastActiveDisplayId
         lastActiveDisplayId = displayId
+        lastActivePackageName = event.packageName as String
         if (previous != displayId) {
             AppLog.logI(
                 "OrderAccessibilityService 记录最后交互 displayId=$displayId " +

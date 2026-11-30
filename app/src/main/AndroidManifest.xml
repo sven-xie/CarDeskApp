@@ -76,6 +76,11 @@
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 固定横屏：写入 Settings.System 的 accelerometer_rotation / user_rotation。
+         platform 签名构建会自动授予该 signature|preinstalled 权限；dev 构建无权限时降级。 -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS"
         tools:ignore="ProtectedPermissions" />

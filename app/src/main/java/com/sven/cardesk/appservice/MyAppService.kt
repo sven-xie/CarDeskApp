@@ -2,6 +2,7 @@ package com.sven.cardesk.appservice
 
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.WindowAppSleepEvent
+import com.sven.cardesk.data.WindowTopActivityEvent
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONObject
 
@@ -14,6 +15,7 @@ import org.json.JSONObject
  */
 object MyAppService : IMyAppService.Stub() {
     private const val TYPE_WINDOW_APP_SLEEP = "window_app_sleep"
+    private const val TYPE_WINDOW_TOP_ACTIVITY = "window_top_activity"
 
     override fun sendMsg(jsonStr: String?) {
         if (jsonStr.isNullOrBlank()) return
@@ -28,6 +30,17 @@ object MyAppService : IMyAppService.Stub() {
                         WindowAppSleepEvent(
                             packageName = packageName,
                             displayId = json.optInt("displayId", -1)
+                        )
+                    )
+                }
+
+                TYPE_WINDOW_TOP_ACTIVITY -> {
+                    EventBus.getDefault().post(
+                        WindowTopActivityEvent(
+                            packageName = json.optString("packageName"),
+                            displayId = json.optInt("displayId", -1),
+                            topActivity = json.optString("topActivity")
+                                .takeIf { it.isNotBlank() }
                         )
                     )
                 }

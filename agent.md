@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.55（窗口宽度变化重新计算手机基准输入；OCR 位图按实际显示尺寸生成）
+> - 文档版本：v2.56（平板旋转固定横屏；前台 Activity 变化推送驱动打电话页判断）
+>
+> **v2.56 变更记录**：① 新增 `core/system/LandscapeLock` 固定横屏：Manifest 中所有 Activity 已声明 `screenOrientation="landscape"`，本次在系统构建（具备 `WRITE_SETTINGS`）下再关闭 `ACCELEROMETER_ROTATION` 并按当前屏幕方向写入 `USER_ROTATION`，平板物理旋转时整块屏幕保持横屏；`MyApplication.onCreate`、`MainActivity.onCreate/onResume` 调用，用户从系统设置重新打开自动旋转后回到桌面会再次锁定；dev 构建无写入权限时只打一条降级日志，仍依赖 Activity 横屏声明。Manifest 新增 `WRITE_SETTINGS`（platform 签名构建自动授予，不需要 privapp 白名单）。② `UserProcessLifeChecker` 新增前台 Activity 推送：`onForegroundActivitiesChanged`（进入 / 退出前台都触发）后 250ms 合并查询一次任务栈，按已注册窗口 `displayId` 取最上层 Activity，只有真正变化时才通过 `IMyAppService.sendMsg` 发送 `{"type":"window_top_activity","packageName":...,"displayId":...,"topActivity":"pkg/cls"}`；注册窗口时记录基线、注销时清理，避免首条脏消息和重复刷屏。③ APP 侧新增 `WindowTopActivityEvent`，`MyAppService` 解析新消息类型并投递 EventBus；`OrderAssistantEngine` 在 start/stop 时注册 / 注销订阅并转发给 `OrderResultManager`。④ `OrderResultManager.onWindowTopActivity`：语音“打乘客电话”存在待处理请求时，收到电话页面立即执行拨号；用户手动点击学习打电话位置期间，收到电话页面立即缓存坐标并结束等待；原 2 秒 `getTopActivity` 轮询保留为兜底（同一进程内切换 Activity 时系统不一定回调 onForegroundActivitiesChanged）。⑤ `OrderPhonePageDetector` 兼容服务端只返回包名（没有 `/类名`）的情况。已通过 `:app:compileDebugKotlin` / `:app:compileDebugJavaWithJavac` 编译。
 >
 > **v2.55 变更记录**：① 窗口输入恢复为“手机基准 + 窗口比例”计算：`resolveDisplaySize(windowW, windowH)` 以主流手机高度 `2400` / `450dpi` 为基准，`r = windowW / windowH`（`r == 1` 按 0.99），`r ≤ 1` 时输入 = `2400×r × 2400`，`r > 1` 时输入 = `2400 × 2400/r`；默认窗口 0.45 仍得到 1080×2400 标准手机屏。拖宽窗口时虚拟屏宽度同步变化并 `VirtualDisplay.resize()`，APP 视口变宽、字号物理尺寸保持稳定；横屏时窗口板切卡片后按新的横屏窗口比例重新计算输入宽高。② `WindowGlRenderer.ocrFrameSize()` 改为按“逻辑画面在窗口中的实际显示尺寸”（contain 后的内容区域像素尺寸）建立 OCR FBO，不再直接用虚拟屏像素尺寸；并新增 `OCR_MAX_WIDTH=1280` / `OCR_MAX_HEIGHT=1600` 上限，避免超宽窗口生成过宽 bitmap。默认 630×1400 窗口的 OCR 位图从约 720×1600 降到 630×1400，小窗口按真实显示尺寸大幅缩小，减少 GPU 读回与 OCR 输入耗时。③ `OcrFrame` 仍上报逻辑画面的归一化 `ocrRect`，下游 `mapGroupsToFrame()` 按 frame 宽高与 `orderWidth/orderHeight` 映射，坐标链路不变。
 >

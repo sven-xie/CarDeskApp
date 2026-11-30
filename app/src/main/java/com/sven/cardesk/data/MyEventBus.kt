@@ -13,3 +13,16 @@ data class WindowAppSleepEvent(
     val packageName: String,
     val displayId: Int
 ) : BaseBean()
+
+/**
+ * 窗口虚拟屏的最上层 Activity 发生变化。
+ *
+ * 由 MySuperServer 中的 UserProcessLifeChecker 在 onForegroundActivitiesChanged
+ * 后查询任务栈并 push 过来，用于点击“打乘客电话”后确认是否真的跳到了拨号 /
+ * 通话页面，不再依赖固定延迟轮询。
+ */
+data class WindowTopActivityEvent(
+    val packageName: String,
+    val displayId: Int,
+    val topActivity: String?
+) : BaseBean()
