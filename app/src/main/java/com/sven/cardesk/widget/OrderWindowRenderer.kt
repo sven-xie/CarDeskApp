@@ -1,8 +1,34 @@
 package com.sven.cardesk.widget
 
 import android.view.Surface
+import com.sven.cardesk.order.AffineMatrix
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
+
+/**
+ * 一帧虚拟屏画面到窗口的完整映射，字段与 CarPhoneExtention
+ * `NewDisplayCapture.prepare()/start()` 保持一致：
+ *
+ * - [inputWidth]/[inputHeight]：虚拟屏物理 buffer 尺寸（`physicalSize`），
+ *   SurfaceTexture 按该尺寸接收画面；
+ * - [contentWidth]/[contentHeight]：过滤后的逻辑画面尺寸（`videoSize`），
+ *   ROI 哈希 / OCR / 触摸坐标都以它为基准；
+ * - [outputWidth]/[outputHeight]：窗口 TextureView buffer 尺寸；
+ * - [displayTransform]：`NewDisplayCapture.displayTransform`，把逻辑画面 UV
+ *   映射到虚拟屏物理 buffer UV（处理显示旋转）；
+ * - [userMatrix]：`displayTransform × 窗口 contain 映射` 的 4x4 列主序矩阵，
+ *   直接传给 AffineOpenGLFilter 风格的 shader（`tex_matrix * user_matrix`）。
+ */
+data class WindowRenderMapping(
+    val inputWidth: Int,
+    val inputHeight: Int,
+    val contentWidth: Int,
+    val contentHeight: Int,
+    val outputWidth: Int,
+    val outputHeight: Int,
+    val displayTransform: AffineMatrix,
+    val userMatrix: FloatArray
+)
 
 /**
  * [AppWindowHostView] 使用的最小渲染器契约。
@@ -24,15 +50,19 @@ interface OrderWindowRenderer {
     /**
      * 开始渲染 [output]，并返回虚拟屏必须绘制到的 surface；
      * 若 GL 不可用则返回 null。
+     *
+     * <p>[mapping] 与 NewDisplayCapture 的 `physicalSize / videoSize /
+     * displayTransform` 一一对应：输入纹理按物理 buffer 尺寸接收，shader 先做
+     * 显示旋转，再按 contain 映射到窗口 buffer。</p>
      */
     fun start(
         output: Surface,
-        width: Int,
-        height: Int,
+        mapping: WindowRenderMapping,
         initialListener: WindowGlRenderer.Listener?
     ): Surface?
 
-    fun resize(width: Int, height: Int)
+    /** 窗口尺寸 / 虚拟屏尺寸 / 显示旋转变化后重新计算 GL 映射。 */
+    fun resize(mapping: WindowRenderMapping)
 
     fun stop()
 

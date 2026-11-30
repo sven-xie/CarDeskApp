@@ -8,7 +8,17 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.50（回退窗口投屏重构；记录手机 / 平板显示差异根因分析）
+> - 文档版本：v2.55（窗口宽度变化重新计算手机基准输入；OCR 位图按实际显示尺寸生成）
+>
+> **v2.55 变更记录**：① 窗口输入恢复为“手机基准 + 窗口比例”计算：`resolveDisplaySize(windowW, windowH)` 以主流手机高度 `2400` / `450dpi` 为基准，`r = windowW / windowH`（`r == 1` 按 0.99），`r ≤ 1` 时输入 = `2400×r × 2400`，`r > 1` 时输入 = `2400 × 2400/r`；默认窗口 0.45 仍得到 1080×2400 标准手机屏。拖宽窗口时虚拟屏宽度同步变化并 `VirtualDisplay.resize()`，APP 视口变宽、字号物理尺寸保持稳定；横屏时窗口板切卡片后按新的横屏窗口比例重新计算输入宽高。② `WindowGlRenderer.ocrFrameSize()` 改为按“逻辑画面在窗口中的实际显示尺寸”（contain 后的内容区域像素尺寸）建立 OCR FBO，不再直接用虚拟屏像素尺寸；并新增 `OCR_MAX_WIDTH=1280` / `OCR_MAX_HEIGHT=1600` 上限，避免超宽窗口生成过宽 bitmap。默认 630×1400 窗口的 OCR 位图从约 720×1600 降到 630×1400，小窗口按真实显示尺寸大幅缩小，减少 GPU 读回与 OCR 输入耗时。③ `OcrFrame` 仍上报逻辑画面的归一化 `ocrRect`，下游 `mapGroupsToFrame()` 按 frame 宽高与 `orderWidth/orderHeight` 映射，坐标链路不变。
+>
+> **v2.54 变更记录**：窗口输入（虚拟屏）改为固定参考市场主流手机，不再读取平板本机宽高 / dpi。① `WindowDisplayController` 删除 `LocalDisplayInfo` / `readLocalDisplayInfo()` / `virtualDisplayDpi`，新增常量 `PHONE_PORTRAIT_WIDTH=1080`、`PHONE_PORTRAIT_HEIGHT=2400`、`PHONE_DENSITY_DPI=450`；`resolveDisplaySize()` 只按窗口方向返回竖屏 1080×2400 或横屏 2400×1080，虚拟屏密度恒为 450dpi。② APP 始终按标准手机视口（约 384×853dp）排版，GL renderer 继续按 contain 等比映射到实际窗口；窗口拖宽 / 调高只改变显示大小与黑边，不改变 APP 视口，因此字号物理尺寸稳定、不会因平板低 dpi 被放大。③ 窗口横竖屏沿用之前的适配逻辑：`DisplayManager` + `displayInfo` 检测到虚拟屏逻辑宽高互换后通知 `WindowBoardView` 把卡片切成横屏 / 竖屏；由于输入固定为 1080×2400 ↔ 2400×1080，旋转本身不需要再 resize 虚拟屏，`resizeVirtualDisplay()` 只在窗口方向变化且目标尺寸与当前逻辑尺寸不同时调用 `VirtualDisplay.resize()`。④ GL 显示链路保持 v2.52 的 `VideoFilter + displayTransform + AffineOpenGLFilter`：旋转由 `displayTransform` 处理，触摸 / ROI 哈希 / OCR 全部在逻辑画面坐标系工作。⑤ 触摸速度补偿仍按“玻璃密度 ÷ contain 缩放比”计算；`touchDragSlopPx` 按 450dpi 计算。（v2.55 起输入宽度重新跟随窗口比例。）
+>
+> **v2.53 变更记录**：窗口虚拟屏密度增加下限 400dpi（已被 v2.54 的固定 450dpi 手机屏取代）。① `WindowDisplayController` 新增 `virtualDisplayDpi = max(主屏 densityDpi, MIN_VIRTUAL_DISPLAY_DPI)`，`MIN_VIRTUAL_DISPLAY_DPI = 400`；创建虚拟屏、resize、读取 displayInfo 重建几何时统一使用该值，保证低密度平板（实测 T70Pro 主屏 280dpi）的 window 虚拟屏仍按 400dpi 渲染，APP 的 dp/sp 布局与字号的物理尺寸更接近正常手机。② `touchDragSlopPx` 在虚拟屏未创建时也按 400dpi 兜底；`touchVelocityGain` 仍按“玻璃密度 ÷ contain 缩放比”计算，不受虚拟屏密度影响。③ 尺寸计算（NewDisplayCapture.prepare 的窗口比例公式）不变，仅密度变化：T70Pro 默认窗口 630×1400 时虚拟屏仍为 1008×2240，但逻辑视口从 576×1280dp 变为约 403×896dp，GL 仍按 0.625 等比映射到窗口。
+>
+> **v2.52 变更记录**：窗口画面严格按 CarPhoneExtention `NewDisplayCapture.prepare()/start()` 的流程实现，修复窗口内画面方向、比例、OCR/触摸坐标与显示不一致的问题。① 新增 `com.sven.cardesk.order.VideoFilter` / `Orientation`（逐行复制自 CarPhoneExtention），复用已有 `Size` / `AffineMatrix`；`WindowDisplayController.buildDisplayGeometry()` 按 prepare 计算：`VideoFilter(displaySize)` + `addOrientation(rotation, false, Orient0)` + `addAngle(0)` 得到 `videoSize / eventTransform`，尺寸不是 8 的倍数时 `round8` + `addResize`；`physicalSize` 按 rotation 奇偶取逻辑尺寸或互换后的 buffer 尺寸；`VideoFilter(physicalSize)` + `addRotation(rotation)` 得到显示旋转矩阵，`displayTransform = displayRotationMatrix * eventTransform`。桌面窗口没有视频推流，`maxSize` 固定为 0（不限制），其余流程与手机端一致。② 新增 `WindowRenderMapping`：携带 `physicalSize`（GL 输入纹理）、`videoSize`（逻辑画面）、窗口输出尺寸、`displayTransform` 以及 `displayTransform × 窗口 contain 映射` 合并后的 4x4 `userMatrix`；`OrderWindowRenderer.start/resize` 改为接收该映射。③ `WindowGlRenderer` 显示 shader 改为与 `AffineOpenGLFilter` 完全一致：`tex_coords = tex_matrix * user_matrix * tex_coords_in`，纹理坐标采用左下 (0,0) 的标准布局，删除手工 `flipY`；窗口 letterbox 由 `userMatrix` 越界判断输出黑色。④ ROI 哈希 / 黑屏检测在逻辑画面坐标系工作：hash shader 新增 `uDisplayMatrix`，先 `displayTransform` 再 `tex_matrix` 采样；OCR 的 FBO 按 `videoSize` 建立，user matrix 只做 `displayTransform`（不带窗口 contain），因此 `OcrFrame` 坐标 == 逻辑画面坐标，显示旋转后仍与 `orderWidth/orderHeight`、无障碍节点、点击注入对齐。⑤ `checkDisplayOrientation()` 每次 displayInfo 变化都重建 `physicalSize / videoSize / displayTransform` 并 `renderer.resize(mapping)`；resize 虚拟屏后等待 250ms（`RESIZE_SETTLE_MS`）再读取实际 rotation，避免用旧 displayInfo 覆盖；应用启动完成前每 300ms 重试读取，防止直接横屏启动的 APP 错过方向变化；只有横竖屏方向真正变化时才通知窗口板。⑥ 触摸 `transformToDisplay()` 改为“窗口像素 → 逻辑画面 contain → 逻辑分辨率”两段映射，与 GL 使用同一份几何，旋转时无需额外矩阵。⑦ 虚拟屏 resize 仍由窗口比例驱动，传入逻辑尺寸（与 prepare 一致），拖宽期间由 `setResizeDeferred(true)` 抑制，松手后一次性 resize。
+>
+> **v2.51 变更记录**：窗口虚拟屏改为“按窗口比例 + 平板本机 dpi”创建，参考 CarPhoneExtention `NewDisplayCapture.prepare()`。① `WindowDisplayController` 新增 `LocalDisplayInfo`：读取主屏 `getRealMetrics()`，按 `rotation` 还原自然方向尺寸，密度取主屏 `densityDpi`（T70Pro 为 1400×2240 / 280dpi）。② `resolveDisplaySize(windowWidth, windowHeight)` 按 prepare 逻辑计算：`r = 窗口宽/窗口高`（`r == 1` 按 0.99），`r ≤ 1` 时虚拟屏 = `主屏自然高度 × r` × `主屏自然高度`，`r > 1` 时 = `主屏自然高度` × `主屏自然高度 / r`；密度恒为主屏密度。③ `createVirtualDisplay()` 用该尺寸 / 密度创建；`resizeVirtualDisplay()` 每次窗口尺寸变化都重新计算，比例或取整尺寸变化时调用 `UserServiceClient.resizeVirtualDisplay()` 更新虚拟屏，并通过 `onDisplaySizeChanged` 通知接单助手重置识别；窗口拖宽期间仍由 `setResizeDeferred(true)` 抑制，松手后一次性 resize。④ 删除固定 1272×2800 / 450dpi 常量与 `VIRTUAL_DISPLAY_*`；GL contain 映射与触摸逆映射代码保持不变，虚拟屏与窗口同比例后黑边趋近 0。⑤ 预期效果（T70Pro 横屏 2240×1400、默认窗口 630×1400）：虚拟屏 1008×2240 / 280dpi（576×1280dp），GL 缩放约 0.625，APP 字号物理尺寸接近系统原生；拖宽窗口后虚拟屏宽度按新比例同步变化。
 >
 > **v2.50 变更记录**：**回退 v2.47 ~ v2.49 的全部窗口投屏改动**（密度策略调整、固定 1080×2400 / 450dpi 虚拟屏、GL letterbox / user_matrix 映射、OCR FBO 改造），代码恢复至 c88ef75 的 v1.75 密度策略 + 窗口像素尺寸虚拟屏方案（v2.44 记录的“短边恒 360dp”策略经核实从未落库，本仓库实际一直是 v1.75 代码）。① 回退原因：同一份 v1.75 代码在一加 Ace 2（1240×2772 / 451ppi / 竖屏桌面）上窗口投屏一切显示正常，在 14 寸平板（2240×1400 / 约 188ppi / 横屏桌面）上出现部分 APP 字体画面过大、WebView 字号异常。② 根因分析（详见 5.8 节与本次分析）：v1.75 密度公式 `density = clamp(0.42 × 行高px × 160/360 × 字号增长, 160, 420)` 的常数是按“20:9 竖屏高分辨率手机”校准的——在 Ace 2 上行高约 2400~2700px，公式输出 450~500dpi 被 420 上限截断后 ≈ 原生密度 450 的 93%，默认窗口逻辑宽度 ≈ 手机原生 dp 宽（±7%）、窗口宽高比 0.45 ≈ 屏幕宽高比，APP 看到的视口与真机几乎一致，所以“碰巧正确”；在平板上横屏桌面把窗口行高压到屏幕短边（约 1250px，只有手机的一半），公式输出约 233dpi 且偏离面板原生 ppi，调小窗口高度后行高约 560px、基础密度约 105 被 160dpi 下限强行截断，APP 逻辑宽度被压到约 253dp（比正常窄 30%），布局挤压、字号相对放大——这就是平板上“字体画面特别大”的主因；叠加低 ppi 面板（同 dp 字号物理尺寸比 Ace 2 大约 30%）与低密度宽视口触发的 WebView font boosting，构成平板特有的显示异常。③ 后续方向（未实施，先记录）：a) 若继续用窗口像素虚拟屏，需按“面板物理 ppi / 目标手机逻辑宽度”重推密度并重设 160/420 截断上下限（消除小窗口截断）；b) 或按 v2.48/v2.49 的“固定虚拟屏 + 等比映射”思路回归，但需先在平板上实测确认 APP 对固定视口的适配；c) 无论哪种方案，都应把“行高 px < 857 时触发 160dpi 截断”作为回归测试项（14 寸横屏两行窗口必然命中）。
 >
@@ -662,7 +672,11 @@ interface DisplayRouter {
   - `virtualDisplayDisplayId`：只保存 superServer（UserService）返回的 displayId，不再在 APP 进程持有 `VirtualDisplay` 对象。
   - `MediaPlayer` 不参与；虚拟副屏由系统合成，应用通过 `ActivityOptions.setLaunchDisplayId` 启动。
 - 创建参数：
-  - 尺寸 = 窗口内容区像素尺寸；density 以窗口短边保持 360dp 手机逻辑尺寸计算（`min(widthPx, heightPx) × 160 / 360`，竖屏即逻辑宽度恒为 360dp、横屏即逻辑高度恒为 360dp），窗口加宽时字号按比例放大，不再把 APP 变成更宽的逻辑屏幕（见 v2.44）。
+  - 输入（虚拟屏）以市场主流手机为基准：高度 **2400** / **450dpi**（`PHONE_PORTRAIT_HEIGHT/DPI`），宽度按窗口宽高比计算（NewDisplayCapture.prepare）：`r ≤ 1` → `2400×r × 2400`，`r > 1` → `2400 × 2400/r`；默认 0.45 → 1080×2400。不读取平板本机宽高 / dpi（见 v2.55）。
+  - 拖宽窗口时虚拟屏宽度同步变化并 resize，APP 视口变宽但字号物理尺寸保持稳定；横屏时窗口板切卡片后按新的横屏窗口比例重新计算输入宽高。GL 仍按 contain 映射到窗口。
+  - 显示几何按 `NewDisplayCapture` 计算（见 v2.52）：`VideoFilter(displaySize)` + `addOrientation(rotation,false,Orient0)` + `addAngle(0)` → `videoSize / eventTransform`，非 8 倍数时 `round8 + addResize`；`physicalSize` 按 rotation 奇偶取逻辑尺寸或互换 buffer；`displayTransform = inverse(displayFilter(physicalSize, rotation)) × eventTransform`。桌面无视频推流，`maxSize = 0`。
+  - GL 渲染器 shader 与 `AffineOpenGLFilter` 一致：`tex_coords = tex_matrix * user_matrix * tex_coords_in`，其中 `user_matrix = displayTransform × 窗口 contain`；ROI 哈希额外套 `displayTransform`。
+  - OCR FBO 按“逻辑画面在窗口中的实际显示尺寸”建立，并限制 `OCR_MAX_WIDTH=1280` / `OCR_MAX_HEIGHT=1600`；不用虚拟屏全分辨率，减少读回与 OCR 耗时（见 v2.55）。
   - GL 渲染器合并 `SurfaceTexture` 帧回调，按最大 60fps 渲染，避免视频 / 地图高频出帧时重复 `eglSwapBuffers` 和触发主界面反复重绘；华为 / 荣耀 ROM 的 `OpenGLRenderer: gpu complete is not signaled` 调试日志由启动时的 shell 配置压到 INFO（见 v1.76）。
   - **唯一创建入口**是 MySuperServer 进程中的 `MyUserService.createVirtualDisplay`（`DisplayManagerGlobal + VirtualDisplayConfig`），APP 进程不再调用 `DisplayManager.createVirtualDisplay`。
   - Flags 优先级：
@@ -680,16 +694,17 @@ interface DisplayRouter {
   - 应用的所有 Activity 默认留在该虚拟屏，实现“所有页面固定在窗口内”。
   - 每个窗口保存自己的应用包名，进程重建后恢复。
 - 窗口调宽：
-  - 拖动分隔条 → `AppWindowHostView.onSizeChanged` → `UserServiceClient.resizeVirtualDisplay(displayId, w, h, dpi)`。
-  - 应用会收到配置变化；不同应用对虚拟屏缩放的适配能力不同，需逐个验证。
+  - 拖动分隔条期间 `setResizeDeferred(true)` 只隐藏 APP 画面并显示调整提示；松手后按 CarPhoneExtention prepare 的窗口比例公式重新计算输入宽高（基准高度 2400 / 450dpi），调用 `UserServiceClient.resizeVirtualDisplay()`，APP 视口变宽但字号物理尺寸保持稳定，再按 contain 映射到窗口。
+  - 应用会收到配置变化；不同应用对窗口显示区域的适配能力不同，需逐个验证。
 - 窗口横竖屏：
   - 应用在窗口内主动切换方向（如抖音视频全屏横屏）时，窗口自动适配为横屏。
   - `AppWindowHostView` 在 `onAttachedToWindow` 注册 `DisplayManager.DisplayListener`，监听虚拟屏的 `onDisplayChanged`；变化后延迟 50ms 合并回调，通过 SuperServer 读取该 display 的 `logicalWidth / logicalHeight / rotation`。
-  - 虚拟屏 output buffer 是“未旋转的物理尺寸”：rotation 为 90/270 时 SurfaceFlinger 会把逻辑画面旋转后写进 buffer，且 buffer 宽高与逻辑宽高互换。因此 `resizeVirtualDisplay()` 传给 UserService 的宽高必须是互换后的 buffer 尺寸，保证应用看到的逻辑尺寸等于窗口尺寸；`TextureView` 按 buffer 尺寸布局并整体反向旋转 `windowRotationDegrees`（90 → -90°、270 → +90°、180 → 180°），画面正立且与窗口完全重合。
+  - 应用在窗口内切换方向时，虚拟屏 `ROTATES_WITH_CONTENT` 的逻辑宽高随之互换；`WindowDisplayController` 通过 `DisplayManager.DisplayListener` + `UserServiceClient.getDisplayInfo()` 读取逻辑宽高（50ms 合并、800ms 冷却），每次变化都重建 `physicalSize / videoSize / displayTransform` 并更新 GL 映射；方向变化时通知 `WindowBoardView` 把卡片切成横屏 / 竖屏。
+  - 输入基准为手机高度 `2400` / `450dpi`，宽度随窗口比例变化：应用横屏时窗口板切卡片后按新的横屏窗口比例重新计算输入宽高（`2400 × 2400/r`），GL 用 `displayTransform` 旋正（见 v2.55）。
   - 横屏时窗口高度保持竖屏高度不变，宽度按竖屏宽高比例倒置：`landscapeWidth / availableHeight = availableHeight / portraitWidth`，即 `landscapeWidth = availableHeight² / portraitWidth`；不是固定 16:9，也不是简单宽高互换。
-  - 卡片宽度变化后由 `AppWindowHostView.onSizeChanged` 统一 resize 虚拟屏，应用按新尺寸重新布局；竖屏时恢复原窗口宽度和高度。
-  - 方向检测以 `displayInfo.rotation` 为准；应用启动完成前每 200ms 重试一次（最多 30 次），避免一打开就横屏的窗口错过回调；800ms 冷却 / resize 自身触发的短暂变化会延后重试，不能直接丢弃，否则会停在“窗口竖屏、画面横屏”。
-  - 触控仍按逻辑 `displayWidth / displayHeight` 与宿主尺寸换算；旋转时 TextureView 与窗口重合，`textureScale = 1`，无需额外旋转矩阵。
+  - 卡片宽度变化后由 `AppWindowHostView.onSizeChanged` 重新计算输入宽高并更新 GL 映射；竖屏时恢复原窗口宽度和高度。
+  - 方向检测以 `displayInfo` 的逻辑宽高为准；800ms 冷却用于避免 resize 自身触发的 `onDisplayChanged` 被误判成应用再次旋转。
+  - 触控按“窗口像素 → 逻辑画面 contain → 逻辑分辨率”两段映射注入，与 GL user matrix 使用同一份几何；显示旋转不需要额外矩阵（见 v2.52）。
 - 空窗口：
   - “猜你想要”只在最后一个固定窗口展示；其余新开空窗口显示“点击从应用列表启动”，点击打开应用抽屉并指定目标窗口。
   - 新增窗口（包括启动应用后自动追加的快捷窗口、关闭窗口后补出的空窗口）若宽度不超过可视区域但被裁切超过 12dp，窗口板顶部展示主题色提示“试试三指左右滑动可移动窗口位置”；同时叠加手势演示：先显示 `ic_three_finger_drag_left` 向左移动、窗口内容同步左滑，到峰值后切换 `ic_three_finger_drag_right` 向右移动、窗口内容同步右滑回原位；提示条右侧提供重播按钮。窗口只被裁掉几像素时视为完整显示，不弹提示。演示始终让窗口跟着手指移动：真实可滚动距离写入 `scrollOffset`，已到边界时剩余距离由临时视觉位移 `demoOffset` 补齐（布局时扣减窗口 left），演示结束两者一起复位。提示不拦截触摸，用户真实三指横向拖动超过 10dp 即写入 `three_finger_scroll_guide_done` 并永久隐藏（不要求窗口板还能继续滚动）；演示动画本身不算生效。窗口关闭后窗口板已无滚动空间、或进入窗口全屏时自动收起提示但不写标记。宽度超过可视区域的窗口不提示。

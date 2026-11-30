@@ -6,6 +6,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
 import java.nio.ByteBuffer
@@ -27,9 +29,17 @@ import kotlin.math.roundToInt
 /**
  * 每个窗口独立的 OpenGL 渲染/哈希线程，移植自 CarPhoneExtention 的 OpenGLRunner。
  *
- * 虚拟屏写入该渲染器的 SurfaceTexture。GL 线程把该纹理渲染到屏幕上的
- * TextureView，并约每 120ms 在 GPU 上计算一次底部 ROI 哈希（1x1 FBO，
- * 读回 4 字节）。哈希检测无需读回完整位图。
+ * <p>严格按 `NewDisplayCapture.prepare()/start()` 的显示链路工作：输入纹理按
+ * 虚拟屏物理 buffer 尺寸（`physicalSize`）接收，先经 `displayTransform`
+ * （`VideoFilter` + `AffineMatrix` 生成的显示旋转矩阵）旋正为逻辑画面
+ * （`videoSize`），再按 **等比 contain** 映射到窗口 TextureView。shader 结构与
+ * `AffineOpenGLFilter` 一致（`tex_matrix * user_matrix * tex_coords_in`），比例
+ * 不一致处绘制黑边，不拉伸、不裁切。</p>
+ *
+ * <p>ROI 哈希 / OCR 都工作在逻辑画面（`videoSize`）坐标系：哈希 shader 额外套
+ * `displayTransform` 从物理 buffer 采样；OCR 把逻辑画面整幅渲染到 FBO 后再读回，
+ * 因此下游坐标与显示旋转、窗口尺寸、黑边无关。约每 120ms 计算一次底部 ROI 哈希
+ * （1x1 FBO，读回 4 字节）。</p>
  */
 class WindowGlRenderer : OrderWindowRenderer {
 
@@ -79,6 +89,16 @@ class WindowGlRenderer : OrderWindowRenderer {
     private var inputSurfaceTexture: SurfaceTexture? = null
     private var inputSurface: Surface? = null
     private var inputTextureId = 0
+
+    /** 输入纹理 = 虚拟屏物理 buffer 尺寸（NewDisplayCapture 的 physicalSize）。 */
+    private var inputWidth = 0
+    private var inputHeight = 0
+
+    /** 逻辑画面尺寸（videoSize），ROI / OCR / 触摸都以它为基准。 */
+    private var contentWidth = 0
+    private var contentHeight = 0
+
+    /** 输出 = 窗口 TextureView buffer 像素尺寸。 */
     private var width = 0
     private var height = 0
 
@@ -87,18 +107,18 @@ class WindowGlRenderer : OrderWindowRenderer {
     private var displayPosLoc = -1
     private var displayTexLoc = -1
     private var displayMatrixLoc = -1
+    private var displayUserMatrixLoc = -1
     private var displaySamplerLoc = -1
-    private var displayFlipLoc = -1
     private var hashPosLoc = -1
     private var hashSamplerLoc = -1
     private var hashMatrixLoc = -1
+    private var hashDisplayMatrixLoc = -1
     private var hashRoiLeftLoc = -1
     private var hashRoiRightLoc = -1
     private var hashRoiTopLoc = -1
     private var hashRoiBottomLoc = -1
     private var hashSampleXLoc = -1
     private var hashSampleYLoc = -1
-    private var hashFlipLoc = -1
 
     private var hashFbo = 0
     private var hashTexture = 0
@@ -126,11 +146,24 @@ class WindowGlRenderer : OrderWindowRenderer {
     private var ocrFlipBufferFull: ByteBuffer? = null
     private var quadVertices: FloatBuffer? = null
     private var quadTexCoords: FloatBuffer? = null
+
+    /**
+     * NewDisplayCapture 的 `displayTransform`：逻辑画面 UV → 虚拟屏物理 buffer UV。
+     * 用于把显示旋转应用到纹理坐标，并让 ROI 哈希 / OCR 在逻辑画面坐标系里工作。
+     */
+    private val displayMatrix = FloatArray(16)
+
+    /**
+     * `displayTransform × 窗口 contain 映射` 的纹理坐标变换矩阵（对应
+     * CarPhoneExtention AffineOpenGLFilter 的 user_matrix）：把窗口输出 UV
+     * 映射到输入纹理 UV。窗口 letterbox 区域外 UV 超出 [0,1]，由 shader 输出黑色。
+     */
+    private val userMatrix = FloatArray(16)
+
     private val hashPixel: ByteBuffer =
         ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
     private val transformMatrix = FloatArray(16)
     private var lastHashAt = 0L
-    private var flipY = 1f
     private var loggedTransform = false
 
     @Volatile
@@ -158,22 +191,20 @@ class WindowGlRenderer : OrderWindowRenderer {
 
     override fun start(
         output: Surface,
-        width: Int,
-        height: Int,
+        mapping: WindowRenderMapping,
         initialListener: Listener?
     ): Surface? {
         if (running) return inputSurface
         listener = initialListener
         outputSurface = output
-        this.width = width
-        this.height = height
+        applyMapping(mapping)
         val latch = CountDownLatch(1)
         var result: Surface? = null
         handlerThread = HandlerThread("WindowGlRenderer").apply { start() }
         handler = Handler(handlerThread!!.looper).also { glHandler ->
             glHandler.post {
                 result = runCatching { startGl(output, width, height) }
-                    .onFailure { Log.w(TAG, "GL start failed", it) }
+                    .onFailure { AppLog.logE("$TAG GL start failed = ", it) }
                     .getOrNull()
                 latch.countDown()
             }
@@ -185,20 +216,45 @@ class WindowGlRenderer : OrderWindowRenderer {
         return result
     }
 
-    override fun resize(width: Int, height: Int) {
-        val glHandler = handler ?: return
-        this.width = width
-        this.height = height
+    override fun resize(mapping: WindowRenderMapping) {
+        val glHandler = handler ?: run {
+            applyMapping(mapping)
+            return
+        }
         glHandler.post {
             if (!running) return@post
-            inputSurfaceTexture?.setDefaultBufferSize(width, height)
-            recreateWindowSurface()
+            val inputChanged = mapping.inputWidth != inputWidth ||
+                    mapping.inputHeight != inputHeight
+            val outputChanged = mapping.outputWidth != width ||
+                    mapping.outputHeight != height
+            applyMapping(mapping)
+            if (inputChanged) {
+                // 输入纹理尺寸跟虚拟屏物理 buffer 一致（NewDisplayCapture physicalSize）。
+                inputSurfaceTexture?.setDefaultBufferSize(inputWidth, inputHeight)
+            }
+            if (inputChanged || outputChanged) {
+                recreateWindowSurface()
+            }
         }
+    }
+
+    /** 应用一帧映射；必须在 GL 线程或 start 之前调用。 */
+    private fun applyMapping(mapping: WindowRenderMapping) {
+        inputWidth = mapping.inputWidth
+        inputHeight = mapping.inputHeight
+        contentWidth = mapping.contentWidth
+        contentHeight = mapping.contentHeight
+        width = mapping.outputWidth
+        height = mapping.outputHeight
+        System.arraycopy(
+            mapping.displayTransform.to4x4(), 0, displayMatrix, 0, 16
+        )
+        System.arraycopy(mapping.userMatrix, 0, userMatrix, 0, 16)
     }
 
     override fun stop() {
         running = false
-        Log.i(TAG, "GL renderer stopping")
+        AppLog.logW("$TAG GL renderer stopping")
         val glHandler = handler
         val latch = CountDownLatch(1)
         glHandler?.post {
@@ -219,7 +275,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         inputSurfaceTexture = null
     }
 
-    private fun startGl(output: Surface, width: Int, height: Int): Surface? {
+    private fun startGl(output: Surface, outputWidth: Int, outputHeight: Int): Surface? {
         if (!initEgl(output)) {
             releaseGl()
             return null
@@ -228,14 +284,19 @@ class WindowGlRenderer : OrderWindowRenderer {
             releaseGl()
             return null
         }
-        createInputTexture(width, height)
+        createInputTexture(inputWidth, inputHeight)
         if (!createHashFbo()) {
             releaseGl()
             return null
         }
         firstFrameReported = false
         running = true
-        Log.i(TAG, "GL renderer started ${width}x${height}")
+        Log.i(
+            TAG,
+            "GL renderer started input=${inputWidth}x$inputHeight " +
+                    "content=${contentWidth}x$contentHeight " +
+                    "output=${outputWidth}x${outputHeight}"
+        )
         return inputSurface
     }
 
@@ -309,24 +370,25 @@ class WindowGlRenderer : OrderWindowRenderer {
         if (eglSurface != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
         } else {
-            Log.w(TAG, "Unable to recreate EGL window surface")
+            AppLog.logW("$TAG Unable to recreate EGL window surface")
         }
     }
 
     private fun createPrograms(): Boolean {
+        // 严格参考 CarPhoneExtention AffineOpenGLFilter：顶点固定全屏 quad 铺满
+        // 输出 surface，纹理坐标依次经过 user_matrix（显示旋转 + 窗口 contain）
+        // 与 tex_matrix（SurfaceTexture 变换），越界区域输出黑色（黑边）。
         val displayVertex = """
             attribute vec4 aPosition;
             attribute vec2 aTexCoord;
             uniform mat4 uMatrix;
-            uniform float uFlipY;
+            uniform mat4 uUserMatrix;
             varying vec2 vTex;
+            varying vec2 vMappedTex;
             void main() {
                 gl_Position = aPosition;
-                vec2 uv = aTexCoord;
-                if (uFlipY > 0.5) {
-                    uv.y = 1.0 - uv.y;
-                }
-                vTex = (uMatrix * vec4(uv, 0.0, 1.0)).xy;
+                vMappedTex = (uUserMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+                vTex = (uMatrix * vec4(vMappedTex, 0.0, 1.0)).xy;
             }
         """.trimIndent()
         val displayFragment = """
@@ -334,8 +396,17 @@ class WindowGlRenderer : OrderWindowRenderer {
             precision mediump float;
             uniform samplerExternalOES tex;
             varying vec2 vTex;
+            varying vec2 vMappedTex;
             void main() {
-                gl_FragColor = texture2D(tex, vTex);
+                // 内容区域外的采样坐标（黑边）直接输出黑色，不拉伸、不裁切原始画面。
+                // 0.002 容差 ≈ 半个边界像素的浮点误差，越界后由 CLAMP_TO_EDGE
+                // 取边缘色，避免内容边缘出现 1px 黑缝。
+                if (vMappedTex.x >= -0.002 && vMappedTex.x <= 1.002 &&
+                        vMappedTex.y >= -0.002 && vMappedTex.y <= 1.002) {
+                    gl_FragColor = texture2D(tex, vTex);
+                } else {
+                    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                }
             }
         """.trimIndent()
         val hashVertex = """
@@ -352,19 +423,22 @@ class WindowGlRenderer : OrderWindowRenderer {
             precision mediump float;
             uniform samplerExternalOES tex;
             uniform mat4 uMatrix;
+            uniform mat4 uDisplayMatrix;
             uniform float roiLeft;
             uniform float roiRight;
             uniform float roiTop;
             uniform float roiBottom;
             uniform int sampleX;
             uniform int sampleY;
-            uniform float uFlipY;
             float lum(vec3 c) {
                 return dot(c, vec3(0.299, 0.587, 0.114));
             }
             vec3 samplePage(float fx, float fy) {
-                vec2 uv = vec2(fx, uFlipY > 0.5 ? 1.0 - fy : fy);
-                return texture2D(tex, (uMatrix * vec4(uv, 0.0, 1.0)).xy).rgb;
+                // ROI 以左上角为原点；先转成逻辑画面 GL UV，再经 displayTransform
+                // 映射到虚拟屏物理 buffer，最后套 SurfaceTexture 变换。
+                vec2 contentUv = vec2(fx, 1.0 - fy);
+                vec2 inputUv = (uDisplayMatrix * vec4(contentUv, 0.0, 1.0)).xy;
+                return texture2D(tex, (uMatrix * vec4(inputUv, 0.0, 1.0)).xy).rgb;
             }
             void main() {
                 float sumLum = 0.0;
@@ -449,25 +523,26 @@ class WindowGlRenderer : OrderWindowRenderer {
         displayPosLoc = GLES20.glGetAttribLocation(displayProgram, "aPosition")
         displayTexLoc = GLES20.glGetAttribLocation(displayProgram, "aTexCoord")
         displayMatrixLoc = GLES20.glGetUniformLocation(displayProgram, "uMatrix")
+        displayUserMatrixLoc = GLES20.glGetUniformLocation(displayProgram, "uUserMatrix")
         displaySamplerLoc = GLES20.glGetUniformLocation(displayProgram, "tex")
-        displayFlipLoc = GLES20.glGetUniformLocation(displayProgram, "uFlipY")
 
         hashPosLoc = GLES20.glGetAttribLocation(hashProgram, "aPosition")
         hashSamplerLoc = GLES20.glGetUniformLocation(hashProgram, "tex")
         hashMatrixLoc = GLES20.glGetUniformLocation(hashProgram, "uMatrix")
+        hashDisplayMatrixLoc = GLES20.glGetUniformLocation(hashProgram, "uDisplayMatrix")
         hashRoiLeftLoc = GLES20.glGetUniformLocation(hashProgram, "roiLeft")
         hashRoiRightLoc = GLES20.glGetUniformLocation(hashProgram, "roiRight")
         hashRoiTopLoc = GLES20.glGetUniformLocation(hashProgram, "roiTop")
         hashRoiBottomLoc = GLES20.glGetUniformLocation(hashProgram, "roiBottom")
         hashSampleXLoc = GLES20.glGetUniformLocation(hashProgram, "sampleX")
         hashSampleYLoc = GLES20.glGetUniformLocation(hashProgram, "sampleY")
-        hashFlipLoc = GLES20.glGetUniformLocation(hashProgram, "uFlipY")
         blackPosLoc = GLES20.glGetAttribLocation(blackProgram, "aPosition")
         blackSamplerLoc = GLES20.glGetUniformLocation(blackProgram, "tex")
         blackThresholdLoc = GLES20.glGetUniformLocation(blackProgram, "threshold")
 
         val vertices = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
-        val texCoords = floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f)
+        // 与 AffineOpenGLFilter 完全一致：左下 (0,0)、右下 (1,0)、左上 (0,1)、右上 (1,1)。
+        val texCoords = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
         quadVertices = createFloatBuffer(vertices)
         quadTexCoords = createFloatBuffer(texCoords)
         return true
@@ -486,7 +561,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         val status = IntArray(1)
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
         if (status[0] != GLES20.GL_TRUE) {
-            Log.w(TAG, "Program link failed: ${GLES20.glGetProgramInfoLog(program)}")
+            AppLog.logW("$TAG Program link failed: ${GLES20.glGetProgramInfoLog(program)}")
             GLES20.glDeleteProgram(program)
             return 0
         }
@@ -500,7 +575,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         val status = IntArray(1)
         GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
         if (status[0] != GLES20.GL_TRUE) {
-            Log.w(TAG, "Shader compile failed: ${GLES20.glGetShaderInfoLog(shader)}")
+            AppLog.logW("$TAG Shader compile failed: ${GLES20.glGetShaderInfoLog(shader)}")
             GLES20.glDeleteShader(shader)
             return 0
         }
@@ -582,7 +657,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
-            Log.w(TAG, "Hash framebuffer incomplete: 0x${status.toString(16)}")
+            AppLog.logW("$TAG Hash framebuffer incomplete: 0x${status.toString(16)}")
             return false
         }
         return true
@@ -604,18 +679,17 @@ class WindowGlRenderer : OrderWindowRenderer {
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return
             surfaceTexture.updateTexImage()
             surfaceTexture.getTransformMatrix(transformMatrix)
-            // 车机上的 VirtualDisplay SurfaceTexture 按参考 tex-coord 布局采样时
-            // 是上下颠倒的；因此对显示和 ROI 哈希都翻转采样 Y。
-            flipY = 1f
             if (!loggedTransform) {
                 loggedTransform = true
                 Log.i(
                     TAG,
-                    "SurfaceTexture transform=${transformMatrix.joinToString()} flipY=$flipY"
+                    "SurfaceTexture transform=${transformMatrix.joinToString()} " +
+                            "display=${displayMatrix.joinToString()}"
                 )
             }
             hasFrame = true
             drawDisplay()
+            EGLExt.eglPresentationTimeANDROID(display, surface, surfaceTexture.timestamp)
             EGL14.eglSwapBuffers(display, surface)
             if (!firstFrameReported) {
                 firstFrameReported = true
@@ -629,7 +703,7 @@ class WindowGlRenderer : OrderWindowRenderer {
                 computeHash()
             }
         }.onFailure {
-            Log.w(TAG, "render frame failed", it)
+            AppLog.logE("$TAG render frame failed", it)
         }
     }
 
@@ -657,10 +731,12 @@ class WindowGlRenderer : OrderWindowRenderer {
             texCoords
         )
         GLES20.glUniformMatrix4fv(displayMatrixLoc, 1, false, transformMatrix, 0)
-        GLES20.glUniform1f(displayFlipLoc, flipY)
+        GLES20.glUniformMatrix4fv(displayUserMatrixLoc, 1, false, userMatrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, inputTextureId)
         GLES20.glUniform1i(displaySamplerLoc, 0)
+        // 全屏 quad 铺满输出 surface；黑边由 shader 按越界 UV 直接输出黑色，
+        // 每个像素都被写入，无需 glClear。
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(displayPosLoc)
         GLES20.glDisableVertexAttribArray(displayTexLoc)
@@ -708,16 +784,16 @@ class WindowGlRenderer : OrderWindowRenderer {
             0,
             vertices
         )
-        // 使用与显示着色器相同的 SurfaceTexture 变换，使 ROI 采样映射到
-        // 与显示/截图完全相同的页面区域。
+        // 使用与显示着色器相同的 SurfaceTexture 变换 + 显示旋转矩阵，使 ROI
+        // 采样映射到与显示/截图完全相同的逻辑页面区域。
         GLES20.glUniformMatrix4fv(hashMatrixLoc, 1, false, transformMatrix, 0)
+        GLES20.glUniformMatrix4fv(hashDisplayMatrixLoc, 1, false, displayMatrix, 0)
         GLES20.glUniform1f(hashRoiLeftLoc, left)
         GLES20.glUniform1f(hashRoiRightLoc, right)
         GLES20.glUniform1f(hashRoiTopLoc, top)
         GLES20.glUniform1f(hashRoiBottomLoc, bottom)
         GLES20.glUniform1i(hashSampleXLoc, SAMPLE_X)
         GLES20.glUniform1i(hashSampleYLoc, SAMPLE_Y)
-        GLES20.glUniform1f(hashFlipLoc, flipY)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, inputTextureId)
         GLES20.glUniform1i(hashSamplerLoc, 0)
@@ -749,7 +825,7 @@ class WindowGlRenderer : OrderWindowRenderer {
             normalCount = 0
             if (blackCount >= 2 && !blackPage) {
                 blackPage = true
-                Log.i(TAG, "GL black page detected")
+                AppLog.logW("$TAG GL black page detected")
             }
         } else {
             if (!blackPage) return
@@ -757,7 +833,7 @@ class WindowGlRenderer : OrderWindowRenderer {
             blackCount = 0
             if (normalCount >= 1) {
                 blackPage = false
-                Log.i(TAG, "GL black page ended")
+                AppLog.logW("$TAG GL black page ended")
             }
         }
     }
@@ -773,14 +849,14 @@ class WindowGlRenderer : OrderWindowRenderer {
         // bitmap 与 roiHash 来自完全相同的帧。
         if (Looper.myLooper() == glHandler.looper) {
             return runCatching { captureOcrFrameGl(fullPage, expandRatio) }
-                .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
+                .onFailure { AppLog.logE("$TAG GL OCR capture failed", it) }
                 .getOrNull()
         }
         val latch = CountDownLatch(1)
         var result: OcrFrame? = null
         glHandler.post {
             result = runCatching { captureOcrFrameGl(fullPage, expandRatio) }
-                .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
+                .onFailure { AppLog.logE("$TAG GL OCR capture failed", it) }
                 .getOrNull()
             latch.countDown()
         }
@@ -801,7 +877,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         var result: OrderOcrHelper.RoiHashResult? = null
         glHandler.post {
             result = runCatching { measureRoiHash() }
-                .onFailure { Log.w(TAG, "GL OCR capture failed", it) }
+                .onFailure { AppLog.logE("$TAG GL OCR capture failed", it) }
                 .getOrNull()
             latch.countDown()
         }
@@ -819,6 +895,45 @@ class WindowGlRenderer : OrderWindowRenderer {
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+    }
+
+    /**
+     * OCR / 哈希都工作在逻辑画面（NewDisplayCapture 的 videoSize）归一化坐标空间。
+     * 截图 FBO 不再按虚拟屏像素尺寸建，而是按“逻辑画面在窗口里的实际显示尺寸”
+     * 建，并限制最大宽度 [OCR_MAX_WIDTH] / 最大高度 [OCR_MAX_HEIGHT]：既与用户
+     * 真实看到的画面一致，又避免窗口很宽时生成过大的 bitmap 拖慢 OCR。
+     *
+     * <p>shader 先用 displayTransform 把物理 buffer 旋正，再整幅渲染无黑边，
+     * 因此 OcrFrame 的归一化区域仍与虚拟屏逻辑像素一一对应，下游点击映射不受
+     * 窗口尺寸 / 黑边影响。</p>
+     */
+    private fun ocrFrameSize(): Pair<Int, Int> {
+        val contentW = contentWidth.coerceAtLeast(1)
+        val contentH = contentHeight.coerceAtLeast(1)
+        val outputW = width.coerceAtLeast(1)
+        val outputH = height.coerceAtLeast(1)
+        // 逻辑画面在窗口里实际占用的显示尺寸（contain）。
+        val containScale = minOf(
+            outputW.toDouble() / contentW,
+            outputH.toDouble() / contentH
+        )
+        var w = (contentW * containScale).roundToInt().coerceAtLeast(2)
+        var h = (contentH * containScale).roundToInt().coerceAtLeast(2)
+        // OCR 输入限制：宽度优先，避免横屏 / 超宽窗口生成过宽 bitmap。
+        var limitScale = 1.0
+        if (w > OCR_MAX_WIDTH) {
+            limitScale = minOf(limitScale, OCR_MAX_WIDTH.toDouble() / w)
+        }
+        if (h > OCR_MAX_HEIGHT) {
+            limitScale = minOf(limitScale, OCR_MAX_HEIGHT.toDouble() / h)
+        }
+        if (limitScale < 1.0) {
+            w = (w * limitScale).roundToInt().coerceAtLeast(2)
+            h = (h * limitScale).roundToInt().coerceAtLeast(2)
+        }
+        w = (w / 2) * 2
+        h = (h / 2) * 2
+        return w.coerceAtLeast(2) to h.coerceAtLeast(2)
     }
 
     private fun captureOcrFrameGl(fullPage: Boolean, expandRatio: Float): OcrFrame? {
@@ -846,11 +961,13 @@ class WindowGlRenderer : OrderWindowRenderer {
         if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
             return null
         }
-        if (!ensureOcrFbo()) return null
+        val (ocrW, ocrH) = ocrFrameSize()
+        if (!ensureOcrFbo(ocrW, ocrH)) return null
         val vertices = quadVertices ?: return null
         val texCoords = quadTexCoords ?: return null
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ocrFbo)
-        GLES20.glViewport(0, 0, width, height)
+        // 整幅渲染进与虚拟屏同宽高比的 FBO：截图坐标系 == 虚拟屏坐标系。
+        GLES20.glViewport(0, 0, ocrW, ocrH)
         GLES20.glUseProgram(displayProgram)
         GLES20.glEnableVertexAttribArray(displayPosLoc)
         GLES20.glVertexAttribPointer(
@@ -871,7 +988,9 @@ class WindowGlRenderer : OrderWindowRenderer {
             texCoords
         )
         GLES20.glUniformMatrix4fv(displayMatrixLoc, 1, false, transformMatrix, 0)
-        GLES20.glUniform1f(displayFlipLoc, flipY)
+        // OCR FBO 与逻辑画面同宽高比：user matrix 只做 displayTransform（旋正），
+        // 不带窗口 contain 缩放 / 黑边，截图坐标系 == 逻辑画面坐标系。
+        GLES20.glUniformMatrix4fv(displayUserMatrixLoc, 1, false, displayMatrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, inputTextureId)
         GLES20.glUniform1i(displaySamplerLoc, 0)
@@ -879,7 +998,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         GLES20.glDisableVertexAttribArray(displayPosLoc)
         GLES20.glDisableVertexAttribArray(displayTexLoc)
 
-        // fullPage 捕获整块显示区域；否则只捕获 roiLeft..roiBottom 区域。
+        // fullPage 捕获整块虚拟屏；否则只捕获 roiLeft..roiBottom 区域。
         // ROI 使用左上角为原点的屏幕坐标系，而 glReadPixels 以左下角为原点，
         // 因此在计算读取矩形时需要镜像垂直范围。
         val left: Int
@@ -888,14 +1007,14 @@ class WindowGlRenderer : OrderWindowRenderer {
         val bottomRow: Int
         if (fullPage) {
             left = 0
-            right = width
+            right = ocrW
             topRow = 0
-            bottomRow = height
+            bottomRow = ocrH
         } else {
-            left = (roiL * width).roundToInt().coerceIn(0, width - 1)
-            right = (roiR * width).roundToInt().coerceIn(left + 1, width)
-            topRow = (captureTop * height).roundToInt().coerceIn(0, height - 1)
-            bottomRow = (captureBottom * height).roundToInt().coerceIn(topRow + 1, height)
+            left = (roiL * ocrW).roundToInt().coerceIn(0, ocrW - 1)
+            right = (roiR * ocrW).roundToInt().coerceIn(left + 1, ocrW)
+            topRow = (captureTop * ocrH).roundToInt().coerceIn(0, ocrH - 1)
+            bottomRow = (captureBottom * ocrH).roundToInt().coerceIn(topRow + 1, ocrH)
         }
         val regionWidth = right - left
         val regionHeight = bottomRow - topRow
@@ -917,7 +1036,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         buffer.limit(size)
         GLES20.glReadPixels(
             left,
-            height - bottomRow,
+            ocrH - bottomRow,
             regionWidth,
             regionHeight,
             GLES20.GL_RGBA,
@@ -972,7 +1091,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         )
     }
 
-    private fun ensureOcrFbo(): Boolean {
+    private fun ensureOcrFbo(width: Int, height: Int): Boolean {
         if (ocrFbo != 0 && ocrWidth == width && ocrHeight == height) return true
         if (ocrFbo != 0) {
             GLES20.glDeleteFramebuffers(1, intArrayOf(ocrFbo), 0)
@@ -1021,7 +1140,7 @@ class WindowGlRenderer : OrderWindowRenderer {
         val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
-            Log.w(TAG, "OCR framebuffer incomplete: 0x${status.toString(16)}")
+            AppLog.logW("$TAG OCR framebuffer incomplete: 0x${status.toString(16)}")
             return false
         }
         ocrWidth = width
@@ -1037,6 +1156,10 @@ class WindowGlRenderer : OrderWindowRenderer {
         inputSurface = null
         inputSurfaceTexture?.release()
         inputSurfaceTexture = null
+        inputWidth = 0
+        inputHeight = 0
+        contentWidth = 0
+        contentHeight = 0
         if (inputTextureId != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(inputTextureId), 0)
             inputTextureId = 0
@@ -1122,5 +1245,11 @@ class WindowGlRenderer : OrderWindowRenderer {
         const val SAMPLE_X = 19
         const val SAMPLE_Y = 11
         const val BLACK_THRESHOLD = 0.06f
+
+        /** OCR 截图宽度上限：避免超宽窗口生成过宽 bitmap，拖慢 OCR。 */
+        const val OCR_MAX_WIDTH = 1280
+
+        /** OCR 截图高度上限（覆盖竖屏 1280×1600 以内）。 */
+        const val OCR_MAX_HEIGHT = 1600
     }
 }

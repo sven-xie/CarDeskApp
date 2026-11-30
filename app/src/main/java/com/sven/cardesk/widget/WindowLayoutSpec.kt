@@ -3,8 +3,9 @@ package com.sven.cardesk.widget
 /**
  * 窗口卡片宽高比约定（宽度 / 行高）。
  *
- * <p>[WindowBoardView] 用它计算窗口宽度，[com.sven.cardesk.widget.host.WindowDisplayController]
- * 用它反推虚拟屏密度，两处必须使用同一份比例，否则最窄窗口的字号会偏离预期。</p>
+ * <p>[WindowBoardView] 用它计算窗口宽度；窗口内虚拟屏固定为标准手机屏
+ * （1080×2400 / 450dpi），由 GL 按等比 contain 映射到窗口。两者比例不必相同，
+ * 比例不一致时由黑边补齐，窗口宽度只影响显示大小，不改变 APP 视口。</p>
  */
 object WindowLayoutSpec {
     /** 默认窗口宽高比。 */

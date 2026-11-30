@@ -16,6 +16,10 @@ import android.widget.FrameLayout
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
+import com.sven.cardesk.order.AffineMatrix
+import com.sven.cardesk.order.Orientation
+import com.sven.cardesk.order.Size
+import com.sven.cardesk.order.VideoFilter
 import com.sven.cardesk.orderassistant.OcrFrame
 import com.sven.cardesk.orderassistant.OrderOcrHelper
 import com.sven.cardesk.orderassistant.RobotOrderBridge
@@ -23,17 +27,25 @@ import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.widget.OrderWindowRenderer
 import com.sven.cardesk.widget.WindowGlRenderer
-import com.sven.cardesk.widget.WindowLayoutSpec
+import com.sven.cardesk.widget.WindowRenderMapping
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
  * 虚拟屏 / 渲染层。
  *
- * <p>负责窗口虚拟屏的完整生命周期：TextureView Surface 绑定、VirtualDisplay
- * 创建 / 释放 / resize、GL 渲染器与 ROI 哈希、TextureView 变换矩阵、屏幕方向
- * 监听。启动流程与 UI 展示不在这里处理，通过 [Callbacks] 回调给上层。</p>
+ * <p>负责窗口虚拟屏的完整生命周期：TextureView Surface 绑定、按窗口比例
+ * 计算手机基准输入尺寸、VirtualDisplay 创建 / 释放 / resize、GL 渲染器与
+ * ROI 哈希、输出映射与触摸逆变换、屏幕方向监听。启动流程与 UI 展示不在这里
+ * 处理，通过 [Callbacks] 回调给上层。</p>
+ *
+ * <p>显示链路对齐 CarPhoneExtention `NewDisplayCapture.prepare()/start()`：
+ * 输入（虚拟屏）以市场主流手机高度 2400 / 450dpi 为基准，宽度按窗口宽高比
+ * 计算（默认 0.45 → 1080×2400），不读取平板本机的宽高 / dpi；`VideoFilter` +
+ * `AffineMatrix` 计算 `physicalSize / videoSize / displayTransform`，GL 渲染器
+ * 先按 displayTransform 处理显示旋转，再等比 contain 映射到实际窗口。窗口
+ * 宽度变化会重新计算并 resize 输入画面，字号物理尺寸保持稳定（见 agent.md v2.55）。</p>
  */
 class WindowDisplayController(
     private val context: Context,
@@ -101,10 +113,11 @@ class WindowDisplayController(
     /**
      * 注入触摸时的速度补偿系数。
      *
-     * <p>窗口里的虚拟屏按窗口像素创建，density 为了让内容铺满 360dp 会落在
-     * 160~420dpi。Android 的惯性滑动（OverScroller / VelocityTracker）按
-     * **像素/秒** 计算，density 越低，同样的手指速度换算出的像素速度越小，
-     * 松手后的惯性距离就越短；窗口越小越明显。</p>
+     * <p>虚拟屏以主流手机高度 2400 / 450dpi 为基准，宽度随窗口比例变化；
+     * 按 contain 等比缩进窗口后，手指在玻璃上每移动 1 英寸，目标 App 看到的是
+     * `玻璃密度 / 缩放比` 个像素。Android 的惯性滑动（OverScroller /
+     * VelocityTracker）按 **像素/秒** 计算，窗口越小缩放比越小，同样手指速度
+     * 换算出的像素速度越小，惯性距离越短。</p>
      *
      * <p>这里按“等效 420dpi 手机”补偿：对拖动部分把事件时间压缩
      * [touchVelocityGain] 倍，目标 App 算出的甩动速度随之放大，惯性距离按
@@ -112,16 +125,27 @@ class WindowDisplayController(
      */
     val touchVelocityGain: Float
         get() {
-            val density = virtualDisplayDensity
-            if (density <= 0) return 1f
-            return sqrt(REFERENCE_TOUCH_DENSITY_DPI / density.toFloat())
+            val glassDensityDpi = context.resources.displayMetrics.densityDpi
+            if (displayWidth <= 0 || displayHeight <= 0 ||
+                hostWidth <= 0 || hostHeight <= 0 || glassDensityDpi <= 0
+            ) {
+                return 1f
+            }
+            val scale = containPixelScale()
+            if (scale <= 0f) return 1f
+            val effectiveDensity = glassDensityDpi / scale
+            return sqrt(REFERENCE_TOUCH_DENSITY_DPI / effectiveDensity)
                 .coerceIn(1f, MAX_TOUCH_VELOCITY_GAIN)
         }
 
     /** 区分“点击 / 长按”和“拖动”的位移阈值，约 8dp（虚拟屏像素）。 */
     val touchDragSlopPx: Float
         get() {
-            val density = if (virtualDisplayDensity > 0) virtualDisplayDensity else 160
+            val density = if (virtualDisplayDensity > 0) {
+                virtualDisplayDensity
+            } else {
+                PHONE_DENSITY_DPI
+            }
             return 8f * density / 160f
         }
 
@@ -147,9 +171,26 @@ class WindowDisplayController(
     private var virtualDisplayDensity = 0
     private var windowLandscape = false
 
-    private var textureScale = 1f
-    private var textureOffsetX = 0f
-    private var textureOffsetY = 0f
+    /**
+     * NewDisplayCapture 的显示状态：
+     * - [displayWidth]/[displayHeight] 是逻辑画面尺寸（videoSize）；
+     * - [displayRotation] 是虚拟屏当前 rotation（0..3）；
+     * - [physicalWidth]/[physicalHeight] 是 GL 输入纹理尺寸（physicalSize）；
+     * - [displayTransform] 把逻辑画面 UV 映射到物理 buffer UV。
+     */
+    private var displayRotation = 0
+    private var physicalWidth = 0
+    private var physicalHeight = 0
+    private var contentWidth = 0
+    private var contentHeight = 0
+    private var displayTransform: AffineMatrix = AffineMatrix.IDENTITY
+
+    /** 最近一次 resize 虚拟屏的时间，避免读取到 resize 前的旧 displayInfo。 */
+    private var lastDisplayResizeAt = 0L
+
+    /** 创建虚拟屏那一刻的窗口尺寸，用于创建完成后判断窗口是否又变了。 */
+    private var createdHostWidth = 0
+    private var createdHostHeight = 0
 
     @Volatile
     private var orderHashListener: ((OrderOcrHelper.RoiHashResult) -> Unit)? = null
@@ -214,6 +255,163 @@ class WindowDisplayController(
                     notifyFrame()
                 }
             }
+    }
+
+    // ------------------------------------------------------------------ 尺寸计算
+
+    /**
+     * 输入（虚拟屏）以市场主流手机为基准：基准高度 2400 / 450dpi，宽度按窗口
+     * 宽高比计算，等价于 CarPhoneExtention `NewDisplayCapture.prepare()`：
+     *
+     * <pre>
+     * r <= 1 : 宽 = 2400 × r，高 = 2400
+     * r >  1 : 宽 = 2400，高 = 2400 / r
+     * </pre>
+     *
+     * <p>不再使用平板本机的物理宽高 / dpi。默认窗口比例 0.45 得到 1080×2400
+     * 的标准手机屏；拖宽窗口时虚拟屏宽度同步增加，APP 视口变宽但字号物理尺寸
+     * 保持稳定，再由 GL 等比 contain 映射到窗口。</p>
+     */
+    private fun resolveDisplaySize(windowWidth: Int, windowHeight: Int): Pair<Int, Int> {
+        if (windowWidth <= 0 || windowHeight <= 0) return 0 to 0
+        val baseHeight = PHONE_PORTRAIT_HEIGHT
+        var windowRadio = windowWidth.toDouble() / windowHeight.toDouble()
+        // 与 prepare() 一致：正方形按 0.99 处理。
+        if (windowRadio == 1.0) windowRadio = 0.99
+        if (windowRadio <= 0.0) return PHONE_PORTRAIT_WIDTH to baseHeight
+        val width: Int
+        val height: Int
+        if (windowRadio <= 1.0) {
+            width = (baseHeight * windowRadio).toInt()
+            height = baseHeight
+        } else {
+            width = baseHeight
+            height = (baseHeight / windowRadio).toInt()
+        }
+        return width.coerceAtLeast(1) to height.coerceAtLeast(1)
+    }
+
+    /** NewDisplayCapture.prepare()/start() 一次计算得到的显示几何。 */
+    private data class DisplayGeometry(
+        val logicalWidth: Int,
+        val logicalHeight: Int,
+        val rotation: Int,
+        val physicalWidth: Int,
+        val physicalHeight: Int,
+        val contentWidth: Int,
+        val contentHeight: Int,
+        val displayTransform: AffineMatrix
+    )
+
+    /**
+     * 严格按 NewDisplayCapture.prepare() 计算显示几何：
+     *
+     * 1. `VideoFilter(displaySize)` + `addOrientation(rotation, false, Orient0)` +
+     *    `addAngle(0)`，输出 `videoSize` 与 `eventTransform`；
+     * 2. 尺寸不是 8 的倍数时 `round8()` 并通过 `addResize()` 交给 viewport；
+     * 3. `physicalSize` 按 rotation 奇偶取逻辑尺寸或互换后的 buffer 尺寸；
+     * 4. `VideoFilter(physicalSize)` + `addRotation(rotation)` 得到显示旋转矩阵，
+     *    `displayTransform = displayRotationMatrix * eventTransform`。
+     *
+     * <p>桌面窗口没有视频推流，`maxSize` 固定为 0（不限制），其余流程与手机端
+     * NewDisplayCapture 完全一致。</p>
+     */
+    private fun buildDisplayGeometry(
+        logicalWidth: Int,
+        logicalHeight: Int,
+        rotation: Int
+    ): DisplayGeometry {
+        val logicalSize = Size(logicalWidth.coerceAtLeast(1), logicalHeight.coerceAtLeast(1))
+        val filter = VideoFilter(logicalSize)
+        filter.addOrientation(rotation, false, Orientation.Orient0)
+        filter.addAngle(0.0)
+
+        var videoSize = filter.outputSize
+        if (!videoSize.isMultipleOf8()) {
+            videoSize = videoSize.round8()
+            filter.addResize(videoSize)
+        }
+        val eventTransform = filter.inverseTransform ?: AffineMatrix.IDENTITY
+
+        // physicalSize：rotation 90/270 时逻辑宽高与 buffer 宽高互换。
+        // displayInfo 的 logicalWidth/Height 已是 rotation 后的逻辑尺寸，因此
+        // 这里直接按 rotation 奇偶反推 physical buffer，与 NewDisplayCapture
+        // prepare() 最终的 physicalSize 公式一致。
+        val physicalSize = if (rotation % 2 == 0) logicalSize else logicalSize.rotate()
+
+        val displayFilter = VideoFilter(physicalSize)
+        displayFilter.addRotation(rotation)
+        val displayRotationMatrix = displayFilter.inverseTransform ?: AffineMatrix.IDENTITY
+        val transform = AffineMatrix.multiplyAll(displayRotationMatrix, eventTransform)
+            ?: AffineMatrix.IDENTITY
+
+        return DisplayGeometry(
+            logicalWidth = logicalSize.width,
+            logicalHeight = logicalSize.height,
+            rotation = rotation,
+            physicalWidth = physicalSize.width,
+            physicalHeight = physicalSize.height,
+            contentWidth = videoSize.width,
+            contentHeight = videoSize.height,
+            displayTransform = transform
+        )
+    }
+
+    private fun applyDisplayGeometry(geometry: DisplayGeometry) {
+        displayWidth = geometry.logicalWidth
+        displayHeight = geometry.logicalHeight
+        displayRotation = geometry.rotation
+        physicalWidth = geometry.physicalWidth
+        physicalHeight = geometry.physicalHeight
+        contentWidth = geometry.contentWidth
+        contentHeight = geometry.contentHeight
+        displayTransform = geometry.displayTransform
+    }
+
+    /** 窗口输出 UV → 逻辑画面 UV 的 contain 映射（与 GL user_matrix 同源）。 */
+    private fun windowFitMatrix(
+        contentWidth: Int,
+        contentHeight: Int,
+        outputWidth: Int,
+        outputHeight: Int
+    ): AffineMatrix {
+        if (contentWidth <= 0 || contentHeight <= 0 ||
+            outputWidth <= 0 || outputHeight <= 0
+        ) {
+            return AffineMatrix.IDENTITY
+        }
+        val scale = min(
+            outputWidth.toDouble() / contentWidth,
+            outputHeight.toDouble() / contentHeight
+        )
+        val fittedWidth = contentWidth * scale
+        val fittedHeight = contentHeight * scale
+        val dx = (outputWidth - fittedWidth) / 2.0
+        val dy = (outputHeight - fittedHeight) / 2.0
+        // x' = x × W/cw - dx/cw；y' = y × H/ch - dy/ch。
+        return AffineMatrix(
+            outputWidth / fittedWidth,
+            0.0,
+            0.0,
+            outputHeight / fittedHeight,
+            -dx / fittedWidth,
+            -dy / fittedHeight
+        )
+    }
+
+    private fun buildRenderMapping(outputWidth: Int, outputHeight: Int): WindowRenderMapping {
+        val fit = windowFitMatrix(contentWidth, contentHeight, outputWidth, outputHeight)
+        val userMatrix = displayTransform.multiply(fit) ?: fit
+        return WindowRenderMapping(
+            inputWidth = physicalWidth.coerceAtLeast(1),
+            inputHeight = physicalHeight.coerceAtLeast(1),
+            contentWidth = contentWidth.coerceAtLeast(1),
+            contentHeight = contentHeight.coerceAtLeast(1),
+            outputWidth = outputWidth,
+            outputHeight = outputHeight,
+            displayTransform = displayTransform,
+            userMatrix = userMatrix.to4x4()
+        )
     }
 
     // ------------------------------------------------------------------ 生命周期
@@ -289,6 +487,10 @@ class WindowDisplayController(
             return
         }
         resizeVirtualDisplay(width, height)
+        // 调整尺寸期间可能错过 displayInfo 变化，结束后再校准一次显示几何。
+        if (virtualDisplayDisplayId > 0) {
+            scheduleDisplayOrientationCheck(RESIZE_SETTLE_MS)
+        }
         if (virtualDisplayDisplayId > 0 && isAppRunning()) {
             binding.appTexture.visibility = View.VISIBLE
         }
@@ -389,30 +591,34 @@ class WindowDisplayController(
     fun createVirtualDisplay() {
         if (creatingVirtualDisplay || virtualDisplayDisplayId > 0) return
         val displaySurface = outputSurface ?: return
-        val targetWidth = if (hostWidth > 0) hostWidth else hostView.width
-        val targetHeight = if (hostHeight > 0) hostHeight else hostView.height
-        if (targetWidth <= 0 || targetHeight <= 0) return
-        val oldWidth = displayWidth
-        val oldHeight = displayHeight
-        displayWidth = targetWidth
-        displayHeight = targetHeight
+        val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
+        val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
+        if (outputWidth <= 0 || outputHeight <= 0) return
+        // 输入以主流手机高度 2400 / 450dpi 为基准，宽度按窗口比例计算
+        // （NewDisplayCapture.prepare）；新建虚拟屏 rotation=0，physicalSize 与
+        // displaySize 相同，APP 在手机尺寸视口内排版后映射到窗口。
+        val (logicalWidth, logicalHeight) = resolveDisplaySize(outputWidth, outputHeight)
+        if (logicalWidth <= 0 || logicalHeight <= 0) return
+        val geometry = buildDisplayGeometry(logicalWidth, logicalHeight, 0)
+        applyDisplayGeometry(geometry)
+        virtualDisplayDensity = PHONE_DENSITY_DPI
+        createdHostWidth = outputWidth
+        createdHostHeight = outputHeight
+        lastDisplayResizeAt = SystemClock.elapsedRealtime()
         updateSurfaceBufferSize()
-        virtualDisplayDensity = displayDensityDpi(targetWidth, targetHeight)
-        val width = targetWidth
-        val height = targetHeight
-        val density = virtualDisplayDensity
         val name = "MyCarDesk-window-${hashCode()}"
 
         // 每个窗口一个 GL 渲染器：superServer 创建的虚拟屏写入渲染器的
-        // SurfaceTexture，GL 线程将其渲染到 TextureView 并计算 roiHash。
+        // SurfaceTexture（physicalSize），GL 按 NewDisplayCapture 的
+        // displayTransform 旋正后 contain 映射到窗口 TextureView。
         val activeRenderer = renderer ?: createRenderer().also { renderer = it }
         activeRenderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
         activeRenderer.setFirstFrameListener { notifyFrame() }
         val currentListener = orderHashListener
+        val mapping = buildRenderMapping(outputWidth, outputHeight)
         val glInputSurface = activeRenderer.start(
             displaySurface,
-            width,
-            height,
+            mapping,
             currentListener?.let { callback -> toGlListener(callback) }
         )
         val surface: Surface
@@ -439,7 +645,8 @@ class WindowDisplayController(
             val displayId = runCatching {
                 UserServiceClient.createVirtualDisplay(
                     context,
-                    name, width, height, density, surface
+                    name, geometry.logicalWidth, geometry.logicalHeight,
+                    virtualDisplayDensity, surface
                 )
             }.onFailure {
                 Log.w(TAG, "UserService createVirtualDisplay failed ", it)
@@ -455,10 +662,10 @@ class WindowDisplayController(
                     createdDisplayId = createdDisplayId,
                     displaySurface = displaySurface,
                     name = name,
-                    width = width,
-                    height = height,
-                    oldWidth = oldWidth,
-                    oldHeight = oldHeight
+                    width = geometry.logicalWidth,
+                    height = geometry.logicalHeight,
+                    hostWidthAtCreate = createdHostWidth,
+                    hostHeightAtCreate = createdHostHeight
                 )
             }
         }
@@ -471,8 +678,8 @@ class WindowDisplayController(
         name: String,
         width: Int,
         height: Int,
-        oldWidth: Int,
-        oldHeight: Int
+        hostWidthAtCreate: Int,
+        hostHeightAtCreate: Int
     ) {
         // 必须先判断 generation：旧任务的回调不能把新任务刚设置的
         // creatingVirtualDisplay 清成 false，否则启动重试会误判为“没有
@@ -523,36 +730,79 @@ class WindowDisplayController(
         surfaceRecreateRetryCount = 0
         virtualDisplayDisplayId = createdDisplayId
         updateSurfaceBufferSize()
+        // 创建期间窗口尺寸可能已经变化（排队等待超时 / 转场），按最新窗口方向
+        // 同步一次 GL 映射；输入手机屏尺寸只跟横竖屏方向有关。
         val currentWidth = if (hostWidth > 0) hostWidth else hostView.width
         val currentHeight = if (hostHeight > 0) hostHeight else hostView.height
         if (currentWidth > 0 && currentHeight > 0 &&
-            (currentWidth != width || currentHeight != height)
+            (currentWidth != hostWidthAtCreate || currentHeight != hostHeightAtCreate)
         ) {
             resizeVirtualDisplay(currentWidth, currentHeight)
         }
         AppLog.logI(
             "AppWindowHostView 创建虚拟屏成功 name=$name ${width}x$height " +
-                    "displayId=$createdDisplayId"
+                    "dpi=$virtualDisplayDensity displayId=$createdDisplayId " +
+                    "window=${currentWidth}x$currentHeight " +
+                    "physical=${physicalWidth}x$physicalHeight " +
+                    "content=${contentWidth}x$contentHeight " +
+                    "rotation=$displayRotation transform=$displayTransform " +
+                    "phoneRef=${PHONE_PORTRAIT_WIDTH}x${PHONE_PORTRAIT_HEIGHT}" +
+                    "@$PHONE_DENSITY_DPI"
         )
         scheduleDisplayOrientationCheck()
-        notifyDisplaySizeChanged(oldWidth, oldHeight, width, height)
         callbacks.onDisplayCreated(createdDisplayId, width, height)
     }
 
+    /**
+     * 窗口尺寸 / 宽高比变化：按 CarPhoneExtention prepare 的窗口比例公式重新
+     * 计算输入宽高，并同步 GL 映射；宽高真正变化时调用 `VirtualDisplay.resize()`。
+     *
+     * <p>输入基准是主流手机（高度 2400 / 450dpi），宽度随窗口宽度变化。拖宽
+     * 窗口时 APP 视口变宽、字号物理尺寸不变；应用横屏时窗口板把卡片切成横屏，
+     * 输入按新的窗口比例重新计算（通常为 2400×height）。窗口拖动期间由上层
+     * `setResizeDeferred(true)` 抑制，松手后一次性处理。</p>
+     */
     fun resizeVirtualDisplay(width: Int, height: Int) {
         if (isResizeDeferred || width <= 0 || height <= 0) return
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
+        val (targetWidth, targetHeight) = resolveDisplaySize(width, height)
+        if (targetWidth <= 0 || targetHeight <= 0) return
         val oldWidth = displayWidth
         val oldHeight = displayHeight
-        displayWidth = width
-        displayHeight = height
+        val changed = targetWidth != oldWidth || targetHeight != oldHeight
+        virtualDisplayDensity = PHONE_DENSITY_DPI
+
+        if (changed) {
+            // 与 NewDisplayCapture 相同：resize 传逻辑尺寸；随后由
+            // checkDisplayOrientation() 读取实际 rotation 并重建 displayTransform。
+            val geometry = buildDisplayGeometry(targetWidth, targetHeight, 0)
+            applyDisplayGeometry(geometry)
+            lastDisplayResizeAt = SystemClock.elapsedRealtime()
+            UserServiceClient.resizeVirtualDisplay(
+                displayId,
+                targetWidth,
+                targetHeight,
+                virtualDisplayDensity
+            )
+            callbacks.onDisplayResized(displayId, targetWidth, targetHeight)
+            notifyDisplaySizeChanged(oldWidth, oldHeight, targetWidth, targetHeight)
+            AppLog.logI(
+                "AppWindowHostView 虚拟屏尺寸变化 ${oldWidth}x$oldHeight -> " +
+                        "${targetWidth}x$targetHeight window=${width}x$height " +
+                        "dpi=$virtualDisplayDensity"
+            )
+            scheduleDisplayOrientationCheck(RESIZE_SETTLE_MS)
+        } else if (physicalWidth <= 0 || contentWidth <= 0) {
+            // 极少见：创建回调丢失几何信息时按当前逻辑尺寸补一次。
+            val geometry = buildDisplayGeometry(
+                targetWidth, targetHeight, displayRotation
+            )
+            applyDisplayGeometry(geometry)
+        }
+
         updateSurfaceBufferSize()
-        renderer?.resize(width, height)
-        virtualDisplayDensity = displayDensityDpi(width, height)
-        UserServiceClient.resizeVirtualDisplay(displayId, width, height, virtualDisplayDensity)
-        callbacks.onDisplayResized(displayId, width, height)
-        notifyDisplaySizeChanged(oldWidth, oldHeight, width, height)
+        renderer?.resize(buildRenderMapping(width, height))
     }
 
     /** 虚拟屏尺寸真正变化后，通知上层重置该窗口的识别逻辑。 */
@@ -575,8 +825,18 @@ class WindowDisplayController(
      * 已销毁的 Surface 合成，窗口表现为黑屏，最后被启动校验误判为失败。</p>
      */
     private fun rebindOutputSurface(newSurface: Surface, displayId: Int) {
-        val width = if (displayWidth > 0) displayWidth else hostWidth
-        val height = if (displayHeight > 0) displayHeight else hostHeight
+        val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
+        val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
+        if (physicalWidth <= 0 || physicalHeight <= 0 ||
+            contentWidth <= 0 || contentHeight <= 0
+        ) {
+            val (logicalWidth, logicalHeight) = resolveDisplaySize(outputWidth, outputHeight)
+            if (logicalWidth > 0 && logicalHeight > 0) {
+                applyDisplayGeometry(
+                    buildDisplayGeometry(logicalWidth, logicalHeight, displayRotation)
+                )
+            }
+        }
         val oldSurface = outputSurface
         renderer?.stop()
         renderer = null
@@ -585,7 +845,7 @@ class WindowDisplayController(
         updateSurfaceBufferSize()
         if (oldSurface !== newSurface) oldSurface?.release()
 
-        if (width <= 0 || height <= 0) {
+        if (outputWidth <= 0 || outputHeight <= 0) {
             UserServiceClient.setVirtualDisplaySurface(displayId, newSurface)
             return
         }
@@ -594,8 +854,13 @@ class WindowDisplayController(
         val newRenderer = createRenderer()
         newRenderer.setRoi(hashRoiLeft, hashRoiTop, hashRoiRight, hashRoiBottom)
         newRenderer.setFirstFrameListener { notifyFrame() }
+        val mapping = buildRenderMapping(outputWidth, outputHeight)
         val glInputSurface = runCatching {
-            newRenderer.start(newSurface, width, height, listener)
+            newRenderer.start(
+                newSurface,
+                mapping,
+                listener
+            )
         }.onFailure {
             Log.w(TAG, "Unable to restart GL renderer for new surface", it)
         }.getOrNull()
@@ -611,7 +876,10 @@ class WindowDisplayController(
         }
         AppLog.logI(
             "AppWindowHostView 已重新绑定 TextureView Surface displayId=$displayId " +
-                    "${width}x$height gl=${glInputSurface != null}"
+                    "input=${mapping.inputWidth}x${mapping.inputHeight} " +
+                    "content=${mapping.contentWidth}x${mapping.contentHeight} " +
+                    "output=${outputWidth}x$outputHeight rotation=$displayRotation " +
+                    "gl=${glInputSurface != null}"
         )
     }
 
@@ -640,6 +908,12 @@ class WindowDisplayController(
         virtualDisplayDensity = 0
         displayWidth = 0
         displayHeight = 0
+        displayRotation = 0
+        physicalWidth = 0
+        physicalHeight = 0
+        contentWidth = 0
+        contentHeight = 0
+        displayTransform = AffineMatrix.IDENTITY
         firstFrameListener = null
         frameSeenSinceReset = false
         cancelOrientationCheck()
@@ -662,6 +936,12 @@ class WindowDisplayController(
         displayWidth = 0
         displayHeight = 0
         virtualDisplayDensity = 0
+        displayRotation = 0
+        physicalWidth = 0
+        physicalHeight = 0
+        contentWidth = 0
+        contentHeight = 0
+        displayTransform = AffineMatrix.IDENTITY
         firstFrameListener = null
         frameSeenSinceReset = false
         cancelOrientationCheck()
@@ -683,96 +963,54 @@ class WindowDisplayController(
     }
 
     /**
-     * 虚拟屏密度（dpi）决定窗口内 APP 的物理字号。
-     *
-     * <p>以最窄窗口（[WindowLayoutSpec.MIN_WIDTH_RATIO] × 行高）保持
-     * [TARGET_WINDOW_WIDTH_DP] 手机逻辑宽度计算基础密度，保证窄窗口字号不变。
-     * 窗口宽度从最窄拖到最宽时，字号按宽度进度适度放大，最多放大
-     * [MAX_FONT_GROWTH_SCALE] 倍；剩余宽度用于增加 APP 逻辑宽度、展示更多内容。
-     * 这样既能让宽窗口的字号略大一些，又不会像之前那样跟着宽度成比例膨胀。</p>
-     *
-     * <p>横向窗口的宽度是按竖屏宽度倒置计算出来的，这里反向换算回竖屏宽度后再
-     * 计算字号比例，保证横竖屏切换前后的字号连续，不会突然跳变。</p>
+     * TextureView 的输出 buffer 始终跟窗口像素尺寸；虚拟屏画面由 GL 渲染器按
+     * 等比 contain 的纹理坐标矩阵（user_matrix）直接画满整个 buffer——顶点全屏
+     * 铺满 surface，宽高比不一致处由 shader 输出黑色（黑边），不经过 TextureView
+     * 变换矩阵。虚拟屏比例与窗口一致时黑边为 0。
      */
-    private fun displayDensityDpi(widthPx: Int, heightPx: Int): Int {
-        val densityDpi = context.resources.displayMetrics.densityDpi
-        if (heightPx <= 0) return densityDpi
-        val minWidthPx = heightPx * WindowLayoutSpec.MIN_WIDTH_RATIO
-        val maxWidthPx = heightPx * WindowLayoutSpec.MAX_WIDTH_RATIO
-        val baseDensityDpi = minWidthPx * 160f / TARGET_WINDOW_WIDTH_DP
-        // 横屏窗口宽度 = 行高² / 竖屏宽度，这里反推竖屏宽度，保证旋转前后字号连续。
-        val portraitWidthPx = if (widthPx <= heightPx) {
-            widthPx.toFloat()
-        } else {
-            heightPx.toFloat() * heightPx / widthPx
-        }
-        val growthProgress = if (maxWidthPx > minWidthPx) {
-            ((portraitWidthPx - minWidthPx) / (maxWidthPx - minWidthPx)).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val fontScale = 1f + growthProgress * (MAX_FONT_GROWTH_SCALE - 1f)
-        val displayDensityDpi = (baseDensityDpi * fontScale)
-            .roundToInt()
-            .coerceIn(
-                MIN_WINDOW_DENSITY_DPI,
-                MAX_WINDOW_DENSITY_DPI
-            )
-        AppLog.logI(
-            "AppWindowHostView displayDensityDpi=$displayDensityDpi " +
-                    "window=${widthPx}x$heightPx " +
-                    "font=${(fontScale * 100).roundToInt()}%"
-        )
-        return displayDensityDpi
-    }
-
     fun updateSurfaceBufferSize() {
-        val width = if (virtualDisplayDisplayId > 0) displayWidth else hostWidth
-        val height = if (virtualDisplayDisplayId > 0) displayHeight else hostHeight
-        if (width > 0 && height > 0) {
-            binding.appTexture.surfaceTexture?.setDefaultBufferSize(width, height)
+        if (hostWidth > 0 && hostHeight > 0) {
+            binding.appTexture.surfaceTexture?.setDefaultBufferSize(hostWidth, hostHeight)
         }
-        updateTextureTransform()
     }
 
-    private fun updateTextureTransform() {
-        if (displayWidth <= 0 || displayHeight <= 0 || hostWidth <= 0 || hostHeight <= 0) {
-            textureScale = 1f
-            textureOffsetX = 0f
-            textureOffsetY = 0f
-            binding.appTexture.setTransform(Matrix())
-            return
-        }
-        val pixelScale = maxOf(
-            hostWidth.toFloat() / displayWidth.toFloat(),
-            hostHeight.toFloat() / displayHeight.toFloat()
-        )
-        val dx = (hostWidth - displayWidth * pixelScale) / 2f
-        val dy = (hostHeight - displayHeight * pixelScale) / 2f
-        textureScale = pixelScale
-        textureOffsetX = dx
-        textureOffsetY = dy
-        // 默认情况下 TextureView 会把整个 surface 映射到 View，因此
-        // 该矩阵需要先抵消这种非等比拉伸，再应用
-        // 等比适配缩放。
-        val xScale = pixelScale * displayWidth.toFloat() / hostWidth.toFloat()
-        val yScale = pixelScale * displayHeight.toFloat() / hostHeight.toFloat()
-        binding.appTexture.setTransform(
-            Matrix().apply {
-                setScale(xScale, yScale)
-                postTranslate(dx, dy)
-            }
+    /** contain 缩放比：窗口像素 / 逻辑画面像素（<1 表示缩小，恒不放大）。 */
+    private fun containPixelScale(): Float {
+        if (contentWidth <= 0 || contentHeight <= 0) return 0f
+        return minOf(
+            hostWidth.toFloat() / contentWidth.toFloat(),
+            hostHeight.toFloat() / contentHeight.toFloat()
         )
     }
 
+    /**
+     * 触摸坐标从窗口像素逆映射到虚拟屏逻辑像素。
+     *
+     * <p>与 GL 渲染器的 contain 映射使用同一份几何（逻辑画面 = videoSize，
+     * 居中黑边偏移），再按 `displayWidth/contentWidth` 换算到应用实际看到的
+     * 逻辑分辨率，保证手指位置恒等于画面上的对应位置，且不受显示旋转影响。</p>
+     */
     fun transformToDisplay(event: MotionEvent): MotionEvent {
         val copy = MotionEvent.obtain(event)
-        if (textureScale != 1f || textureOffsetX != 0f || textureOffsetY != 0f) {
-            val matrix = Matrix().apply {
-                setScale(1f / textureScale, 1f / textureScale)
-                postTranslate(-textureOffsetX / textureScale, -textureOffsetY / textureScale)
+        if (contentWidth > 0 && contentHeight > 0 &&
+            displayWidth > 0 && displayHeight > 0 &&
+            hostWidth > 0 && hostHeight > 0
+        ) {
+            val scale = containPixelScale()
+            if (scale > 0f) {
+                val offsetX = (hostWidth - contentWidth * scale) / 2f
+                val offsetY = (hostHeight - contentHeight * scale) / 2f
+                val scaleX = displayWidth / (contentWidth * scale)
+                val scaleY = displayHeight / (contentHeight * scale)
+                if (scaleX != 1f || scaleY != 1f || offsetX != 0f || offsetY != 0f) {
+                    copy.transform(
+                        Matrix().apply {
+                            setScale(scaleX, scaleY)
+                            postTranslate(-offsetX * scaleX, -offsetY * scaleY)
+                        }
+                    )
+                }
             }
-            copy.transform(matrix)
         }
         return copy
     }
@@ -850,16 +1088,16 @@ class WindowDisplayController(
 
     /**
      * DisplayManager 可能连续回调多次（rotation、mode、HDR 等），
-     * 这里做一次短延迟合并，再读取当前 display 的逻辑宽高。
+     * 这里做一次短延迟合并，再读取当前 display 的逻辑宽高 / rotation。
      */
-    private fun scheduleDisplayOrientationCheck() {
+    private fun scheduleDisplayOrientationCheck(delayMs: Long = DISPLAY_ORIENTATION_DEBOUNCE_MS) {
         orientationCheckRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             orientationCheckRunnable = null
             checkDisplayOrientation()
         }
         orientationCheckRunnable = runnable
-        mainHandler.postDelayed(runnable, DISPLAY_ORIENTATION_DEBOUNCE_MS)
+        mainHandler.postDelayed(runnable, delayMs)
     }
 
     private fun cancelOrientationCheck() {
@@ -867,16 +1105,32 @@ class WindowDisplayController(
         orientationCheckRunnable = null
     }
 
+    /**
+     * 读取实际 displayInfo，按 NewDisplayCapture 重建显示几何（physicalSize /
+     * videoSize / displayTransform），并在横竖屏方向变化时通知窗口板。
+     */
     private fun checkDisplayOrientation() {
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
-        if (!isAppRunning() || creatingVirtualDisplay || isResizeDeferred) return
-        val displayInfo = UserServiceClient.getDisplayInfo(displayId)
+        if (creatingVirtualDisplay || isResizeDeferred) return
+
+        // resize 后短暂等待系统把新的逻辑尺寸 / rotation 稳定下来，避免用旧
+        // displayInfo 覆盖刚设置的几何。
+        val now = SystemClock.elapsedRealtime()
+        val sinceResize = now - lastDisplayResizeAt
+        if (sinceResize < RESIZE_SETTLE_MS) {
+            scheduleDisplayOrientationCheck(RESIZE_SETTLE_MS - sinceResize)
+            return
+        }
+
         var widthPixels = 0
         var heightPixels = 0
+        var rotation = 0
+        val displayInfo = UserServiceClient.getDisplayInfo(displayId)
         if (displayInfo != null) {
             widthPixels = displayInfo.displayWidth
             heightPixels = displayInfo.displayHeight
+            rotation = displayInfo.rotation
         } else {
             val display = displayManager.getDisplay(displayId) ?: return
             val metrics = DisplayMetrics()
@@ -884,18 +1138,57 @@ class WindowDisplayController(
             display.getRealMetrics(metrics)
             widthPixels = metrics.widthPixels
             heightPixels = metrics.heightPixels
+            rotation = display.rotation
         }
         if (widthPixels <= 0 || heightPixels <= 0) return
+
+        // 无论方向是否变化，都按实际 displayInfo 更新物理尺寸 / 显示旋转矩阵。
+        val oldWidth = displayWidth
+        val oldHeight = displayHeight
+        val oldRotation = displayRotation
+        val geometry = buildDisplayGeometry(widthPixels, heightPixels, rotation)
+        applyDisplayGeometry(geometry)
+        virtualDisplayDensity = PHONE_DENSITY_DPI
+        val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
+        val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
+        if (outputWidth > 0 && outputHeight > 0) {
+            renderer?.resize(buildRenderMapping(outputWidth, outputHeight))
+        }
+        if (oldWidth != widthPixels || oldHeight != heightPixels || oldRotation != rotation) {
+            AppLog.logI(
+                "AppWindowHostView 显示几何更新 displayId=$displayId " +
+                        "logical=${widthPixels}x$heightPixels rotation=$rotation " +
+                        "physical=${physicalWidth}x$physicalHeight " +
+                        "content=${contentWidth}x$contentHeight " +
+                        "old=${oldWidth}x$oldHeight/r$oldRotation"
+            )
+            notifyDisplaySizeChanged(oldWidth, oldHeight, widthPixels, heightPixels)
+        }
+
         if (widthPixels == heightPixels) return
+        if (!isAppRunning()) {
+            // 应用启动过程中就可能直接以横屏输出；启动完成前定时重试，避免
+            // 错过方向变化而停在“窗口竖屏、画面横屏”。
+            if (isAppRequested()) {
+                scheduleDisplayOrientationCheck(ORIENTATION_RETRY_MS)
+            }
+            return
+        }
         val landscape = widthPixels > heightPixels
         if (landscape == windowLandscape) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastOrientationChangeAt < ORIENTATION_CHANGE_COOLDOWN_MS) return
-        lastOrientationChangeAt = now
+        val now2 = SystemClock.elapsedRealtime()
+        if (now2 - lastOrientationChangeAt < ORIENTATION_CHANGE_COOLDOWN_MS) {
+            // 冷却期内不丢弃方向变化，稍后重试，避免停在“窗口竖屏、画面横屏”。
+            scheduleDisplayOrientationCheck(
+                ORIENTATION_CHANGE_COOLDOWN_MS - (now2 - lastOrientationChangeAt)
+            )
+            return
+        }
+        lastOrientationChangeAt = now2
         windowLandscape = landscape
         AppLog.logI(
             "AppWindowHostView DisplayManager 方向变化 landscape=$landscape " +
-                    "displayId=$displayId size=${widthPixels}x${heightPixels}"
+                    "displayId=$displayId size=${widthPixels}x$heightPixels rotation=$rotation"
         )
         callbackOrientationChanged(landscape)
     }
@@ -908,9 +1201,17 @@ class WindowDisplayController(
         const val TAG = "AppWindowHost"
         const val DISPLAY_ORIENTATION_DEBOUNCE_MS = 50L
         const val ORIENTATION_CHANGE_COOLDOWN_MS = 800L
-        const val TARGET_WINDOW_WIDTH_DP = 360f
-        const val MIN_WINDOW_DENSITY_DPI = 160
-        const val MAX_WINDOW_DENSITY_DPI = 420
+
+        /** resize 虚拟屏后等待系统稳定逻辑尺寸 / rotation 的时间。 */
+        const val RESIZE_SETTLE_MS = 250L
+
+        /** 应用启动中重试读取 displayInfo 的间隔。 */
+        const val ORIENTATION_RETRY_MS = 300L
+
+        /** 输入虚拟屏固定参考市场主流手机：1080×2400 / 450dpi。 */
+        const val PHONE_PORTRAIT_WIDTH = 1080
+        const val PHONE_PORTRAIT_HEIGHT = 2400
+        const val PHONE_DENSITY_DPI = 450
 
         /** 触摸速度补偿的目标密度：按主流手机（420dpi）的甩动手感对齐。 */
         const val REFERENCE_TOUCH_DENSITY_DPI = 420f
@@ -920,8 +1221,6 @@ class WindowDisplayController(
 
         /** 创建虚拟屏期间 TextureView Surface 被重建时，最多自动重建几次。 */
         const val MAX_SURFACE_RECREATE_RETRY = 2
-
-        /** 窗口从最窄拖到最宽时，字号最多放大的倍数。 */
-        const val MAX_FONT_GROWTH_SCALE = 1.3f
     }
+
 }
