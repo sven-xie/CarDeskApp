@@ -24,13 +24,18 @@ object VoiceKeyboardInput {
     private const val ACCESSIBILITY_READY_TIMEOUT_MS = 3_500L
     private const val ACCESSIBILITY_POLL_INTERVAL_MS = 80L
 
+    /** Unicode 标点符号：中英文逗号、句号、引号、括号、破折号等。 */
+    private val PUNCTUATION_REGEX = Regex("\\p{P}+")
+
     /**
      * 把 [text] 写入当前焦点输入框。
+     *
+     * 语音识别结果常带句读标点，写入前统一去掉，只保留文字 / 数字。
      *
      * @return 可直接用于语音播报 / 灵动岛展示的提示文案。
      */
     suspend fun submit(context: Context, text: String): String {
-        val content = text.trim()
+        val content = stripPunctuation(text)
         if (content.isEmpty()) return "请说出要输入的内容"
 
         // 无障碍树遍历、shell 剪贴板写入和按键注入都可能阻塞，统一放到 IO 线程，
@@ -62,4 +67,8 @@ object VoiceKeyboardInput {
             }
         }
     }
+
+    /** 去掉识别文本中的标点，并清理首尾空白；纯标点时返回空串。 */
+    private fun stripPunctuation(text: String): String =
+        PUNCTUATION_REGEX.replace(text, "").trim()
 }

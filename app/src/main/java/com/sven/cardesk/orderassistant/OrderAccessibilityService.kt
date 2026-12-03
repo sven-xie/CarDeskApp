@@ -329,10 +329,14 @@ class OrderAccessibilityService : AccessibilityService() {
     }
 
     private fun applySetText(node: AccessibilityNodeInfo, text: String): Boolean {
-        val existing = runCatching {
+        val rawExisting = runCatching {
             node.refresh()
             node.text?.toString().orEmpty()
         }.getOrDefault("")
+        val hint = runCatching { node.hintText?.toString().orEmpty() }.getOrDefault("")
+        // 输入框为空时，部分 ROM / 自定义输入框会把 hint（占位提示）当作 text 返回，
+        // 直接拼接会把“请输入…”一起写进输入框；识别为 hint 时按没有已有内容处理。
+        val existing = if (hint.isNotBlank() && rawExisting.trim() == hint.trim()) "" else rawExisting
         // 输入框有光标 / 选中文本时按光标位置插入（与键盘输入一致），否则追加到末尾。
         // 密码框读回的是掩码，不能拼接，直接写入本次内容。
         val isPassword = runCatching { node.isPassword }.getOrDefault(false)
