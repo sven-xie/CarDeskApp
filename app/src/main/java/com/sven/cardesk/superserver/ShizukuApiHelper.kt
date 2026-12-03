@@ -355,12 +355,30 @@ object ShizukuApiHelper {
     }
 
     /**
-     * 向指定 display 注入 KEYCODE_PASTE。
+     * 语音“键盘输入”：在 shell 进程执行 adb `input` 命令。
      *
-     * 对应 CarPhoneExtention 的 `input keyevent 279`：Flutter、WebView 以及
-     * 无障碍树不完整的输入框，直接粘贴剪贴板内容比 ACTION_SET_TEXT 更通用。
-     * 调用方应保证剪贴板已经写入，并在后台线程执行（内部会 sleep 20ms）。
+     * 完全复用 CarPhoneExtention 的 NEW_PARAM_CAR_IME_INPUT 方案：
+     * - ASCII：`input -d <displayId> text <text>`；
+     * - 字符串：写剪贴板 + `input -d <displayId> keyevent 279`；
+     * - 纯按键：`input -d <displayId> keyevent <keyCode>`。
+     *
+     * 命令由 UserService 的单线程队列串行执行，保证多段内容按顺序输入。
      */
+    fun keyboardInput(
+        context: Context,
+        text: String,
+        keyCode: Int,
+        displayId: Int
+    ): Boolean {
+        if (displayId < 0) return false
+        val queued = UserServiceClient.keyboardInput(context, text, keyCode, displayId)
+        AppLog.logI(
+            "ShizukuApiHelper keyboardInput displayId=$displayId keyCode=$keyCode " +
+                    "length=${text.length} queued=$queued"
+        )
+        return queued
+    }
+
     /**
      * 指定 display 当前最上层 Activity，格式 `packageName/className`。
      *
@@ -369,27 +387,6 @@ object ShizukuApiHelper {
     fun getTopActivity(context: Context, displayId: Int): String? {
         if (displayId < 0) return null
         return UserServiceClient.getTopActivity(context, displayId)
-    }
-
-    fun pasteKey(displayId: Int): Boolean {
-        if (displayId < 0) return false
-        val now = SystemClock.uptimeMillis()
-        // 与 `input keyevent 279` 保持一致：键盘来源 + FLAG_FROM_SYSTEM。
-        val down = KeyEvent(
-            now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0,
-            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
-        )
-        val up = KeyEvent(
-            now, now + 20, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0,
-            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
-        )
-        val downOk = UserServiceClient.injectKey(down, displayId)
-        runCatching { Thread.sleep(20) }
-        val upOk = UserServiceClient.injectKey(up, displayId)
-        AppLog.logI(
-            "ShizukuApiHelper pasteKey displayId=$displayId down=$downOk up=$upOk"
-        )
-        return downOk || upOk
     }
 
     // ------------------------------------------------------------------

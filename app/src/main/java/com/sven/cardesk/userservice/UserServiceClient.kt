@@ -21,7 +21,7 @@ import com.sven.cardesk.superserver.MySuperServerClient.getRemoteService
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 7
+    private const val USER_SERVICE_VERSION = 8
 
     private val lock = Any()
 
@@ -188,6 +188,25 @@ object UserServiceClient {
             userService.setClipboardText(text)
         }.onFailure {
             AppLog.logW("$TAG setClipboardText error: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 通过 superServer shell 进程执行 adb `input` 命令。
+     *
+     * 命令在 UserService 内单线程串行执行，调用只负责入队。
+     */
+    fun keyboardInput(
+        context: Context,
+        text: String,
+        keyCode: Int,
+        displayId: Int
+    ): Boolean {
+        val userService = bind(context) ?: return false
+        return runCatching {
+            userService.keyboardInput(text, keyCode, displayId)
+        }.onFailure {
+            AppLog.logW("$TAG keyboardInput error: ${it.message}")
         }.getOrDefault(false)
     }
 

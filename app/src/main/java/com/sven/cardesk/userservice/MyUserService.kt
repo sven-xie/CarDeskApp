@@ -22,6 +22,8 @@ import com.sven.cardesk.userservice.scrcpy.DisplayManager
 import rikka.hidden.compat.ActivityManagerApis
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * APP 定义的 UserService 实现。
@@ -38,9 +40,22 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 7
+        const val SERVICE_IMPL_VERSION = 8
 
         const val TASK_QUERY_MAX = 30
+
+        /** CarPhoneExtention 的字符 / 数字输入分支（shell `input text`）。 */
+        const val KEYCODE_INPUT_TEXT = -2
+    }
+
+    /**
+     * 语音键盘输入专用单线程队列。
+     *
+     * shell `input` 命令本身会阻塞到注入完成；多段文本 / 数字必须严格按提交顺序
+     * 执行，否则 adb 命令并发时会交错，导致输入框里的字符顺序错乱或丢失。
+     */
+    private val keyboardExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VoiceKeyboardInput").apply { isDaemon = true }
     }
 
     init {
@@ -173,6 +188,72 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         return UserTouchHelper.injectInputEvent(event, displayId)
     }
 
+    /**
+     * 语音“键盘输入”：按 CarPhoneExtention 的 NEW_PARAM_CAR_IME_INPUT 方式，
+     * 在 shell 进程执行 adb `input` 命令。
+     *
+     * 所有命令进入单线程队列串行执行，保证多段文本 / 数字按提交顺序完整输入。
+     * Binder 调用只负责入队，不阻塞 APP 主流程。
+     */
+    override fun keyboardInput(text: String?, keyCode: Int, displayId: Int): Boolean {
+//        if (displayId < 0) return false
+        val content = text.orEmpty()
+        if (content.isEmpty() && keyCode < 0) return false
+
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService keyboardInput enqueue textLength=${content.length} " +
+                    "keyCode=$keyCode displayId=$displayId"
+        )
+        keyboardExecutor.execute {
+            try {
+                when {
+                    // 键盘上的单个字符
+                    content.isNotEmpty() &&
+                            keyCode == KEYCODE_INPUT_TEXT &&
+                            isAsciiInput(content) -> {
+                        val result = execShell(
+                            "input text ${shellQuote(content)}"
+                        )
+                        UserMyLogUtils.logI(
+                            TAG,
+                            "MyUserService keyboardInput inputText result=$result"
+                        )
+                    }
+                    // 一整串字符串
+                    content.isNotEmpty() -> {
+                        // 中文等无法用 KeyCharacterMap 还原的字符串：
+                        // 写剪贴板后发送 KEYCODE_PASTE（279）。
+                        setClipboardText(content)
+                        val result = execShell("input keyevent 279")
+                        UserMyLogUtils.logI(
+                            TAG,
+                            "MyUserService keyboardInput paste result=$result"
+                        )
+                    }
+                    // 功能按钮；比如返回 首页 多任务
+                    keyCode >= 0 -> {
+                        val result = execShell("input keyevent $keyCode")
+                        UserMyLogUtils.logI(
+                            TAG,
+                            "MyUserService keyboardInput keyevent result=$result"
+                        )
+                    }
+                }
+            } catch (throwable: Throwable) {
+                UserMyLogUtils.logI(TAG, "MyUserService keyboardInput error", throwable)
+            }
+        }
+        return true
+    }
+
+    private fun isAsciiInput(text: String): Boolean =
+        text.isNotEmpty() && text.all { it.code in 0x20..0x7E }
+
+    /** 单引号包裹 shell 参数，避免空格 / 特殊字符被 shell 拆开。 */
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
     override fun registerWindowApp(
         packageName: String?,
         userId: Int,
@@ -207,7 +288,16 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             manager.setPrimaryClip(
                 ClipData.newPlainText("cardesk_voice_input", text)
             )
-            UserMyLogUtils.logI(TAG, "MyUserService setClipboardText length=${text.length}")
+            // 读回校验只用于日志：shell 进程读剪贴板可能被 Android 10+
+            // 前台限制拦截，不能因此把已经写入成功的剪贴板判定为失败。
+            val readBack = runCatching {
+                manager.primaryClip?.getItemAt(0)?.text?.toString()
+            }.getOrNull()
+            UserMyLogUtils.logI(
+                TAG,
+                "MyUserService setClipboardText length=${text.length} " +
+                        "readBack=${readBack?.length ?: -1}"
+            )
             true
         } catch (throwable: Throwable) {
             UserMyLogUtils.logI(TAG, "MyUserService setClipboardText error", throwable)
@@ -293,6 +383,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     override fun destroy() {
         UserMyLogUtils.logI(TAG, "MyUserService destroy")
+        keyboardExecutor.shutdownNow()
         UserDisplayHelper.releaseAllDisplays()
     }
 }

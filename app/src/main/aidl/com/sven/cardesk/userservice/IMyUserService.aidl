@@ -86,4 +86,17 @@ interface IMyUserService {
      * 用于语音“打乘客电话”延迟判断是否已经进入拨号 / 通话 Activity，不依赖 OCR。
      */
     String getTopActivity(in int displayId) = 16;
+
+    /**
+     * 参考 CarPhoneExtention 的 NEW_PARAM_CAR_IME_INPUT，用 shell 的 adb `input`
+     * 命令向目标 display 输入文本，全部任务在 UserService 内单线程串行执行。
+     *
+     * text 非空：
+     * - keyCode == -2 且全为 ASCII：`input -d <displayId> text <text>`；
+     * - 其它：写剪贴板后 `input -d <displayId> keyevent 279`。
+     * text 为空且 keyCode >= 0：`input -d <displayId> keyevent <keyCode>`。
+     *
+     * @return 任务是否已成功加入输入队列。
+     */
+    boolean keyboardInput(in String text, in int keyCode, in int displayId) = 17;
 }

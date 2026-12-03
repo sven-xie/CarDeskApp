@@ -4,6 +4,7 @@ import android.content.Context
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAccessibilityService
+import com.sven.cardesk.superserver.ShizukuApiHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -12,17 +13,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 语音快捷指令“键盘输入”的文本注入。
  *
- * 识别到“键盘输入”后，把后面的内容写入目标 APP 当前获得焦点的输入框。
- * 中文无法通过 KeyEvent 直接输入，因此复用接单助手的无障碍服务：
- * 标准 EditText 用 ACTION_SET_TEXT，Flutter / WebView 等输入框用
- * shell 剪贴板 + ACTION_PASTE / KEYCODE_PASTE 兜底。
- * 无障碍服务未连接时先尝试自动开启，并在短时间等待系统完成绑定。
+ * 不再通过无障碍服务向输入框写文本。识别到“键盘输入”后，只使用无障碍服务
+ * 定位用户当前操作的显示器，真正的文本输入由 MySuperServer shell 进程执行
+ * CarPhoneExtention 同款 adb 命令：
+ * - 字符 / 数字：`input -d <displayId> text <text>`；
+ * - 字符串：写剪贴板 + `input -d <displayId> keyevent 279`。
+ *
+ * 所有命令进入 shell 进程的单线程队列，保证多段文本按顺序完整输入。
  */
 object VoiceKeyboardInput {
 
     /** 覆盖无障碍服务“已开启但未绑定”时 2.5s 的补偿重绑等待。 */
     private const val ACCESSIBILITY_READY_TIMEOUT_MS = 3_500L
     private const val ACCESSIBILITY_POLL_INTERVAL_MS = 80L
+
+    /** CarPhoneExtention 的 keyCode == -2：字符 / 数字，走 `input text`。 */
+    private const val KEYCODE_INPUT_TEXT = -2
+
+    /** 其它 keyCode（< 0）：字符串，写剪贴板后 `input keyevent 279`。 */
+    private const val KEYCODE_INPUT_STRING = -3
 
     /** Unicode 标点符号：中英文逗号、句号、引号、括号、破折号等。 */
     private val PUNCTUATION_REGEX = Regex("\\p{P}+")
@@ -38,8 +47,6 @@ object VoiceKeyboardInput {
         val content = stripPunctuation(text)
         if (content.isEmpty()) return "请说出要输入的内容"
 
-        // 无障碍树遍历、shell 剪贴板写入和按键注入都可能阻塞，统一放到 IO 线程，
-        // 避免语音助手在 THINKING 状态卡住主线程。
         return withContext(Dispatchers.IO) {
             var service = OrderAccessibilityService.instance
             if (service == null) {
@@ -53,20 +60,40 @@ object VoiceKeyboardInput {
                     instance
                 }
                 if (service == null) {
-                    AppLog.logW("VoiceKeyboardInput 无障碍服务未就绪，无法注入文本")
+                    AppLog.logW("VoiceKeyboardInput 无障碍服务未就绪，无法定位输入窗口")
                     return@withContext "键盘输入暂不可用，请稍后再试"
                 }
             }
 
-            if (service.setTextToFocusedInput(content)) {
-                AppLog.logI("VoiceKeyboardInput 语音键盘输入成功 length=${content.length}")
+            // 无障碍服务只用于定位目标显示器；不读写输入框内容。
+            val displayId = service.findInputDisplayId()
+//            if (displayId < 0) {
+//                AppLog.logW("VoiceKeyboardInput 未找到可输入的显示器")
+//                return@withContext "没有找到可输入的输入框，请先点击输入框"
+//            }
+
+            val keyCode = if (isAsciiInput(content)) {
+                KEYCODE_INPUT_TEXT
+            } else {
+                KEYCODE_INPUT_STRING
+            }
+            val queued = ShizukuApiHelper.keyboardInput(context, content, keyCode, displayId)
+            if (queued) {
+                AppLog.logI(
+                    "VoiceKeyboardInput adb 输入已入队 displayId=$displayId " +
+                            "keyCode=$keyCode length=${content.length}"
+                )
                 "已输入到输入框"
             } else {
-                AppLog.logW("VoiceKeyboardInput 未找到可输入的输入框")
-                "没有找到可输入的输入框，请先点击输入框"
+                AppLog.logW("VoiceKeyboardInput adb 输入入队失败 displayId=$displayId")
+                "键盘输入暂不可用，请稍后再试"
             }
         }
     }
+
+    /** `input text` 只能还原 ASCII 可打印字符。 */
+    private fun isAsciiInput(text: String): Boolean =
+        text.isNotEmpty() && text.all { it.code in 0x20..0x7E }
 
     /** 去掉识别文本中的标点，并清理首尾空白；纯标点时返回空串。 */
     private fun stripPunctuation(text: String): String =
