@@ -5,6 +5,7 @@ import android.os.Process
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.core.log.AppLog
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -33,10 +34,23 @@ internal object RootSuperServerManager {
     private const val RUN_SCRIPT = "$SERVER_DIR/run_superserver.sh"
     private const val CONFIG_FILE = "$SERVER_DIR/config.sh"
     private const val VERSION_FILE = "$SERVER_DIR/version"
+    private const val WATCHDOG_SCRIPT = "$SERVER_DIR/watchdog.sh"
     private const val LOG_DIR = "/storage/emulated/0/Android/data/com.sven.cardesk/files/log"
     private const val BOOT_SCRIPT = "/data/adb/service.d/mycardesk-superserver.sh"
+    private const val MODULE_MARKER = "/data/local/tmp/mycardesk_superserver_module"
 
     private val lock = Any()
+
+    /**
+     * 服务端是否由 Magisk 模块托管。
+     *
+     * <p>模块会把 superserver.jar / 看护脚本内置到 /data/adb/mycardesk，
+     * 并写入该标记。APP 检测到标记后只等待 Binder，不再用自己的 raw jar
+     * 覆盖模块服务端；这样 APP 可以随时卸载 / 重装，服务端始终可用。</p>
+     */
+    fun isModuleManaged(): Boolean {
+        return runCatching { File(MODULE_MARKER).exists() }.getOrDefault(false)
+    }
 
     @Volatile
     private var cachedJar: ByteArray? = null
@@ -54,6 +68,12 @@ internal object RootSuperServerManager {
      */
     fun ensureStarted(context: Context): Boolean {
         synchronized(lock) {
+            if (isModuleManaged()) {
+                // 模块内置模式：Jar 和脚本由 Magisk 模块维护，APP 不覆盖，
+                // 只在服务端确实没运行时尝试用 root 拉起看护脚本。
+                AppLog.logI("$TAG 检测到 Magisk 内置 MySuperServer，跳过 APP 部署")
+                return startSupervisor()
+            }
             if (!RootShell.isAvailable()) {
                 return false
             }
@@ -153,20 +173,30 @@ internal object RootSuperServerManager {
             appendLine("PKG=${context.packageName}")
             appendLine("TOKEN=${SuperServerConstants.BINDER_TOKEN}")
             appendLine("USER_ID=$userId")
-            appendLine("APP_UID=${Process.myUid()}")
+            // 固定 0：服务端按包名动态解析 APP 当前 UID。APP 卸载重装后
+            // UID 会变化，写死旧 UID 会导致 RemoteBinderSender 不再下发 Binder。
+            appendLine("APP_UID=0")
             appendLine("LOG_DIR=$LOG_DIR")
         }
     }
 
     private fun stopExistingSupervisor(): Boolean {
+        // 先杀掉所有旧 watchdog / supervisor，再清理锁和 MySuperServer。
+        // 不能只按 pidfile 杀：旧版本 supervisor 退出时会误删别人的 pidfile，
+        // 现场可能残留多个看护进程。
         val command = buildString {
-            append("P=$SERVER_DIR/supervisor.pid; ")
-            append("if [ -f \"\$P\" ]; then ")
-            append("OLD=\$(cat \"\$P\" 2>/dev/null); ")
-            append("[ -n \"\$OLD\" ] && kill \"\$OLD\" 2>/dev/null; ")
-            append("rm -f \"\$P\"; ")
-            append("fi; ")
-            append("killall MySuperServer 2>/dev/null; true")
+            append("for p in /proc/[0-9]*; do ")
+            append("c=\$(tr '\\0' ' ' < \"\$p/cmdline\" 2>/dev/null) || continue; ")
+            append("case \"\$c\" in ")
+            append("*\"/data/adb/mycardesk/run_superserver.sh\"*|")
+            append("*\"/data/adb/mycardesk/watchdog.sh\"*) ")
+            append("case \"\$c\" in *\" -c \"*) continue;; esac; ")
+            append("kill -9 \"\${p#/proc/}\" 2>/dev/null;; ")
+            append("esac; ")
+            append("done; ")
+            append("rm -rf $SERVER_DIR/watchdog.lock $SERVER_DIR/supervisor.lock; ")
+            append("rm -f $SERVER_DIR/watchdog.pid $SERVER_DIR/supervisor.pid; ")
+            append("killall -9 MySuperServer 2>/dev/null; true")
         }
         return RootShell.exec(command).success
     }
@@ -174,8 +204,17 @@ internal object RootSuperServerManager {
     private fun startSupervisor(): Boolean {
         // SKIP_BOOT_WAIT=1：APP 已经在前台，不必等 sys.boot_completed。
         // setsid + 重定向让看护进程脱离 su / APP，APP 退出后仍继续运行。
-        val command = "SKIP_BOOT_WAIT=1 setsid /system/bin/sh '$RUN_SCRIPT' " +
-                ">/dev/null 2>&1 </dev/null &"
+        // 优先启动 watchdog（如果模块已部署），由 watchdog 保证
+        // run_superserver.sh 和 app_process 常驻。
+        val command = buildString {
+            append("if [ -x '$WATCHDOG_SCRIPT' ]; then ")
+            append("SKIP_BOOT_WAIT=1 setsid /system/bin/sh '$WATCHDOG_SCRIPT' ")
+            append(">/dev/null 2>&1 </dev/null & ")
+            append("else ")
+            append("SKIP_BOOT_WAIT=1 setsid /system/bin/sh '$RUN_SCRIPT' ")
+            append(">/dev/null 2>&1 </dev/null & ")
+            append("fi")
+        }
         val result = RootShell.exec(command)
         if (!result.success) {
             AppLog.logW("$TAG 启动 root 看护脚本失败：${result.output.trim()}")
@@ -187,7 +226,11 @@ internal object RootSuperServerManager {
         #!/system/bin/sh
         # 由 MyCarDesk APP 安装：开机自动启动 MySuperServer root 看护进程。
         DIR=/data/adb/mycardesk
-        [ -f "${'$'}DIR/run_superserver.sh" ] || exit 0
-        setsid /system/bin/sh "${'$'}DIR/run_superserver.sh" >/dev/null 2>&1 &
+        if [ -x "${'$'}DIR/watchdog.sh" ]; then
+            setsid /system/bin/sh "${'$'}DIR/watchdog.sh" >/dev/null 2>&1 &
+        else
+            [ -f "${'$'}DIR/run_superserver.sh" ] || exit 0
+            setsid /system/bin/sh "${'$'}DIR/run_superserver.sh" >/dev/null 2>&1 &
+        fi
     """.trimIndent() + "\n"
 }

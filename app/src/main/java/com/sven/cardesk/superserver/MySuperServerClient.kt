@@ -153,6 +153,33 @@ object MySuperServerClient {
             val applicationContext = context.applicationContext
             appContext = applicationContext
 
+            // 0. Magisk 模块内置模式：服务端由开机 watchdog 拉起，APP 即使
+            //    没有 su 权限也能通过 ContentProvider 接收 Binder。APP 卸载 /
+            //    重装后，服务端会按包名识别新进程并重新下发 Binder。
+            if (RootSuperServerManager.isModuleManaged()) {
+                rootMode = true
+                if (isConnected()) {
+                    rootVersionSynced = true
+                    return true
+                }
+                AppLog.logI("$TAG 检测到 Magisk 内置 MySuperServer，等待 Binder 注册")
+                if (awaitBinder(timeoutMs)) {
+                    rootVersionSynced = true
+                    return true
+                }
+                // 服务端没起来时，再用 root 拉起模块的看护脚本；此路径不会
+                // 覆盖模块内置的 Jar。
+                AppLog.logW("$TAG 模块内置 MySuperServer 未连接，尝试 root 拉起看护脚本")
+                if (RootSuperServerManager.ensureStarted(applicationContext) &&
+                    awaitBinder(timeoutMs)
+                ) {
+                    rootVersionSynced = true
+                    return true
+                }
+                AppLog.logW("$TAG 模块内置 MySuperServer 等待超时")
+                return false
+            }
+
             // 1. root 常驻模式：服务端由 /data/adb/mycardesk 下的看护脚本
             //    或开机 service.d 启动，APP 只负责部署和等待 Binder 注册。
             //    APP 升级后首次调用会同步一次服务端 Jar 版本。

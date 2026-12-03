@@ -96,9 +96,6 @@ public final class RemoteBinderSender {
                 // 已有更新的进程事件，旧的重试链放弃。
                 return;
             }
-            if (pid > 0 && pid == sLastRegisteredPid) {
-                return;
-            }
             boolean success = MySuperServerHelper.tryRegisterBinder(
                     sService, sPackageName, sToken, sUserId);
             if (success) {
@@ -117,15 +114,24 @@ public final class RemoteBinderSender {
 
     private static boolean isTargetUid(int uid) {
         int appUid = sAppUid;
-        if (appUid > 0) {
-            return uid == appUid;
+        if (appUid > 0 && uid == appUid) {
+            return true;
         }
         if (sPackageName.isEmpty()) {
             return false;
         }
         try {
             List<String> packages = PackageManagerApis.getPackagesForUidNoThrow(uid);
-            return packages != null && packages.contains(sPackageName);
+            if (packages == null || !packages.contains(sPackageName)) {
+                return false;
+            }
+            // APP 卸载重装后 UID 可能变化。模块内置服务端会长期运行，
+            // 不能一直使用旧的 APP_UID，否则新进程永远收不到 Binder。
+            if (appUid != uid) {
+                sAppUid = uid;
+                MyLogUtils.logI(TAG + " APP uid 已更新：" + appUid + " -> " + uid);
+            }
+            return true;
         } catch (Throwable ignore) {
             return false;
         }
