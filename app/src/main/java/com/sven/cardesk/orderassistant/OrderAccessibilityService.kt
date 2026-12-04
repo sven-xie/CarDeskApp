@@ -186,10 +186,92 @@ class OrderAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * 在用户最后交互的 display 的焦点输入框上执行一次粘贴。
+     *
+     * <p>剪贴板由调用方写入（APP 进程即可，不需要 root）；粘贴动作由目标应用
+     * 自己执行，此时目标应用就是该 display 的焦点应用，Android 10+ 的“后台读取
+     * 剪贴板”限制不会生效。整条链路不依赖 MySuperServer / shell。</p>
+     *
+     * @return true 表示目标应用接受了 ACTION_PASTE。
+     */
+    fun pasteToFocusedInput(): Boolean {
+        val displayId = findInputDisplayId()
+        if (displayId < 0) {
+            AppLog.logW("OrderAccessibilityService pasteToFocusedInput 未找到输入显示器")
+            return false
+        }
+        val node = findFocusedEditableNode(displayId)
+        if (node == null) {
+            AppLog.logW("OrderAccessibilityService pasteToFocusedInput 未找到可编辑输入框 displayId=$displayId")
+            return false
+        }
+        return try {
+            if (!node.isFocused) {
+                runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+            }
+            val pasted = runCatching {
+                node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }.getOrDefault(false)
+            AppLog.logI(
+                "OrderAccessibilityService pasteToFocusedInput displayId=$displayId " +
+                        "pkg=${node.packageName} focused=${node.isFocused} pasted=$pasted"
+            )
+            pasted
+        } finally {
+            // API 33+ recycle() 是空操作，低版本仍需归还节点池。
+            runCatching { node.recycle() }
+        }
+    }
+
+    /** 在指定 display 的所有应用窗口（忽略输入法窗口）里找焦点可编辑输入框。 */
+    private fun findFocusedEditableNode(displayId: Int): AccessibilityNodeInfo? {
+        val windows = windowsOnAllDisplays().toWindowList(displayId)
+            .sortedByDescending { it.layer }
+        for (window in windows) {
+            if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val focused = runCatching {
+                root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            }.getOrNull()
+            val editable = when {
+                focused != null && focused.isEditable -> focused
+                else -> findFirstEditableNode(root)
+            }
+            if (editable != null) {
+                // editable 是独立节点，root / 非 editable 的焦点节点可以归还。
+                if (editable !== focused) runCatching { focused?.recycle() }
+                runCatching { root.recycle() }
+                return editable
+            }
+            runCatching { focused?.recycle() }
+            runCatching { root.recycle() }
+        }
+        return null
+    }
+
+    /** 广度优先查找可编辑且可见的子节点（WebView / Flutter 的焦点节点常是容器）。 */
+    private fun findFirstEditableNode(
+        root: AccessibilityNodeInfo,
+        maxDepth: Int = 8
+    ): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.add(root to 0)
+        while (queue.isNotEmpty()) {
+            val (node, depth) = queue.removeFirst()
+            if (node !== root && node.isEditable && node.isVisibleToUser) return node
+            if (depth >= maxDepth) continue
+            for (index in 0 until node.childCount) {
+                val child = runCatching { node.getChild(index) }.getOrNull() ?: continue
+                queue.add(child to depth + 1)
+            }
+        }
+        return null
+    }
+
     /** 在指定显示器里找该包名 layer 最大的窗口。 */
     @Suppress("DEPRECATION")
-    private fun findTopWindow(packageName: String, displayId: Int): AccessibilityWindowInfo? {
-        var top: AccessibilityWindowInfo? = null
+    private fun findTopWindow(packageName: String, displayId: Int): AccessibilityWindowInfo? {        var top: AccessibilityWindowInfo? = null
         var topLayer = Int.MIN_VALUE
         for (window in windowsOnAllDisplays().toWindowList(displayId)) {
             val root = runCatching { window.root }.getOrNull() ?: continue

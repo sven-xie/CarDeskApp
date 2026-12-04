@@ -1,12 +1,11 @@
 package com.sven.cardesk.userservice
 
 import android.app.ActivityOptions
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
 import android.os.Build
+import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -40,7 +39,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 8
+        const val SERVICE_IMPL_VERSION = 13
 
         const val TASK_QUERY_MAX = 30
 
@@ -69,12 +68,26 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     private var appBinder: IBinder? = null
 
+    /** 目标 APP 所在 user（多用户设备上 shell 进程默认在 user 0）。 */
+    @Volatile
+    private var targetUserId: Int = 0
+
     private val appDeathRecipient = IBinder.DeathRecipient {
         UserMyLogUtils.logI(TAG, "MyUserService APP binder died, releasing all virtual displays")
         UserDisplayHelper.releaseAllDisplays()
     }
 
     override fun attachAppBinder(appBinder: IBinder?) {
+        // 这是 APP 通过 Binder 调进来的：用调用方 uid 确定剪贴板所属 user。
+        runCatching {
+            val callingUid = Binder.getCallingUid()
+            // UserHandle.getUserId 在公开 SDK 里不可见；uid / 100000 即 user id。
+            targetUserId = callingUid / 100000
+            UserMyLogUtils.logI(
+                TAG,
+                "MyUserService attachAppBinder callingUid=$callingUid targetUserId=$targetUserId"
+            )
+        }
         runCatching { this.appBinder?.unlinkToDeath(appDeathRecipient, 0) }
         this.appBinder = appBinder
         runCatching { appBinder?.linkToDeath(appDeathRecipient, 0) }
@@ -202,18 +215,21 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
         UserMyLogUtils.logI(
             TAG,
-            "MyUserService keyboardInput enqueue textLength=${content.length} " +
+            "MyUserService keyboardInput enqueue content=$content " +
                     "keyCode=$keyCode displayId=$displayId"
         )
         keyboardExecutor.execute {
             try {
+                // `input` 默认注入到主屏；虚拟屏窗口必须显式带 -d，
+                // 否则文字 / 粘贴键会落到桌面而不是窗口里的应用。
+                val displayArg = if (displayId >= 0) "-d $displayId " else ""
                 when {
                     // 键盘上的单个字符
                     content.isNotEmpty() &&
                             keyCode == KEYCODE_INPUT_TEXT &&
                             isAsciiInput(content) -> {
                         val result = execShell(
-                            "input text ${shellQuote(content)}"
+                            "input ${displayArg}text ${shellQuote(content)}"
                         )
                         UserMyLogUtils.logI(
                             TAG,
@@ -224,8 +240,16 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
                     content.isNotEmpty() -> {
                         // 中文等无法用 KeyCharacterMap 还原的字符串：
                         // 写剪贴板后发送 KEYCODE_PASTE（279）。
-                        setClipboardText(content)
-                        val result = execShell("input keyevent 279")
+                        if (!setClipboardText(content)) {
+                            // 剪贴板没写成功就不要再发粘贴键，否则会把旧内容
+                            // 粘进输入框；交给 APP 侧的无障碍粘贴路径兜底。
+                            UserMyLogUtils.logI(
+                                TAG,
+                                "MyUserService keyboardInput clipboard failed, skip paste"
+                            )
+                            return@execute
+                        }
+                        val result = execShell("input ${displayArg}keyevent 279")
                         UserMyLogUtils.logI(
                             TAG,
                             "MyUserService keyboardInput paste result=$result"
@@ -233,7 +257,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
                     }
                     // 功能按钮；比如返回 首页 多任务
                     keyCode >= 0 -> {
-                        val result = execShell("input keyevent $keyCode")
+                        val result = execShell("input ${displayArg}keyevent $keyCode")
                         UserMyLogUtils.logI(
                             TAG,
                             "MyUserService keyboardInput keyevent result=$result"
@@ -273,37 +297,13 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     }
 
     /**
-     * 在 shell 进程中写入系统剪贴板。
+     * 写入系统剪贴板（语音“键盘输入”的粘贴依赖它）。
      *
-     * 语音“键盘输入”对 Flutter / WebView 输入框无法使用 ACTION_SET_TEXT，
-     * 需要客户端执行 ACTION_PASTE / 注入 KEYCODE_PASTE。APP 进程在虚拟屏键盘
-     * 弹出时会主动放弃焦点，Android 10+ 会拒绝其访问剪贴板，因此改由 shell 进程写入，
-     * 与 CarPhoneExtention 的 adbServer ClipboardManager 做法一致。
+     * <p>具体实现集中在 [UserClipboardHelper]：IClipboard 反射调用、AIDL 参数
+     * 适配、shell / root 的读回策略都在那里维护，本类只负责转发。</p>
      */
-    override fun setClipboardText(text: String): Boolean {
-        val currentContext = context ?: return false
-        return try {
-            val manager = currentContext.getSystemService(ClipboardManager::class.java)
-                ?: return false
-            manager.setPrimaryClip(
-                ClipData.newPlainText("cardesk_voice_input", text)
-            )
-            // 读回校验只用于日志：shell 进程读剪贴板可能被 Android 10+
-            // 前台限制拦截，不能因此把已经写入成功的剪贴板判定为失败。
-            val readBack = runCatching {
-                manager.primaryClip?.getItemAt(0)?.text?.toString()
-            }.getOrNull()
-            UserMyLogUtils.logI(
-                TAG,
-                "MyUserService setClipboardText length=${text.length} " +
-                        "readBack=${readBack?.length ?: -1}"
-            )
-            true
-        } catch (throwable: Throwable) {
-            UserMyLogUtils.logI(TAG, "MyUserService setClipboardText error", throwable)
-            false
-        }
-    }
+    override fun setClipboardText(text: String): Boolean =
+        UserClipboardHelper.write(context, text, targetUserId)
 
     /**
      * 指定 display 当前最上层 Activity，格式 `packageName/className`。

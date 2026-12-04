@@ -1,8 +1,6 @@
 package com.sven.cardesk.superserver
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -16,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.AppClipboard
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.superserver.touch.Pointer
 import com.sven.cardesk.superserver.touch.PointersState
@@ -331,27 +330,22 @@ object ShizukuApiHelper {
     /**
      * 写入系统剪贴板。
      *
-     * 优先交给 MySuperServer 的 shell 进程写入，避免 APP 在虚拟屏键盘弹出、
-     * 宿主窗口不可获焦时被 Android 10+ 的剪贴板前台限制拦截；shell 不可用时
-     * 再退回 APP 进程并读回校验，避免把旧剪贴板内容粘贴到目标输入框。
+     * <p>写入剪贴板没有焦点要求（Android 10+ 只限制后台读取），APP 进程直接写
+     * 即可，不依赖 root / MySuperServer；只有在个别 ROM 拦截 APP 进程写入时
+     * 才回退到 shell 进程。注意系统拒绝写入时 `setPrimaryClip` 不会抛异常，
+     * 因此不能用“读回内容”作为成功条件——后台读取本来就会被拦截。</p>
      */
     fun setClipboardText(context: Context, text: String): Boolean {
+        if (AppClipboard.writeText(context, text)) {
+            AppLog.logI("ShizukuApiHelper 剪贴板已由 APP 进程写入 length=${text.length}")
+            return true
+        }
         if (UserServiceClient.setClipboardText(context, text)) {
             AppLog.logI("ShizukuApiHelper 剪贴板已由 shell 写入 length=${text.length}")
             return true
         }
-        val localOk = runCatching {
-            val manager = context.getSystemService(ClipboardManager::class.java)
-                ?: return@runCatching false
-            manager.setPrimaryClip(
-                ClipData.newPlainText("cardesk_voice_input", text)
-            )
-            manager.primaryClip?.getItemAt(0)?.text?.toString() == text
-        }.getOrDefault(false)
-        if (!localOk) {
-            AppLog.logW("ShizukuApiHelper 写入剪贴板失败 length=${text.length}")
-        }
-        return localOk
+        AppLog.logW("ShizukuApiHelper 写入剪贴板失败 length=${text.length}")
+        return false
     }
 
     /**

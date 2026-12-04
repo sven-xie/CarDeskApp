@@ -2,6 +2,7 @@ package com.sven.cardesk.voice
 
 import android.content.Context
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.core.system.AppClipboard
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAccessibilityService
 import com.sven.cardesk.superserver.ShizukuApiHelper
@@ -13,13 +14,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 语音快捷指令“键盘输入”的文本注入。
  *
- * 不再通过无障碍服务向输入框写文本。识别到“键盘输入”后，只使用无障碍服务
- * 定位用户当前操作的显示器，真正的文本输入由 MySuperServer shell 进程执行
- * CarPhoneExtention 同款 adb 命令：
- * - 字符 / 数字：`input -d <displayId> text <text>`；
- * - 字符串：写剪贴板 + `input -d <displayId> keyevent 279`。
- *
- * 所有命令进入 shell 进程的单线程队列，保证多段文本按顺序完整输入。
+ * <p>文本输入按两条链路执行：</p>
+ * <ol>
+ *   <li><b>shell 链路（主）</b>：MySuperServer 进程用 `IClipboard`（callingPackage
+ *       显式传 `com.android.shell`）写剪贴板，再执行
+ *       `input -d <displayId> keyevent 279`；ASCII 内容直接走
+ *       `input -d <displayId> text`。这条链路不依赖目标应用的控件类型，WebView /
+ *       Flutter 输入框也能粘贴。</li>
+ *   <li><b>rootless 兜底</b>：MySuperServer 不可用时，APP 进程写剪贴板，再由
+ *       无障碍服务在焦点输入框上执行 `ACTION_PASTE`。</li>
+ * </ol>
  */
 object VoiceKeyboardInput {
 
@@ -65,13 +69,16 @@ object VoiceKeyboardInput {
                 }
             }
 
-            // 无障碍服务只用于定位目标显示器；不读写输入框内容。
+            // 无障碍服务用于定位目标显示器；shell 不可用时才用它的 ACTION_PASTE 兜底。
             val displayId = service.findInputDisplayId()
 //            if (displayId < 0) {
 //                AppLog.logW("VoiceKeyboardInput 未找到可输入的显示器")
 //                return@withContext "没有找到可输入的输入框，请先点击输入框"
 //            }
 
+            // 1) 主链路：MySuperServer shell 进程。写剪贴板后执行
+            //    `input -d <displayId> keyevent 279`；ASCII 内容直接 `input text`。
+            //    不受 WebView / Flutter 无障碍节点差异影响。
             val keyCode = if (isAsciiInput(content)) {
                 KEYCODE_INPUT_TEXT
             } else {
@@ -80,14 +87,25 @@ object VoiceKeyboardInput {
             val queued = ShizukuApiHelper.keyboardInput(context, content, keyCode, displayId)
             if (queued) {
                 AppLog.logI(
-                    "VoiceKeyboardInput adb 输入已入队 displayId=$displayId " +
-                            "keyCode=$keyCode length=${content.length}"
+                    "VoiceKeyboardInput shell 输入已入队 displayId=$displayId " +
+                            "keyCode=$keyCode content=$content"
                 )
-                "已输入到输入框"
-            } else {
-                AppLog.logW("VoiceKeyboardInput adb 输入入队失败 displayId=$displayId")
-                "键盘输入暂不可用，请稍后再试"
+                return@withContext "已输入到输入框"
             }
+
+            // 2) shell 不可用时的兜底：APP 进程写剪贴板 + 无障碍 ACTION_PASTE。
+            //    写剪贴板不需要 root（Android 只限制后台读取），粘贴由目标应用
+            //    执行，它在该虚拟屏上是焦点应用，读取不会被拦截。
+            if (AppClipboard.writeText(context, content) && service.pasteToFocusedInput()) {
+                AppLog.logI(
+                    "VoiceKeyboardInput 无障碍粘贴成功 displayId=$displayId " +
+                            "length=${content.length}"
+                )
+                return@withContext "已输入到输入框"
+            }
+
+            AppLog.logW("VoiceKeyboardInput 输入失败 displayId=$displayId")
+            "键盘输入暂不可用，请稍后再试"
         }
     }
 
