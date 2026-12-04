@@ -113,10 +113,10 @@ public final class RemoteBinderSender {
     }
 
     private static boolean isTargetUid(int uid) {
-        int appUid = sAppUid;
-        if (appUid > 0 && uid == appUid) {
-            return true;
-        }
+//        int appUid = sAppUid;
+//        if (appUid > 0 && uid == appUid) {
+//            return true;
+//        }
         if (sPackageName.isEmpty()) {
             return false;
         }
@@ -127,10 +127,10 @@ public final class RemoteBinderSender {
             }
             // APP 卸载重装后 UID 可能变化。模块内置服务端会长期运行，
             // 不能一直使用旧的 APP_UID，否则新进程永远收不到 Binder。
-            if (appUid != uid) {
-                sAppUid = uid;
-                MyLogUtils.logI(TAG + " APP uid 已更新：" + appUid + " -> " + uid);
-            }
+//            if (appUid != uid) {
+//                sAppUid = uid;
+//                MyLogUtils.logI(TAG + " APP uid 已更新：" + appUid + " -> " + uid);
+//            }
             return true;
         } catch (Throwable ignore) {
             return false;
