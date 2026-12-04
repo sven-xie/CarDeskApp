@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
@@ -913,6 +914,10 @@ internal class OrderResultManager(
             if (type !in types) continue
             val rect = synchronized(state) { Rect(state.mainRect) }
             if (rect.width() <= 0 || rect.height() <= 0) continue
+            if (BuildConfig.DEBUG) {
+                // 模拟滑动；主要是滴滴顺风车有这个操作；
+                clickPoint(window, state, rect, typeOverride = type, isSwapeForce = true)
+            }
             clickPoint(window, state, rect, typeOverride = type)
             count++
         }
@@ -1191,7 +1196,8 @@ internal class OrderResultManager(
         state: OrderWindowState,
         rect: Rect,
         textOverride: String? = null,
-        typeOverride: Int? = null
+        typeOverride: Int? = null,
+        isSwapeForce: Boolean = false
     ) {
         val targetRect = Rect(rect)
         if (targetRect.width() <= 0 || targetRect.height() <= 0) return
@@ -1224,7 +1230,7 @@ internal class OrderResultManager(
             "OrderAssistant click pkg=${window.orderPackageName} " +
                     "type=${typeOverride ?: state.type} textLength=${text.length} rect=$targetRect"
         )
-        if (text.contains("滑动")) {
+        if (text.contains("滑动") || isSwapeForce) {
             var start = 0.10f
             var end = 0.90f
             val xRatio = centerX / width
