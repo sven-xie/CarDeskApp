@@ -52,7 +52,9 @@ android {
     defaultConfig {
         applicationId = "com.sven.cardesk"
         minSdk = 29
-        targetSdk = 29
+        // targetSdk 33 起 POST_NOTIFICATIONS 才能通过系统运行时权限弹窗申请；
+        // targetSdk 29 在 Android 13+ 上会直接返回未授权，无法满足启动权限引导。
+        targetSdk = 33
         versionCode = appVersionCode
         versionName = appVersionName
 

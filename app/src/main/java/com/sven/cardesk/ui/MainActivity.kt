@@ -225,15 +225,14 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         windowUi.onResume()
         orderAssistantQuickSettings.onResume()
         voiceAssistantQuickSettings.onResume()
-        OrderAssistantEngine.start(this)
-        if (preferences.voiceAssistantEnabled) {
-            VoiceAssistantService.start(this)
-        }
         actionBarUi.applyHeight()
-        actionBarUi.start()
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
-        monitorManager.start()
+        if (permissionGuide.hasAllRequiredPermissions()) {
+            startFunctionalModules()
+        } else {
+            AppLog.logI("MainActivity 权限引导未完成，暂不启动功能模块")
+        }
         inputFocusHandler.removeCallbacks(inputFocusRunnable)
         inputFocusHandler.post(inputFocusRunnable)
 
@@ -516,7 +515,18 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     }
 
     private fun onPermissionsChanged() {
+        if (!permissionGuide.hasAllRequiredPermissions()) {
+            AppLog.logI("MainActivity 权限未全部开启，继续拦截功能启动")
+            return
+        }
+        AppLog.logI("MainActivity 必要权限已全部开启，启动功能模块")
+        startFunctionalModules()
         monitorManager.refreshAll()
+    }
+
+    /** 权限门禁通过后才允许启动接单、语音、媒体和定时检测等常驻能力。 */
+    private fun startFunctionalModules() {
+        OrderAssistantEngine.start(this)
         if (preferences.voiceAssistantEnabled &&
             ContextCompat.checkSelfPermission(
                 this,
@@ -525,6 +535,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         ) {
             VoiceAssistantService.start(this)
         }
+        actionBarUi.start()
+        monitorManager.start()
     }
 
     // ------------------------------------------------------------ 语音快捷指令桥

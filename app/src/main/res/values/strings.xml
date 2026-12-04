@@ -49,8 +49,8 @@
 
     <!-- 首次启动权限引导 -->
     <string name="permission_guide_title">开启必要权限</string>
-    <string name="permission_guide_overview_intro">为了正常使用车小伴，需要开启以下权限：</string>
-    <string name="permission_guide_overview_footer">我们会逐项说明用途并引导你完成授权，已经开启的权限会自动跳过。</string>
+    <string name="permission_guide_overview_intro">为了正常使用车小伴，以下每一项权限都必须开启，任意一项未开启都无法继续使用 APP：</string>
+    <string name="permission_guide_overview_footer">我们会逐项说明用途并引导你完成授权；拒绝授权后会持续提示，直到全部开启。已经开启的权限会自动跳过。</string>
     <string name="permission_guide_login_after_permissions">权限设置完成后，可以选择微信扫码登录账号，也可以稍后在设置页登录。</string>
     <string name="permission_guide_login_title">登录账号</string>
     <string name="permission_guide_login_reason">使用微信扫码登录车小伴账号，可同步会员信息、桌面配置和快捷启动应用。</string>
@@ -58,6 +58,8 @@
     <string name="permission_guide_login_action">微信扫码登录</string>
     <string name="permission_guide_login_later">稍后登录</string>
     <string name="permission_guide_login_denied">尚未登录。登录后才能同步会员和桌面配置，请点击“微信扫码登录”，或选择稍后登录。</string>
+    <string name="permission_guide_status_granted">已开启</string>
+    <string name="permission_guide_status_pending">待开启</string>
     <string name="permission_guide_start">开始授权</string>
     <string name="permission_guide_later">稍后</string>
     <string name="permission_guide_step_progress">第 %1$d / %2$d 步</string>
@@ -69,10 +71,10 @@
     <string name="permission_guide_retry_hint">点击“重新授权”后，请在系统弹窗中选择“允许”。</string>
     <string name="permission_guide_special_hint">点击“去设置”后，请在系统页面打开对应开关，返回后会自动继续。</string>
     <string name="permission_guide_settings_hint">点击“去设置”后，请在系统设置中允许该权限，返回后会自动继续。</string>
-    <string name="permission_guide_denied_runtime">尚未获得授权。该权限是相关功能正常运行所必需的，请点击“重新授权”。</string>
-    <string name="permission_guide_denied_permanent">尚未获得授权。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
-    <string name="permission_guide_denied_special">尚未开启。请点击“去设置”，在系统页面打开对应开关后返回。</string>
-    <string name="permission_guide_denied_again">仍未开启。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
+    <string name="permission_guide_denied_runtime">尚未获得授权。该权限是正常使用车小伴的必需权限，未开启将无法继续使用 APP。请点击“重新授权”，并在系统弹窗中选择“允许”。</string>
+    <string name="permission_guide_denied_permanent">尚未获得授权。该权限是正常使用车小伴的必需权限，未开启将无法继续使用 APP。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
+    <string name="permission_guide_denied_special">尚未开启。该权限是正常使用车小伴的必需权限，未开启将无法继续使用 APP。请点击“去设置”，在系统页面打开对应开关后返回。</string>
+    <string name="permission_guide_denied_again">仍未开启。该权限是正常使用车小伴的必需权限，未开启将无法继续使用 APP。请点击“去设置”，在系统设置中手动开启该权限后返回。</string>
     <string name="permission_guide_complete_title">设置完成</string>
     <string name="permission_guide_complete_message">必要权限已开启，账号已登录，现在可以开始使用车小伴了。</string>
     <string name="permission_guide_complete_progress">全部完成</string>
@@ -85,6 +87,10 @@
     <string name="permission_bluetooth_reason">用于在状态栏显示蓝牙连接状态，并支持快速跳转蓝牙设置。</string>
     <string name="permission_phone_title">电话状态</string>
     <string name="permission_phone_reason">用于在状态栏显示移动网络信号强度。</string>
+    <string name="permission_post_notifications_title">通知</string>
+    <string name="permission_post_notifications_reason">用于显示语音助手、离线语音包下载和系统更新的运行通知。</string>
+    <string name="permission_write_settings_title">修改系统设置</string>
+    <string name="permission_write_settings_reason">用于固定车机横屏，避免平板旋转或系统自动旋转导致桌面布局错乱。</string>
     <string name="permission_overlay_title">悬浮窗</string>
     <string name="permission_overlay_reason">用于在其他应用上显示返回首页悬浮球和语音助手灵动岛。</string>
     <string name="permission_notification_title">通知使用权</string>

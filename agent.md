@@ -8,7 +8,11 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.57（superserver 内置 Magisk 模块，APP 可独立卸载重装）
+> - 文档版本：v2.60（targetSdk 33，通知权限改为系统运行时弹窗）
+>
+> **v2.60 变更记录**：通知权限改为系统运行时弹窗授权。① 根因：`targetSdk 29` 在 Android 13+ 上调用 `requestPermissions(POST_NOTIFICATIONS)` 不会弹出系统授权框，而是立即回调未授权；跳转通知设置页的方案不符合交互要求。② 修复：`targetSdk` 由 29 提升到 33，通知权限恢复为普通运行时权限，`PermissionGuideController` 继续通过 `ActivityResultContracts.RequestPermission` 直接申请；用户点击“去授权”时系统弹出“允许 / 不允许”授权框，拒绝后仍按强制引导重试或前往设置。③ 兼容性检查：Manifest 组件已全部声明 `android:exported`，`PendingIntent` 已按 Android 12+ 要求区分 `FLAG_IMMUTABLE / FLAG_MUTABLE`，前台服务已声明 `foregroundServiceType`；升级到 target 33 后系统可能重置一次运行时权限，启动引导会自动重新收集并逐项申请。④ 验证：T70Pro（Android 16）实测点击通知步骤“去授权”弹出系统授权框，点击“允许”后日志出现 `PermissionGuide 权限已通过 notifications` 并自动进入下一步；升级安装后主界面、权限门禁、登录提示和桌面显示正常，无崩溃；`:app:assembleDebug` 通过。
+>
+> **v2.58 变更记录**：启动权限门禁补全，确保每项必要权限都必须经过弹窗说明并由用户开启后才能使用 APP。① `PermissionGuideController` 权限清单新增 Android 13+ `POST_NOTIFICATIONS`（通知）与 `WRITE_SETTINGS`（修改系统设置，固定横屏使用；系统没有“修改系统设置”入口时自动跳过，避免死循环），Manifest 同步声明 `POST_NOTIFICATIONS`。② 权限总览改为列出全部必要权限并标注“已开启 / 待开启”，拒绝提示文案明确“任意一项未开启都无法继续使用 APP”；拒绝后仍只提供“重新授权 / 去设置”，弹窗不可点击外部、不可返回键关闭，直到该权限通过。③ 新增 `PermissionGuideController.hasAllRequiredPermissions()`：`MainActivity` 在权限全部通过前不启动接单助手、语音助手、媒体监听和定时检测，避免用户在权限弹窗背后继续使用功能；全部通过后由 `onPermissionsChanged()` 立即启动；引导过程中权限被撤销会重新收集缺失项并回到对应步骤，已完成引导后若必要权限被关闭，回到 APP 会重新进入强制引导。④ 验证：`:app:compileDebugKotlin` / `:app:assembleDebug` 通过。
 >
 > **v2.57 变更记录**：① 新增 `system/make-superserver-magisk-module.sh` 与 `system/superserver-module/{service.sh,watchdog.sh}`：只把 `superserver.jar` 内置为 Magisk / KernelSU 模块，不再把 CarDesk APP 一起装成系统应用，APP 仍按普通 APK 安装、卸载、重装。② 开机链路：模块 `service.sh` 把 jar / `run_superserver.sh` / `watchdog.sh` 同步到稳定路径 `/data/adb/mycardesk`，生成 `config.sh`（`APP_UID=0`），写入 `/data/adb/service.d/cardesk-superserver.sh` 并启动 watchdog；稳定副本和 service.d 脚本都在模块目录之外，从 Magisk 禁用 / 删除模块后仍会在下次开机拉起。③ 单实例与保活：`run_superserver.sh` / `watchdog.sh` 改用“临时文件 + ln”原子锁文件，修复旧版 pidfile 被任意 supervisor 退出时误删、现场残留 11 个 supervisor / 2 个 MySuperServer 的问题；supervisor 循环重启 `app_process`，watchdog 每 10 秒检查并重启 supervisor，supervisor 每 5 秒反向检查 watchdog 形成双向看护；两者设置 `oom_score_adj=-1000`，且 TERM 信号会先清理锁再退出。④ APP 无 root 连接：`RootSuperServerManager.isModuleManaged()` 检测 `/data/local/tmp/mycardesk_superserver_module` 标记，模块模式下 APP 不再用自己的 raw jar 覆盖服务端；`MySuperServerClient.ensureStarted` 模块模式只等待 ContentProvider 回传 Binder，不依赖 APP 的 su 授权。⑤ APP 重装重连：`RootSuperServerManager.buildConfig` 固定 `APP_UID=0`；`RemoteBinderSender.isTargetUid` 在 UID 不匹配时按包名重新查询并刷新 APP UID，并移除“同 PID 不再发送”的优化，保证 APP 卸载重装后 UID 变化仍能收到 Binder；`createUserService` 继续按包名校验并从新 APK 路径加载 UserService。⑥ `stopExistingSupervisor` 改为扫描 `/proc` 并 `kill -9` 所有旧 watchdog / supervisor、清理锁文件和 MySuperServer，避免升级 / 部署时被旧看护进程重新拉起。⑦ 已实测 T70Pro（Magisk root）：模块脚本部署后只有一个 watchdog / supervisor / MySuperServer；kill MySuperServer 后由 supervisor 拉起，kill supervisor 后由 watchdog 拉起并接管已有服务端；APP `force-stop` 后重新启动仍通过 Binder 正常使用 root 服务，且 APP 未获得 su 授权、没有覆盖模块 jar。⑧ 产物：`system/build/CarDesk-superserver-1.0.5.zip`。
 >
@@ -1220,7 +1224,7 @@ interface DisplayRouter {
 - 网络请求使用 HTTPS；如无网络需求，默认关闭明文流量。
 - 应用列表、使用记录只保存在本地。
 - **隐私初始化全局准则**：所有第三方 SDK / 插件（统计、崩溃、定位、微信、OCR、TTS、更新等）以及会采集设备信息 / 位置 / 应用列表的能力，必须在用户于隐私弹窗点击“同意”后才能初始化。
-- 首次启动在隐私协议同意后展示强制权限引导：先列出全部待授权权限及用途，再逐项申请；引导不可跳过，未通过时提示该权限为功能所需并只允许重试或前往系统设置，直到必要权限全部开启；每次启动重新检查，必要权限被关闭后重新强制引导。权限完成后单独提示微信扫码登录，可选择“稍后在设置页面登录”直接使用 APP；登录成功后才显示“开始使用”。
+- 首次启动在隐私协议同意后展示强制权限引导：先列出全部待授权权限及用途，再逐项申请；权限清单至少覆盖定位、麦克风、蓝牙、电话状态、悬浮窗、通知使用权、Android 13+ 通知和修改系统设置（按设备能力 / 功能开关裁剪，系统没有对应设置入口的权限自动跳过）；引导不可跳过，未通过时提示该权限为功能所需并只允许重试或前往系统设置，直到必要权限全部开启；权限全部通过前不得启动接单助手、语音助手、媒体监听、定时检测等常驻能力。每次启动重新检查，必要权限被关闭后重新强制引导。权限完成后单独提示微信扫码登录，可选择“稍后在设置页面登录”直接使用 APP；登录成功后才显示“开始使用”。
   - 统一入口：`core/privacy/PrivacyConsent` + `core/AppInitializer`。
   - `MyApplication` 只允许做 Context、生命周期、日志、主题等与隐私无关的基础初始化。
   - 各 SDK 自身入口也必须做 `PrivacyConsent.canInitialize(...)` 防御性检查，防止被直接调用绕过首次启动流程。

@@ -23,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.huawei.hms.network.embedded.ac
 import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginQrActivity
 import com.sven.cardesk.account.LoginStore
@@ -91,6 +90,7 @@ class PermissionGuideController(
     private val attempts = mutableMapOf<String, Int>()
     private var sequence = 0
     private var started = false
+    private var activeDialogToken: String? = null
 
     fun startIfNeeded() {
         if (started) return
@@ -128,7 +128,21 @@ class PermissionGuideController(
 
     /** 从系统设置页返回时继续当前步骤。 */
     fun onResume() {
-        val key = awaitingSettingsKey ?: return
+        val key = awaitingSettingsKey
+        if (key == null) {
+            // 已完成引导后，如果用户又在系统设置里关闭了必要权限，
+            // 回到 APP 时重新进入强制引导，不能继续使用桌面。
+            if (started && preferences.permissionGuideCompleted &&
+                !hasAllRequiredPermissions()
+            ) {
+                AppLog.logW("PermissionGuide 检测到必要权限被关闭，重新强制引导")
+                preferences.permissionGuideCompleted = false
+                started = false
+                dismissActiveDialog()
+                mainHandler.post { startIfNeeded() }
+            }
+            return
+        }
         val spec = pendingSpecs.firstOrNull { it.key == key } ?: return
         mainHandler.postDelayed({
             if (awaitingSettingsKey != key) return@postDelayed
@@ -164,6 +178,15 @@ class PermissionGuideController(
                 reasonRes = R.string.permission_microphone_reason,
                 runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO),
                 isGranted = { isGranted(Manifest.permission.RECORD_AUDIO) }
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            specs += PermissionSpec(
+                key = "notifications",
+                titleRes = R.string.permission_post_notifications_title,
+                reasonRes = R.string.permission_post_notifications_reason,
+                runtimePermissions = listOf(Manifest.permission.POST_NOTIFICATIONS),
+                isGranted = { isGranted(Manifest.permission.POST_NOTIFICATIONS) }
             )
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -204,8 +227,30 @@ class PermissionGuideController(
             isGranted = { MediaNotificationAccess.isEnabled(activity) },
             openSpecialSettings = { MediaNotificationAccess.openSettings(activity) }
         )
+        if (canOpenWriteSettings()) {
+            specs += PermissionSpec(
+                key = "write_settings",
+                titleRes = R.string.permission_write_settings_title,
+                reasonRes = R.string.permission_write_settings_reason,
+                isGranted = { Settings.System.canWrite(activity) },
+                openSpecialSettings = { activity.startActivity(writeSettingsIntent()) }
+            )
+        }
         return specs
     }
+
+    private fun writeSettingsIntent(): Intent = Intent(
+        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+        Uri.parse("package:${activity.packageName}")
+    )
+
+    /** 部分定制系统没有“修改系统设置”入口，缺少入口时不做强制要求，避免死循环。 */
+    private fun canOpenWriteSettings(): Boolean =
+        writeSettingsIntent().resolveActivity(activity.packageManager) != null
+
+    /** 全部必需权限是否已经满足；MainActivity 用它做功能启动门禁。 */
+    fun hasAllRequiredPermissions(): Boolean =
+        buildRequiredSpecs().all { it.isGranted() }
 
     private fun isGranted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(activity, permission) ==
@@ -215,10 +260,11 @@ class PermissionGuideController(
 
     private fun showOverviewDialog() {
         val token = nextToken("permission_overview")
+        activeDialogToken = token
         val config = AppDialogConfig(
             title = activity.getString(R.string.permission_guide_title),
             message = buildOverviewMessage(
-                pendingSpecs,
+                allSpecs,
                 !LoginStore.isLoggedIn(activity)
             ),
             confirmText = activity.getString(R.string.permission_guide_start),
@@ -257,6 +303,7 @@ class PermissionGuideController(
             return
         }
         val token = nextToken("permission_step_${spec.key}")
+        activeDialogToken = token
         val message = SpannableStringBuilder(activity.getString(spec.reasonRes))
             .append("\n\n")
             .append(
@@ -327,6 +374,7 @@ class PermissionGuideController(
         message.append("\n").append(activity.getString(hintRes))
 
         val token = nextToken("permission_denied_${spec.key}")
+        activeDialogToken = token
         val config = AppDialogConfig(
             title = activity.getString(spec.titleRes),
             message = message,
@@ -368,6 +416,7 @@ class PermissionGuideController(
 
     private fun showCompletedDialog() {
         val token = nextToken("permission_complete")
+        activeDialogToken = token
         val total = maxOf(totalSteps, allSpecs.size)
         val config = AppDialogConfig(
             title = activity.getString(R.string.permission_guide_complete_title),
@@ -438,6 +487,18 @@ class PermissionGuideController(
 
     /** 必要权限全部通过后结束强制引导；登录作为独立可选提示。 */
     private fun finishPermissionsAndShowLogin() {
+        if (!hasAllRequiredPermissions()) {
+            // 引导过程中权限可能又被关闭（例如用户从快捷设置里撤销），
+            // 必须重新收集缺失项并回到对应步骤，不能直接结束引导。
+            AppLog.logW("PermissionGuide 仍有必要权限未开启，重新检查")
+            preferences.permissionGuideCompleted = false
+            allSpecs = buildRequiredSpecs()
+            pendingSpecs = allSpecs.filterNot { it.isGranted() }
+            totalSteps = pendingSpecs.size
+            stepIndex = 0
+            advanceToNextStep()
+            return
+        }
         if (!preferences.permissionGuideCompleted) {
             preferences.permissionGuideCompleted = true
             AppLog.logI("PermissionGuide 所有必要权限已通过")
@@ -473,6 +534,7 @@ class PermissionGuideController(
         message.append(activity.getString(R.string.permission_guide_login_hint))
 
         val token = nextToken("permission_login")
+        activeDialogToken = token
         val config = AppDialogConfig(
             title = activity.getString(R.string.permission_guide_login_title),
             message = message,
@@ -544,7 +606,14 @@ class PermissionGuideController(
                 builder.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            builder.append("：")
+            builder.append("（")
+                .append(
+                    activity.getString(
+                        if (spec.isGranted()) R.string.permission_guide_status_granted
+                        else R.string.permission_guide_status_pending
+                    )
+                )
+                .append("）：")
                 .append(activity.getString(spec.reasonRes))
                 .append("\n")
         }
@@ -592,6 +661,11 @@ class PermissionGuideController(
             container.addView(segment)
         }
         container.gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private fun dismissActiveDialog() {
+        activeDialogToken?.let { AppDialogManager.dismiss(it) }
+        activeDialogToken = null
     }
 
     private fun nextToken(prefix: String): String = "${prefix}_${++sequence}"
