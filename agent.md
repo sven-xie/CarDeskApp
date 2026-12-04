@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.60（targetSdk 33，通知权限改为系统运行时弹窗）
+> - 文档版本：v2.61（窗口触摸改为 dispatchTouchEvent 独占转发 + 键盘焦点事件驱动切换）
+>
+> **v2.61 变更记录**：窗口触摸与键盘焦点链路优化。① `AppWindowHostView` 的触摸转发从 `onTouchEvent` 移到 `dispatchTouchEvent`：应用画面接管窗口时（`runningPackage != null`、虚拟屏有效、`appTexture` 可见、占位页不可见），在 `ACTION_DOWN` 决策一次并让整条手势（DOWN / MOVE / UP / CANCEL）独占转发给虚拟屏，不再调用 `super.dispatchTouchEvent`；占位页（猜你喜欢 / 全部应用 / 应用休眠恢复）与启动中仍按原样交给宿主 View 树，避免按钮点击被吞。② 目的：`onTouchEvent` 只有在没有子 View 消费 `ACTION_DOWN` 时才触发，宿主里的可点击控件（如接单助手状态条）会把整条手势抢走；且宿主 View 成为触摸目标后会参与按压态 / 长按 / 点击 / 触摸取焦点等 View 逻辑。改为 dispatch 层独占后，同一帧不会出现“宿主 View 与虚拟屏两个接收方”，手势归属从中途变化（半条手势被拆分）导致的触摸失效也一并消除；`requestDisallowInterceptTouchEvent(true/false)` 仍在手势开始 / 结束时成对调用，三指翻页接管时宿主会收到 `ACTION_CANCEL` 并转发给虚拟屏。③ 焦点 / 输入法仍由 WindowManager 决定（宿主 `FLAG_NOT_FOCUSABLE`、虚拟屏 `DISPLAY_IME_POLICY_LOCAL`），dispatch 改动不改变焦点归属，因此新增 `OrderAccessibilityService.imeVisibilityListener`：无障碍服务在 `TYPE_WINDOWS_CHANGED` / `TYPE_WINDOW_STATE_CHANGED` 事件里比较 `imeDisplayIds()`，键盘显示 / 隐藏变化时立即回调 `MainActivity.updateWindowInputFocusMode()`，把 300ms 轮询延迟压缩到下一帧，避免键盘刚弹出时宿主窗口抢焦点导致键盘被销毁；轮询保留为无障碍未连接时的兜底，`onPause` 注销回调。
 >
 > **v2.60 变更记录**：通知权限改为系统运行时弹窗授权。① 根因：`targetSdk 29` 在 Android 13+ 上调用 `requestPermissions(POST_NOTIFICATIONS)` 不会弹出系统授权框，而是立即回调未授权；跳转通知设置页的方案不符合交互要求。② 修复：`targetSdk` 由 29 提升到 33，通知权限恢复为普通运行时权限，`PermissionGuideController` 继续通过 `ActivityResultContracts.RequestPermission` 直接申请；用户点击“去授权”时系统弹出“允许 / 不允许”授权框，拒绝后仍按强制引导重试或前往设置。③ 兼容性检查：Manifest 组件已全部声明 `android:exported`，`PendingIntent` 已按 Android 12+ 要求区分 `FLAG_IMMUTABLE / FLAG_MUTABLE`，前台服务已声明 `foregroundServiceType`；升级到 target 33 后系统可能重置一次运行时权限，启动引导会自动重新收集并逐项申请。④ 验证：T70Pro（Android 16）实测点击通知步骤“去授权”弹出系统授权框，点击“允许”后日志出现 `PermissionGuide 权限已通过 notifications` 并自动进入下一步；升级安装后主界面、权限门禁、登录提示和桌面显示正常，无崩溃；`:app:assembleDebug` 通过。
 >

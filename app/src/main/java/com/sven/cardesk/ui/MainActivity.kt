@@ -90,49 +90,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     private val eyeCareListener: () -> Unit = { refreshEyeCareOverlay() }
 
-    private val inputFocusHandler = Handler(Looper.getMainLooper())
-    private var lastNotFocusable = false
-
-    /**
-     * 定期检查窗口里的输入法键盘。
-     *
-     * 本机 ROM 同一时间只有一个 display 能持有 focused window：窗口里的键盘弹出后，
-     * 触摸宿主窗口（即使只是点键盘）会让宿主窗口重新抢到焦点，系统随之把输入法
-     * 切回主屏并销毁键盘，表现就是“一点键盘键盘就消失、之后也无法再输入”。
-     * 键盘可见期间把宿主窗口设为不可获取焦点（触摸仍然正常），键盘隐藏后恢复，
-     * 这样宿主窗口既不影响窗口内输入，也不影响自身的应用抽屉搜索。
-     */
-    private val inputFocusRunnable = object : Runnable {
-        override fun run() {
-            updateWindowInputFocusMode()
-            inputFocusHandler.postDelayed(this, INPUT_FOCUS_POLL_MS)
-        }
-    }
-
-    private fun updateWindowInputFocusMode() {
-        if (!privacyReady) return
-        val windowImeVisible = OrderAssistantEngine.hasVisibleImeOnAnyWindow()
-        // 应用抽屉打开时宿主需要自己的输入法（搜索框），此时必须可获焦。
-        val hostNeedsIme = appDrawerUi.isOpen
-        val notFocusable = windowImeVisible && !hostNeedsIme
-        if (notFocusable == lastNotFocusable) return
-        val flags = window.attributes.flags
-        val current = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
-        if (current == notFocusable) {
-            lastNotFocusable = notFocusable
-            return
-        }
-        lastNotFocusable = notFocusable
-        if (notFocusable) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        }
-        AppLog.logI(
-            "MainActivity 宿主窗口焦点模式 notFocusable=$notFocusable " +
-                    "(窗口键盘可见=$windowImeVisible 抽屉打开=$hostNeedsIme)"
-        )
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -233,8 +190,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         } else {
             AppLog.logI("MainActivity 权限引导未完成，暂不启动功能模块")
         }
-        inputFocusHandler.removeCallbacks(inputFocusRunnable)
-        inputFocusHandler.post(inputFocusRunnable)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
 
         // Android 10 可能在 onCreate 之后才派发初始状态栏可见性事件，
         // 因此在窗口稳定后再重新应用一次沉浸模式。
@@ -321,12 +277,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             AppFloatingBubble.updateAnchor(it.x, it.y)
         }
         AppLog.logI("MainActivity onPause 退到后台，暂停定时检测与媒体监听")
-        inputFocusHandler.removeCallbacks(inputFocusRunnable)
         // 退到后台时恢复窗口可获焦，避免下次启动 / 其它流程拿不到输入焦点。
-        if (lastNotFocusable) {
-            lastNotFocusable = false
-            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        }
         windowUi.dismissWindowHeightAdjust()
         OrderAssistantEngine.stop()
         actionBarUi.stop()

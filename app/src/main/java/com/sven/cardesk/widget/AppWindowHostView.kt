@@ -24,6 +24,7 @@ import com.sven.cardesk.widget.host.WindowContentUiHelper
 import com.sven.cardesk.widget.host.WindowDisplayController
 import com.sven.cardesk.widget.host.WindowInputHelper
 import java.util.concurrent.Executors
+import androidx.core.view.isVisible
 
 /**
  * 在桌面的单个窗口中承载第三方应用。
@@ -62,6 +63,14 @@ class AppWindowHostView @JvmOverloads constructor(
     )
     private val desktopPreferences by lazy { DesktopPreferences(context) }
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * 当前这一轮手势是否已经归属虚拟屏（由 [dispatchTouchEvent] 独占转发）。
+     *
+     * <p>按“DOWN 时决策一次、UP / CANCEL 时结束”的粒度维护，保证同一条手势
+     * 不会在宿主 View 与虚拟屏之间被拆分。</p>
+     */
+    private var forwardingTouchGesture = false
 
     private val contentHelper = WindowContentUiHelper(
         context = context,
@@ -264,19 +273,44 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        // 手势进行到一半时窗口被移除 / 重建：复位转发状态，避免下一条手势
+        // 误以为仍属于虚拟屏。
+        forwardingTouchGesture = false
         displayController.onDetachedFromWindow()
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (launchCoordinator.runningPackage == null ||
-            displayController.virtualDisplayDisplayId <= 0
-        ) {
-            return super.onTouchEvent(event)
+    /**
+     * 触摸事件只在 [dispatchTouchEvent] 里决策与转发，不再走 [onTouchEvent]。
+     *
+     * <p>为什么不用 onTouchEvent：onTouchEvent 只有在“没有任何子 View 消费这次
+     * ACTION_DOWN”时才会被调用，宿主 View 树里任何可点击控件（占位页按钮、接单
+     * 助手状态条等）都可能把整条手势抢走；而且一旦宿主 View 自己成为触摸目标，
+     * 就会参与按压态 / 长按 / 点击 / 触摸取焦点等一整套 View 逻辑，和虚拟屏里的
+     * 应用形成“两个接收方”。这里改为在事件进入宿主时就决定归属：应用画面接管
+     * 窗口时，整条手势（DOWN / MOVE / UP / CANCEL）独占转发给虚拟屏，同一帧
+     * 不再分发给宿主里的子 View。</p>
+     *
+     * <p>注意：display 级别的焦点 / 输入法策略仍由 WindowManager 决定（宿主窗口
+     * 的 FLAG_NOT_FOCUSABLE、虚拟屏的 DISPLAY_IME_POLICY_LOCAL），本方法只负责
+     * 让触摸链路保持单一、连续，不会改变窗口焦点归属。</p>
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev == null) return false
+
+        // 每条手势只在 DOWN 时决策一次：中途不再改归属，避免宿主 View 与虚拟屏
+        // 各拿到半条手势（例如 DOWN 被占位页消费、后续 MOVE 又注入到应用）。
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            forwardingTouchGesture = canForwardTouchToApp()
         }
-        when (event.actionMasked) {
+        if (!forwardingTouchGesture) {
+            return super.dispatchTouchEvent(ev)
+        }
+
+        when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // requestFocus() 会让宿主窗口里其它已聚焦控件（如搜索框）失焦，
-                // InputMethodManager 可能因此把整块键盘收起（包括虚拟屏上的键盘）。
+                // 应用独占手势：禁止窗口板 / RecyclerView 把拖动过程当成翻页或
+                // 窗口拖拽拦截；同时宿主窗口里其它已聚焦控件不会因为这次触摸
+                // 失焦，InputMethodManager 也就不会顺带收起键盘。
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
 
@@ -284,7 +318,34 @@ class AppWindowHostView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
         }
-        inputHelper.forwardTouch(event)
+
+        inputHelper.forwardTouch(ev)
+
+        if (ev.actionMasked == MotionEvent.ACTION_UP ||
+            ev.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            forwardingTouchGesture = false
+        }
+        // 不调用 super：这条手势已经属于虚拟屏，宿主里的加载态 / 占位 / 提示条
+        // 不应再对同一次触摸产生点击、长按或焦点变化。
+        return true
+    }
+
+    /**
+     * 当前是否应该把触摸独占转发给虚拟屏里的应用。
+     *
+     * <p>只有“应用画面已经接管窗口”时成立。占位页（猜你喜欢 / 全部应用 /
+     * 应用休眠恢复按钮）与启动失败页仍按原样交给宿主 View 树处理，不能被吞掉。
+     * 启动过程中 [launchCoordinator.runningPackage] 为 null，同样交给宿主。</p>
+     */
+    private fun canForwardTouchToApp(): Boolean {
+        if (launchCoordinator.runningPackage == null) return false
+        if (displayController.virtualDisplayDisplayId <= 0) return false
+        if (displayController.displayWidth <= 0 || displayController.displayHeight <= 0) {
+            return false
+        }
+        if (content.appTexture.visibility != View.VISIBLE) return false
+        if (content.appPlaceholder.isVisible) return false
         return true
     }
 

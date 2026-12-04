@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.SparseArray
@@ -92,7 +91,7 @@ class OrderAccessibilityService : AccessibilityService() {
      * windowId 在 windowsOnAllDisplays() 中反查，最后按包名回退到顶层窗口。
      */
     private fun resolveEventDisplayId(event: AccessibilityEvent): Int? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { event.displayId }.getOrNull()?.let { displayId ->
                 if (displayId >= 0) return displayId
             }
