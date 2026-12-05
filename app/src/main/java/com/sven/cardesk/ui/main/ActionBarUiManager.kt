@@ -235,7 +235,7 @@ class ActionBarUiManager(
             // 同步更新快捷启动区尺寸，保证模块位置不随异步数据加载跳动。
             applyVisibleQuickLaunchApps()
             val horizontalPadding = dp(4f * scale)
-            val verticalPadding = dp(8f * scale)
+            val verticalPadding = dp(4f * scale)
             binding.dock.dockBar.setPadding(
                 horizontalPadding,
                 verticalPadding,
