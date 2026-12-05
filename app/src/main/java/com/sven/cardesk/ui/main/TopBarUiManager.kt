@@ -563,7 +563,7 @@ class TopBarUiManager(
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
         setTextSize(binding.topBar.topDate, 12f, textScale)
-        setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
+        setTextSize(binding.topBar.topWeatherTemp, 11f, textScale)
         setTextSize(binding.topBar.topCruiseDistance, 12f, textScale)
 //        setTextSize(binding.topBar.topTrafficDistance, 16f, textScale)
 //        setTextSize(binding.topBar.topTrafficLeftCountdown, 15f, textScale)

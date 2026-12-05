@@ -759,7 +759,11 @@ class ActionBarUiManager(
         } else {
             iconByWidth
         }
-        val iconSize = min(iconByWidth, iconByHeight).coerceAtMost(itemWidth)
+        // 图标比快捷启动格子略小，四周留出空隙，避免图标贴边显得过大。
+        val iconSize = (min(iconByWidth, iconByHeight) * QUICK_LAUNCH_ICON_RATIO)
+            .roundToInt()
+            .coerceAtMost(itemWidth)
+            .coerceAtLeast(dp(16))
         dockCommonApps.minimumWidth = 0
         quickLaunchAdapter.updateMetrics(
             iconSizePx = iconSize,
@@ -1033,5 +1037,8 @@ class ActionBarUiManager(
 
         const val MIN_DOCK_SCALE = 0.4f
         const val MAX_DOCK_SCALE = 2.0f
+
+        /** 快捷启动 APP 图标占可用格子的比例，调小后图标更轻量、不贴边。 */
+        const val QUICK_LAUNCH_ICON_RATIO = 0.92f
     }
 }
