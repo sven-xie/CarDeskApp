@@ -280,7 +280,9 @@ class AppLaunchCoordinator(
 
     fun onDisplayReleased(displayId: Int) {
         if (displayId > 0) {
-            UserServiceClient.unregisterWindowApp(displayId)
+            launchExecutor.execute {
+                UserServiceClient.unregisterWindowApp(displayId)
+            }
         }
         currentPackage = null
     }
@@ -390,7 +392,10 @@ class AppLaunchCoordinator(
     private fun markLaunchSuccess(packageName: String, label: String, displayId: Int) {
         currentPackage = packageName
         // 把窗口承载的第三方 APP 登记到服务端，供进程休眠检测使用。
-        UserServiceClient.registerWindowApp(packageName, displayId)
+        // Binder 调用放到启动线程，避免打开 APP 时阻塞主线程。
+        launchExecutor.execute {
+            UserServiceClient.registerWindowApp(packageName, displayId)
+        }
         content.showAppContent()
         callbacks.onAppChanged(label)
         AppLog.logI(

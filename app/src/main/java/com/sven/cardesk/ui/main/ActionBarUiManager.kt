@@ -207,11 +207,11 @@ class ActionBarUiManager(
 
         if (scaleChanged) {
             resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
-            resizeView(dockBindings.controls.dockMenu, 46, 46, scale)
-            resizeView(dockBindings.rightActions.dockHide, 46, 46, scale)
-            resizeView(dockBindings.rightActions.dockEyeCare, 46, 46, scale)
-            resizeView(dockBindings.rightActions.dockOrderAssistant, 46, 46, scale)
-            resizeView(dockBindings.rightActions.dockVoiceAssistant, 46, 46, scale)
+            resizeView(dockBindings.controls.dockMenu, 42, 42, scale)
+            resizeView(dockBindings.rightActions.dockHide, 42, 42, scale)
+            resizeView(dockBindings.rightActions.dockEyeCare, 42, 42, scale)
+            resizeView(dockBindings.rightActions.dockOrderAssistant, 42, 42, scale)
+            resizeView(dockBindings.rightActions.dockVoiceAssistant, 42, 42, scale)
             resizeView(binding.dock.dockBattery, 30, 16, scale)
             resizeView(binding.dock.dockCharging, 18, 18, scale)
             resizeDivider(24, 1, scale)
@@ -406,9 +406,9 @@ class ActionBarUiManager(
             width = ViewGroup.LayoutParams.MATCH_PARENT,
             height = 0,
             weight = 1f,
-            bottomMargin = 10
+            bottomMargin = 6
         )
-        addDockModule(bar, controls.root, topMargin = 6, bottomMargin = 6)
+        addDockModule(bar, controls.root, topMargin = 4, bottomMargin = 4)
         addDockModule(bar, divider, topMargin = 10, bottomMargin = 10)
         addDockModule(bar, rightActions.root, topMargin = 4, bottomMargin = 8)
         addDockModule(

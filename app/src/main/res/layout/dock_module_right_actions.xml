@@ -8,8 +8,8 @@
 
     <ImageButton
         android:id="@+id/dockHide"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/common_main_btn_bg"
         android:contentDescription="@string/dock_hide"
@@ -19,8 +19,8 @@
 
     <ImageButton
         android:id="@+id/dockEyeCare"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/common_main_btn_bg"
@@ -31,8 +31,8 @@
 
     <ImageButton
         android:id="@+id/dockOrderAssistant"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/common_main_btn_bg"
@@ -43,8 +43,8 @@
 
     <ImageButton
         android:id="@+id/dockVoiceAssistant"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_quick_button"
         android:backgroundTint="@color/common_main_btn_bg"
