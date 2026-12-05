@@ -508,7 +508,7 @@ class TopBarUiManager(
         val iconScale = ratio.coerceIn(0.75f, 1.6f)
         val textScale = ratio.coerceIn(0.9f, 1.6f)
 
-        val startPadding = dp((4f * iconScale).roundToInt())
+        val startPadding = dp(4)
         val endPadding = dp((12f * iconScale).roundToInt())
         binding.topBar.topBarContent.setPadding(startPadding, 0, endPadding, 0)
 
@@ -546,8 +546,8 @@ class TopBarUiManager(
         setLabelTopMargin(binding.topBar.topGpsLabel, 4f, iconScale)
         setLabelTopMargin(binding.topBar.topNetworkLabel, 4f, iconScale)
 
-        resizeView(binding.topBar.topMedia.dockAlbumArt, 32f, 32f, iconScale)
-        setTextSize(binding.topBar.topMedia.dockMediaText, 13f, textScale)
+        resizeView(binding.topBar.topMedia.dockAlbumArt, 28f, 28f, iconScale)
+        setTextSize(binding.topBar.topMedia.dockMediaText, 12f, textScale)
 
         val iconPadding = dp((3.5f * iconScale).roundToInt())
         binding.topBar.topWifi.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)

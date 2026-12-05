@@ -38,7 +38,6 @@
                 android:id="@+id/topWeatherIconBg"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
-                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_circle"
                 android:backgroundTint="@color/accent_yellow">
 

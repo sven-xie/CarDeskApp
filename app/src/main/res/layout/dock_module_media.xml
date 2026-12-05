@@ -11,8 +11,8 @@
 
     <FrameLayout
         android:id="@+id/dockAlbumArt"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
         android:background="@drawable/bg_album_art"
         android:clipToOutline="true"
         android:outlineProvider="background">
@@ -40,5 +40,5 @@
         android:singleLine="true"
         android:text="@string/media_song"
         android:textColor="@color/dock_text_primary"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 </LinearLayout>

@@ -196,8 +196,8 @@ class ActionBarUiManager(
             resizeView(dockBindings.controls.dockMenu, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 46, 46, scale)
-            resizeView(binding.dock.dockBattery, 34, 18, scale)
-            resizeView(binding.dock.dockCharging, 16, 18, scale)
+            resizeView(binding.dock.dockBattery, 30, 16, scale)
+            resizeView(binding.dock.dockCharging, 20, 20, scale)
             resizeDivider(24, 1, scale)
 
             for (child in binding.dock.dockBar.children) {
@@ -386,8 +386,8 @@ class ActionBarUiManager(
         addDockModule(
             bar,
             actions.root,
-            topMargin = 10,
-            bottomMargin = 8,
+            topMargin = 4,
+            bottomMargin = 2,
             gravity = Gravity.START
         )
 

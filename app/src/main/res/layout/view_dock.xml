@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     app:cardBackgroundColor="@android:color/transparent"
     app:cardCornerRadius="0dp"
-    app:cardElevation="0dp"
+    app:cardElevation="6dp"
     app:cardPreventCornerOverlap="false">
 
     <FrameLayout
@@ -60,14 +60,13 @@
                 <com.sven.cardesk.widget.BatteryIndicatorView
                     android:id="@+id/dockBattery"
                     android:layout_width="34dp"
-                    android:layout_height="18dp"
+                    android:layout_height="16dp"
                     android:contentDescription="@string/top_battery_level" />
 
                 <ImageView
                     android:id="@+id/dockCharging"
-                    android:layout_width="16dp"
-                    android:layout_height="18dp"
-                    android:layout_marginStart="2dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:contentDescription="@string/top_charging"
                     android:src="@drawable/ic_charging"
                     android:visibility="gone"
