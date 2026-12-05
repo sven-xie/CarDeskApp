@@ -19,6 +19,7 @@ import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.transport.TransportArrivalData
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import kotlinx.coroutines.CoroutineScope
@@ -338,6 +339,9 @@ class VoiceQuickCommandManager(
             }
 
             "语音助手" -> {
+                if (on && !MemberAccess.canUseVoiceAssistant(context)) {
+                    return VoiceQuickCommandResult(MemberAccess.MEMBER_REQUIRED_MESSAGE)
+                }
                 preferences.voiceAssistantEnabled = on
                 if (on) {
                     VoiceAssistantService.start(context)

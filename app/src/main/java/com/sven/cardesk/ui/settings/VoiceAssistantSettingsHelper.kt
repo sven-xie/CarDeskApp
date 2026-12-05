@@ -13,6 +13,10 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionVoiceAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.member.MemberAccess
+import com.sven.cardesk.member.MemberPurchaseActivity
+import com.sven.cardesk.member.MemberRepository
+import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
@@ -46,6 +50,13 @@ class VoiceAssistantSettingsHelper(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            if (!MemberAccess.canUseVoiceAssistant(activity)) {
+                preferences.voiceAssistantEnabled = false
+                bindingProvider()?.voiceAssistantSwitch?.isChecked = false
+                updateOptionsEnabled()
+                showMemberRequired()
+                return@registerForActivityResult
+            }
             VoiceAssistantService.start(activity)
             TtsPackagePrompter.promptIfNeeded(activity)
         } else {
@@ -69,6 +80,13 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
 
         binding.voiceAssistantSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked && !MemberAccess.canUseVoiceAssistant(activity)) {
+                preferences.voiceAssistantEnabled = false
+                binding.voiceAssistantSwitch.isChecked = false
+                updateOptionsEnabled()
+                showMemberRequired()
+                return@setOnCheckedChangeListener
+            }
             preferences.voiceAssistantEnabled = checked
             if (checked) {
                 if (VoiceAssistantService.hasMicPermission(activity)) {
@@ -98,6 +116,11 @@ class VoiceAssistantSettingsHelper(
 
     fun onResume() {
         val binding = bindingProvider() ?: return
+        // 会员到期 / 后台切换为需要购买会员时，自动关闭语音助手。
+        if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(activity)) {
+            preferences.voiceAssistantEnabled = false
+            VoiceAssistantService.stop(activity)
+        }
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         updateWakeWordUi()
         binding.voiceAssistantSensitivitySeek.progress =
@@ -110,6 +133,16 @@ class VoiceAssistantSettingsHelper(
             refreshTtsManifest()
         }
         updateOptionsEnabled()
+        // 后台可能刚把 showPayStatus 改为 1，刷新配置后再次校验会员权益。
+        activity.lifecycleScope.launch {
+            MemberRepository.refreshShowPayStatus(activity)
+            if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(activity)) {
+                preferences.voiceAssistantEnabled = false
+                VoiceAssistantService.stop(activity)
+                bindingProvider()?.voiceAssistantSwitch?.isChecked = false
+                updateOptionsEnabled()
+            }
+        }
     }
 
     /** 快捷设置弹窗关闭时释放状态订阅。 */
@@ -139,6 +172,25 @@ class VoiceAssistantSettingsHelper(
     private fun setSettingEnabled(view: View, enabled: Boolean) {
         view.isEnabled = enabled
         view.isClickable = enabled
+    }
+
+    /** 需要购买会员才能使用语音助手时给出明确引导。 */
+    private fun showMemberRequired() {
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.settings_voice_assistant_member_required_title),
+                message = activity.getString(R.string.settings_voice_assistant_member_required_message),
+                cancelText = activity.getString(android.R.string.cancel),
+                confirmText = activity.getString(R.string.settings_member_buy)
+            ),
+            onConfirm = {
+                MemberPurchaseActivity.start(
+                    activity,
+                    MemberStore.isPaid(MemberStore.get(activity))
+                )
+            }
+        )
     }
 
     // ---------------------------------------------------------------- 唤醒词

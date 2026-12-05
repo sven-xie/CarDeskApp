@@ -51,6 +51,7 @@ class AccountSettingsHelper(
     fun onResume() {
         updateAccount()
         refreshMemberInfo()
+        refreshMemberConfig()
     }
 
     fun onLoginStateChanged(loggedIn: Boolean) {
@@ -139,6 +140,9 @@ class AccountSettingsHelper(
             if (MemberStore.isPaid(info)) R.string.settings_member_renew
             else R.string.settings_member_buy
         )
+        // showPayStatus=0 时不显示购买会员入口。
+        binding.memberBuyButton.visibility =
+            if (MemberRepository.showPayStatus(activity) == 1) View.VISIBLE else View.GONE
     }
 
     private fun refreshMemberInfo(force: Boolean = false, onUpdated: (() -> Unit)? = null) {
@@ -156,6 +160,16 @@ class AccountSettingsHelper(
                 binding.memberTimeValue.setText(R.string.settings_member_load_failed)
             }
             onUpdated?.invoke()
+        }
+    }
+
+    /** 刷新配置中的 showPayStatus，用于决定是否展示购买会员入口。 */
+    private fun refreshMemberConfig() {
+        activity.lifecycleScope.launch {
+            MemberRepository.refreshShowPayStatus(activity)
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                updateMemberUi()
+            }
         }
     }
 

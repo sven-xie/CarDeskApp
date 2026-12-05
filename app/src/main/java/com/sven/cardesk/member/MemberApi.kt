@@ -51,6 +51,12 @@ data class MemberConfigEnvelope(
 data class MemberConfig(
     val prices: List<MemberPrice>? = null,
     val agentStatus: Int = 0,
+    /**
+     * 是否展示购买会员入口：
+     * 0（默认）- 不显示，非会员使用语音助手时按每日次数限制；
+     * 1 - 显示，语音助手为会员专属功能。
+     */
+    val showPayStatus: Int = 0,
     /** APP 更新配置（与会员价格同属 my_car_config）。 */
     val update: UpdateConfigInfo? = null
 ) : BaseBean()

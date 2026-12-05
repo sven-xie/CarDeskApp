@@ -104,6 +104,31 @@ object MemberRepository {
     suspend fun loadConfig(): MemberConfig? = loadConfigByKey("my_car_config")
 
     /**
+     * 是否需要展示购买会员入口（服务端 showPayStatus=1）。
+     *
+     * 直接读取本地缓存的 my_car_config，避免每次打开语音助手设置都等待网络；
+     * 启动检查更新 / 设置页刷新配置后会更新缓存。
+     */
+    fun showPayStatus(context: Context): Int {
+        val json = cachedConfigJson("my_car_config") ?: return 0
+        return runCatching { gson.fromJson(json, MemberConfig::class.java) }
+            .onFailure {
+                AppLog.logW("MemberRepository 解析 showPayStatus 失败：${it.message}")
+            }
+            .getOrNull()
+            ?.showPayStatus
+            ?: 0
+    }
+
+    /** 主动刷新配置并返回最新的 showPayStatus；网络失败时沿用本地缓存。 */
+    suspend fun refreshShowPayStatus(context: Context): Int {
+        val config = loadConfig()
+        val status = config?.showPayStatus ?: showPayStatus(context)
+        AppLog.logI("MemberRepository showPayStatus=$status")
+        return status
+    }
+
+    /**
      * 会员价格配置：配置参数接口读取失败且当前使用测试服务器时，回退正式服务器。
      */
     suspend fun loadMemberConfig(): MemberConfig? =

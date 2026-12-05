@@ -30,6 +30,7 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.ui.helper.AppFloatingBubble
 import com.sven.cardesk.ui.helper.MainEventHelper
@@ -476,6 +477,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     /** 权限门禁通过后才允许启动接单、语音、媒体和定时检测等常驻能力。 */
     private fun startFunctionalModules() {
         OrderAssistantEngine.start(this)
+        // 语音助手为会员专属功能时，非会员不自动启动。
+        if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(this)) {
+            preferences.voiceAssistantEnabled = false
+            VoiceAssistantService.stop(this)
+        }
         if (preferences.voiceAssistantEnabled &&
             ContextCompat.checkSelfPermission(
                 this,
