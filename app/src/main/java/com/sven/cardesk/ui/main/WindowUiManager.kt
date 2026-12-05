@@ -1,6 +1,7 @@
 package com.sven.cardesk.ui.main
 
 import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -397,7 +398,10 @@ class WindowUiManager(
         board.ensureEmptyWindow()
         preferences.setWindowPackage(windowIndex, app.packageName)
         preferences.pushRecentApp(app.packageName)
-        setWindowIcon(windowBindings[windowIndex], app.packageName)
+        val targetWindow = windowBindings[windowIndex]
+        targetWindow.root.post {
+            setWindowIcon(targetWindow, app.packageName, app.icon)
+        }
         persistState()
         board.scrollToWindow(windowIndex)
         AppLog.logI("WindowUiManager 启动应用 ${app.packageName} 到窗口 ${windowIndex + 1}")
@@ -612,7 +616,11 @@ class WindowUiManager(
         windowBindings.forEach { it.appWindowHost.onLaunchSettled = null }
     }
 
-    private fun setWindowIcon(window: WindowAppBinding, packageName: String?) {
+    private fun setWindowIcon(
+        window: WindowAppBinding,
+        packageName: String?,
+        icon: Drawable? = null
+    ) {
         if (packageName.isNullOrBlank()) {
             window.resizeAppIcon.setImageResource(R.drawable.ic_apps)
             window.resizeAppIcon.imageTintList = ColorStateList.valueOf(
@@ -620,12 +628,21 @@ class WindowUiManager(
             )
             return
         }
+        if (icon != null) {
+            // 用户点击快捷启动时直接复用已经加载好的应用图标，避免主线程
+            // 再去 PackageManager 查询和栅格化图标。
+            window.resizeAppIcon.setImageDrawable(
+                IconUtils.roundedForDisplay(activity, icon)
+            )
+            window.resizeAppIcon.imageTintList = null
+            return
+        }
         runCatching {
-            val icon = IconUtils.roundedForDisplay(
+            val appIcon = IconUtils.roundedForDisplay(
                 activity,
                 activity.packageManager.getApplicationIcon(packageName)
             )
-            window.resizeAppIcon.setImageDrawable(icon)
+            window.resizeAppIcon.setImageDrawable(appIcon)
             window.resizeAppIcon.imageTintList = null
         }.onFailure {
             window.resizeAppIcon.setImageResource(R.drawable.ic_apps)

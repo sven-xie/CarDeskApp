@@ -152,14 +152,21 @@ class AppDrawerController(
     }
 
     fun launchApp(app: AppInfo) {
+        closeForLaunch()
         windowUi.launchApp(app)
-        close()
     }
 
     private fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
-        val launched = windowUi.launchAppToWindow(index, app)
-        close()
-        return launched
+        closeForLaunch()
+        return windowUi.launchAppToWindow(index, app)
+    }
+
+    /** 启动 APP 前立即移除全屏抽屉，避免启动期间的加载遮罩拦截其他窗口触摸。 */
+    private fun closeForLaunch() {
+        isOpen = false
+        hideKeyboard()
+        binding.appDrawer.animate().cancel()
+        binding.appDrawer.visibility = View.GONE
     }
 
     private fun applyApps(apps: List<AppInfo>) {

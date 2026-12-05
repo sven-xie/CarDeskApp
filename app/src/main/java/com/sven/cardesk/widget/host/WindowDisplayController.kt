@@ -616,21 +616,6 @@ class WindowDisplayController(
         activeRenderer.setFirstFrameListener { notifyFrame() }
         val currentListener = orderHashListener
         val mapping = buildRenderMapping(outputWidth, outputHeight)
-        val glInputSurface = activeRenderer.start(
-            displaySurface,
-            mapping,
-            currentListener?.let { callback -> toGlListener(callback) }
-        )
-        val surface: Surface
-        if (glInputSurface != null) {
-            virtualDisplaySurface = glInputSurface
-            surface = glInputSurface
-        } else {
-            // 该 ROM 上 GL 不可用；保留旧的直接 TextureView 路径。
-            renderer = null
-            virtualDisplaySurface = null
-            surface = displaySurface
-        }
 
         creatingVirtualDisplay = true
         val generation = ++displayCreateGeneration
@@ -640,6 +625,17 @@ class WindowDisplayController(
             if (generation != displayCreateGeneration) {
                 return@execute
             }
+            // GL 初始化和 Binder 创建统一放在后台线程，避免打开 APP 时阻塞主线程。
+            val glInputSurface = runCatching {
+                activeRenderer.start(
+                    displaySurface,
+                    mapping,
+                    currentListener?.let { callback -> toGlListener(callback) }
+                )
+            }.onFailure {
+                Log.w(TAG, "Unable to start GL renderer for display", it)
+            }.getOrNull()
+            val surface: Surface = glInputSurface ?: displaySurface
             // 唯一创建入口：superServer 进程中的 UserService。
             var createdDisplayId = -1
             val displayId = runCatching {
@@ -661,6 +657,8 @@ class WindowDisplayController(
                     generation = generation,
                     createdDisplayId = createdDisplayId,
                     displaySurface = displaySurface,
+                    rendererAtCreate = activeRenderer,
+                    glInputSurface = glInputSurface,
                     name = name,
                     width = geometry.logicalWidth,
                     height = geometry.logicalHeight,
@@ -675,6 +673,8 @@ class WindowDisplayController(
         generation: Int,
         createdDisplayId: Int,
         displaySurface: Surface,
+        rendererAtCreate: OrderWindowRenderer,
+        glInputSurface: Surface?,
         name: String,
         width: Int,
         height: Int,
@@ -688,13 +688,20 @@ class WindowDisplayController(
             if (createdDisplayId > 0) {
                 UserServiceClient.releaseVirtualDisplay(createdDisplayId)
             }
+            if (renderer === rendererAtCreate) {
+                renderer = null
+                virtualDisplaySurface = null
+                displayCreateExecutor.execute { rendererAtCreate.stop() }
+            }
             return
         }
         creatingVirtualDisplay = false
         if (createdDisplayId <= 0) {
-            renderer?.stop()
-            renderer = null
-            virtualDisplaySurface = null
+            if (renderer === rendererAtCreate) {
+                renderer = null
+                virtualDisplaySurface = null
+                displayCreateExecutor.execute { rendererAtCreate.stop() }
+            }
             AppLog.logW(
                 "AppWindowHostView 创建虚拟屏失败 name=$name ${width}x$height"
             )
@@ -705,6 +712,11 @@ class WindowDisplayController(
         // 创建期间窗口可能已经 detach / 重新绑定，释放服务端刚创建的分屏。
         if (!hostView.isAttachedToWindow || outputSurface !== displaySurface) {
             UserServiceClient.releaseVirtualDisplay(createdDisplayId)
+            if (renderer === rendererAtCreate) {
+                renderer = null
+                virtualDisplaySurface = null
+                displayCreateExecutor.execute { rendererAtCreate.stop() }
+            }
             // Surface 在创建过程中被重建时，旧 display 已经不能继续使用。
             // 只要窗口仍然挂载且应用仍被请求，就自动用新的 Surface 再创建一次；
             // 否则会停留在“虚拟屏已释放、也没有新创建任务”的空白状态。
@@ -729,6 +741,13 @@ class WindowDisplayController(
 
         surfaceRecreateRetryCount = 0
         virtualDisplayDisplayId = createdDisplayId
+        if (glInputSurface != null) {
+            virtualDisplaySurface = glInputSurface
+        } else {
+            // 该 ROM 上 GL 不可用；保留旧的直接 TextureView 路径。
+            virtualDisplaySurface = null
+            renderer = null
+        }
         updateSurfaceBufferSize()
         // 创建期间窗口尺寸可能已经变化（排队等待超时 / 转场），按最新窗口方向
         // 同步一次 GL 映射；输入手机屏尺寸只跟横竖屏方向有关。
@@ -892,19 +911,25 @@ class WindowDisplayController(
             callbackOrientationChanged(false)
         }
         val releaseDisplayId = virtualDisplayDisplayId
-        if (releaseDisplayId > 0) {
-            // 手势进行到一半时窗口被切换 / 移除：目标应用会一直停留在“按下”
-            // 状态，后续第一次点击会被忽略，这里主动补一个 CANCEL。
-            ShizukuApiHelper.cancelTouch(releaseDisplayId)
-            // 唯一销毁入口：superServer 进程中的 UserService。
-            UserServiceClient.releaseVirtualDisplay(releaseDisplayId)
-        }
         displayCreateGeneration++
         virtualDisplayDisplayId = -1
         creatingVirtualDisplay = false
-        renderer?.stop()
+        val rendererToStop = renderer
         renderer = null
         virtualDisplaySurface = null
+        // Binder 释放与 GL 释放都放到创建线程顺序执行，避免卡住主线程。
+        if (releaseDisplayId > 0 || rendererToStop != null) {
+            displayCreateExecutor.execute {
+                if (releaseDisplayId > 0) {
+                    // 手势进行到一半时窗口被切换 / 移除：目标应用会一直停留在“按下”
+                    // 状态，后续第一次点击会被忽略，这里主动补一个 CANCEL。
+                    ShizukuApiHelper.cancelTouch(releaseDisplayId)
+                    // 唯一销毁入口：superServer 进程中的 UserService。
+                    UserServiceClient.releaseVirtualDisplay(releaseDisplayId)
+                }
+                runCatching { rendererToStop?.stop() }
+            }
+        }
         virtualDisplayDensity = 0
         displayWidth = 0
         displayHeight = 0
