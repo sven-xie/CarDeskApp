@@ -46,6 +46,7 @@ import com.sven.cardesk.ui.main.WindowUiManager
 import com.sven.cardesk.ui.permission.PermissionGuideController
 import com.sven.cardesk.ui.settings.OrderAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.VoiceAssistantQuickSettingsDialog
+import com.sven.cardesk.ui.settings.AppearanceQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.voice.VoiceAssistantService
 import com.sven.cardesk.voice.VoiceQuickCommandUiBridge
@@ -76,6 +77,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     private lateinit var permissionGuide: PermissionGuideController
     private lateinit var orderAssistantQuickSettings: OrderAssistantQuickSettingsDialog
     private lateinit var voiceAssistantQuickSettings: VoiceAssistantQuickSettingsDialog
+    private lateinit var appearanceQuickSettings: AppearanceQuickSettingsDialog
 
     private val mainEventHelper by lazy { MainEventHelper() }
 
@@ -115,6 +117,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         refreshEyeCareOverlay()
         orderAssistantQuickSettings = OrderAssistantQuickSettingsDialog(this, preferences)
         voiceAssistantQuickSettings = VoiceAssistantQuickSettingsDialog(this, preferences)
+        appearanceQuickSettings = AppearanceQuickSettingsDialog(this, preferences)
         backgroundController = DesktopBackgroundController(
             this,
             binding.backgroundImage,
@@ -182,6 +185,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         windowUi.onResume()
         orderAssistantQuickSettings.onResume()
         voiceAssistantQuickSettings.onResume()
+        appearanceQuickSettings.onResume()
         actionBarUi.applyWidth()
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
@@ -282,6 +286,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         OrderAssistantEngine.stop()
         actionBarUi.stop()
         monitorManager.stop()
+        appearanceQuickSettings.onPause()
         backgroundController.release()
     }
 
@@ -438,6 +443,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         actionBarUi.onLaunchApp = { app -> appDrawerUi.launchApp(app) }
         actionBarUi.onOrderAssistantSettings = { orderAssistantQuickSettings.show() }
         actionBarUi.onVoiceAssistantSettings = { voiceAssistantQuickSettings.show() }
+        actionBarUi.onAppearanceSettings = { appearanceQuickSettings.show() }
 
         appDrawerUi.onAppsChanged = { actionBarUi.updateCommonApps() }
 

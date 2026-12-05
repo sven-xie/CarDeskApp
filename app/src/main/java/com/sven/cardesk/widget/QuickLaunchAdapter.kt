@@ -11,7 +11,8 @@ import com.sven.cardesk.utils.IconUtils
 
 class QuickLaunchAdapter(
     private val onClick: (AppInfo) -> Unit,
-    private val vertical: Boolean = false
+    private val vertical: Boolean = false,
+    private val onLongClick: ((AppInfo) -> Unit)? = null
 ) : RecyclerView.Adapter<QuickLaunchAdapter.ViewHolder>() {
 
     private var apps: List<AppInfo> = emptyList()
@@ -93,6 +94,11 @@ class QuickLaunchAdapter(
             }
         }
         item.root.setOnClickListener { onClick(app) }
+        item.root.setOnLongClickListener {
+            val handler = onLongClick ?: return@setOnLongClickListener false
+            handler(app)
+            true
+        }
     }
 
     class ViewHolder(val binding: ItemQuickLaunchBinding) :

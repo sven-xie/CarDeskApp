@@ -40,6 +40,8 @@ import com.sven.cardesk.databinding.DockModuleRightActionsBinding
 import com.sven.cardesk.media.LyricLine
 import com.sven.cardesk.media.LyricsRepository
 import com.sven.cardesk.media.MediaSessionMonitor
+import com.sven.cardesk.ui.settings.SettingsAppListHelper
+import com.sven.cardesk.ui.settings.ShortcutAppsPicker
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.QuickLaunchAdapter
@@ -76,6 +78,7 @@ class ActionBarUiManager(
     var onLaunchApp: ((AppInfo) -> Unit)? = null
     var onOrderAssistantSettings: (() -> Unit)? = null
     var onVoiceAssistantSettings: (() -> Unit)? = null
+    var onAppearanceSettings: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
@@ -91,6 +94,12 @@ class ActionBarUiManager(
     private var dockDivider: View? = null
     private var lastBattery = BatteryStatus()
     private var dockHidden = false
+    private val shortcutAppList by lazy { SettingsAppListHelper(activity) }
+    private val shortcutAppsPicker by lazy {
+        ShortcutAppsPicker(activity, preferences, shortcutAppList) {
+            refreshQuickLaunchApps()
+        }
+    }
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     /** 顶部状态栏里的媒体模块（封面 + 标题 / 歌词）。 */
@@ -119,6 +128,7 @@ class ActionBarUiManager(
         glass.setDockGlass(binding.dock.dockGlass)
         renderClock(clockFormat.format(Date()))
         renderMediaState()
+        shortcutAppList.load()
     }
 
     fun start() {
@@ -199,6 +209,7 @@ class ActionBarUiManager(
             resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
             resizeView(dockBindings.controls.dockMenu, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockHide, 46, 46, scale)
+            resizeView(dockBindings.rightActions.dockEyeCare, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 46, 46, scale)
             resizeView(binding.dock.dockBattery, 30, 16, scale)
@@ -328,6 +339,10 @@ class ActionBarUiManager(
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockHide.imageTintList =
             ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockEyeCare.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockEyeCare.imageTintList =
+            ColorStateList.valueOf(iconColor)
         dockBindings.rightActions.dockOrderAssistant.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockOrderAssistant.imageTintList =
@@ -350,7 +365,11 @@ class ActionBarUiManager(
         val controls = DockModuleControlsBinding.inflate(activity.layoutInflater, bar, false)
         val rightActions =
             DockModuleRightActionsBinding.inflate(activity.layoutInflater, bar, false)
-        quickLaunchAdapter = QuickLaunchAdapter({ app -> launchAppToTarget(app) }, vertical = true)
+        quickLaunchAdapter = QuickLaunchAdapter(
+            onClick = { app -> launchAppToTarget(app) },
+            vertical = true,
+            onLongClick = { shortcutAppsPicker.show() }
+        )
         dockCommonApps = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(
                 activity,
@@ -442,6 +461,10 @@ class ActionBarUiManager(
             AnalyticsTracker.track("dock_hide_click")
             setDockHidden(true)
         }
+        dockBindings.rightActions.dockEyeCare.setOnClickListener {
+            AnalyticsTracker.track("appearance_quick_settings_click")
+            onAppearanceSettings?.invoke()
+        }
         binding.dockRestore.setOnClickListener {
             AnalyticsTracker.track("dock_restore_click")
             setDockHidden(false)
@@ -460,6 +483,18 @@ class ActionBarUiManager(
 
     private fun launchAppToTarget(app: AppInfo) {
         onLaunchApp?.invoke(app)
+    }
+
+    /** 快捷启动 APP 设置变更后，立即刷新操作栏中的应用列表。 */
+    private fun refreshQuickLaunchApps() {
+        updateCommonApps()
+        if (::dockCommonApps.isInitialized) {
+            dockCommonApps.post {
+                val allApps = allAppsProvider?.invoke().orEmpty()
+                    .ifEmpty { shortcutAppList.apps }
+                renderDockCommonApps(allApps)
+            }
+        }
     }
 
     /**
@@ -957,6 +992,7 @@ class ActionBarUiManager(
             }
             if (view == dockBindings.controls.dockMenu
                 || view == dockBindings.rightActions.dockHide
+                || view == dockBindings.rightActions.dockEyeCare
                 || view == dockBindings.rightActions.dockOrderAssistant
                 || view == dockBindings.rightActions.dockVoiceAssistant
             ) {

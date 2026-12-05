@@ -26,6 +26,8 @@ class MultiAppPickerDialog(
     private val initialApps: List<AppInfo>,
     private val initialSelected: List<String>,
     private val maxSelection: Int = DesktopPreferences.COMMON_APP_COUNT,
+    private val title: CharSequence? = null,
+    private val summaryPrefix: CharSequence? = null,
     private val onConfirm: (List<String>) -> Unit
 ) : Dialog(context) {
 
@@ -60,6 +62,9 @@ class MultiAppPickerDialog(
             )
         }
         setCanceledOnTouchOutside(true)
+
+        binding.multiPickerTitle.text = title
+            ?: context.getString(R.string.settings_choose_shortcut_apps)
 
         adapter = MultiAppAdapter(
             initialApps = initialApps,
@@ -133,7 +138,7 @@ class MultiAppPickerDialog(
     }
 
     private fun updateSummary(selected: List<AppInfo>) {
-        binding.multiPickerSummary.text = if (selected.isEmpty()) {
+        val summary = if (selected.isEmpty()) {
             context.getString(R.string.shortcut_selected_none)
         } else {
             context.getString(
@@ -141,6 +146,12 @@ class MultiAppPickerDialog(
                 selected.size,
                 selected.joinToString("、") { it.label }
             )
+        }
+        val prefix = summaryPrefix
+        binding.multiPickerSummary.text = if (prefix.isNullOrEmpty()) {
+            summary
+        } else {
+            "$prefix（$summary）"
         }
     }
 }

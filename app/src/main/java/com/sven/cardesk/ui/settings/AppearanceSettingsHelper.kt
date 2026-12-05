@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
@@ -20,8 +21,8 @@ import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
-import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.utils.ToastUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -33,14 +34,14 @@ import kotlin.math.roundToInt
 /**
  * 外观设置分组：护眼模式与桌面背景（图片 / 视频）。
  *
- * 主题固定为深色模式，不再提供深浅色切换。
+ * 同时用于设置页和桌面操作栏的“护眼模式”快捷弹窗，两处共用同一份布局、
+ * 持久化配置与交互逻辑。主题固定为深色模式。
  */
 class AppearanceSettingsHelper(
-    activity: SettingsActivity,
-    bindingProvider: () -> SettingsSectionAppearanceBinding
-) : SettingsSectionHelper(activity) {
-
-    private val binding: SettingsSectionAppearanceBinding by lazy(bindingProvider)
+    private val activity: AppCompatActivity,
+    private val preferences: DesktopPreferences,
+    private val bindingProvider: () -> SettingsSectionAppearanceBinding?
+) {
 
     private val pickImage =
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -71,12 +72,24 @@ class AppearanceSettingsHelper(
     }
 
     fun onPause() {
+        val binding = bindingProvider() ?: return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
+    }
+
+    /** 弹窗关闭时停止动画 / 取消解码任务，避免继续持有已销毁的视图。 */
+    fun release() {
+        cancelPreviewJob()
+        stopPreviewAnimation()
+    }
+
+    private fun toast(message: String) {
+        ToastUtils.show(activity, message)
     }
 
     // ---------------------------------------------------------------- 护眼模式
 
     private fun setupEyeCare() {
+        val binding = bindingProvider() ?: return
         binding.eyeCareSeekBar.max = 100
         binding.eyeCareSwitch.setOnClickListener {
             preferences.eyeCareEnabled = binding.eyeCareSwitch.isChecked
@@ -126,6 +139,7 @@ class AppearanceSettingsHelper(
         preferences.eyeCareEnabled && preferences.eyeCareAutoTimeEnabled
 
     private fun refreshEyeCareUi() {
+        val binding = bindingProvider() ?: return
         val enabled = preferences.eyeCareEnabled
         val autoTime = preferences.eyeCareAutoTimeEnabled
         val intensity = preferences.eyeCareIntensity
@@ -156,6 +170,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun updateEyeCareIntensityLabel(progress: Int) {
+        val binding = bindingProvider() ?: return
         binding.eyeCareIntensityValue.text =
             activity.getString(R.string.settings_eye_care_intensity_value, progress)
     }
@@ -203,6 +218,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun setupBackground() {
+        val binding = bindingProvider() ?: return
         val screenWidth = DisplayUtils.getScreenWidth()
         val screenHeight = DisplayUtils.getScreenRealHeight()
         val layoutParams = binding.backgroundPreviewContainer.layoutParams
@@ -267,6 +283,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun updateBackgroundUi() {
+        val binding = bindingProvider() ?: return
         val uri = preferences.backgroundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val type = preferences.backgroundType
         when {
@@ -277,6 +294,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun showDefaultPreview() {
+        val binding = bindingProvider() ?: return
         cancelPreviewJob()
         previewUriKey = null
         previewDrawable = null
@@ -292,6 +310,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun showVideoPreview(uri: Uri) {
+        val binding = bindingProvider() ?: return
         cancelPreviewJob()
         previewUriKey = null
         previewDrawable = null
@@ -314,6 +333,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun showImagePreview(uri: Uri) {
+        val binding = bindingProvider() ?: return
         val key = uri.toString()
         val name = previewName?.takeIf { previewUriKey == key }
             ?: displayName(uri)
@@ -375,6 +395,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun applyPreviewDrawable(drawable: Drawable, key: String) {
+        val binding = bindingProvider() ?: return
         val previous = binding.backgroundPreviewImage.drawable
         if (previous is AnimatedImageDrawable && previous !== drawable) {
             previous.stop()
@@ -415,6 +436,7 @@ class AppearanceSettingsHelper(
     }
 
     private fun stopPreviewAnimation() {
+        val binding = bindingProvider() ?: return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
     }
 

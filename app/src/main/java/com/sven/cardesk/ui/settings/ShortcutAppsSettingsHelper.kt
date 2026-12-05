@@ -1,17 +1,12 @@
 package com.sven.cardesk.ui.settings
 
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import com.sven.cardesk.R
-import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
 import com.sven.cardesk.databinding.SettingsSectionDockBinding
 import com.sven.cardesk.ui.SettingsActivity
-import com.sven.cardesk.widget.MultiAppPickerDialog
-import kotlinx.coroutines.launch
 
 /**
  * 快捷应用（公共应用）设置分组。
@@ -26,6 +21,9 @@ class ShortcutAppsSettingsHelper(
 ) : SettingsSectionHelper(activity) {
 
     private lateinit var adapter: ShortcutAppsAdapter
+    private val picker by lazy {
+        ShortcutAppsPicker(activity, preferences, appList) { updateApps() }
+    }
 
     fun setup() {
         adapter = ShortcutAppsAdapter { showPicker() }
@@ -70,37 +68,8 @@ class ShortcutAppsSettingsHelper(
     }
 
     private fun showPicker() {
-        val existing = appList.apps
-        val dialog = if (existing.isNotEmpty()) {
-            createPicker(existing).also { it.show() }
-        } else {
-            toast(activity.getString(R.string.apps_loading))
-            null
-        }
-
-        // 每次打开都刷新，确保新安装的应用能出现在选择器中。
-        activity.lifecycleScope.launch {
-            val refreshed = appList.refresh()
-            if (refreshed.isEmpty()) return@launch
-            if (dialog == null) {
-                createPicker(refreshed).show()
-            } else if (dialog.isShowing) {
-                dialog.submitApps(refreshed)
-            }
-        }
+        picker.show()
     }
-
-    private fun createPicker(apps: List<AppInfo>): MultiAppPickerDialog =
-        MultiAppPickerDialog(
-            activity,
-            apps,
-            preferences.commonApps()
-        ) { selectedPackages ->
-            repeat(DesktopPreferences.COMMON_APP_COUNT) { index ->
-                preferences.setCommonApp(index, selectedPackages.getOrNull(index))
-            }
-            updateApps()
-        }
 
     private fun updateApps() {
         val slots = (0 until DesktopPreferences.COMMON_APP_COUNT).map { index ->
