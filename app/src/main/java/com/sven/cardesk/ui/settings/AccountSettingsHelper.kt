@@ -20,9 +20,9 @@ import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.MemberStore
 import com.sven.cardesk.member.QrCodeGenerator
 import com.sven.cardesk.ui.SettingsActivity
-import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.widget.MaxHeightScrollView
 import kotlinx.coroutines.launch
+import kotlin.math.min
 
 /**
  * 账号与会员设置分组。
@@ -43,8 +43,10 @@ class AccountSettingsHelper(
             AppLog.logI("SettingsActivity 跳转登录页")
             activity.startActivity(Intent(activity, LoginActivity::class.java))
         }
-        binding.accountActionManager.setOnClickListener { showAccountManagement() }
-        binding.memberQrButton.setOnClickListener { showMemberQr() }
+        // 头像右侧的二维码图标：直接展示会员二维码。
+        binding.accountActionManager.setOnClickListener { showMemberQr() }
+        // 会员管理：打开账号 / 会员管理弹窗。
+        binding.memberQrButton.setOnClickListener { showAccountManagement() }
         binding.memberBuyButton.setOnClickListener { showMemberPurchase() }
     }
 
@@ -77,8 +79,6 @@ class AccountSettingsHelper(
                 ContextCompat.getColor(activity, R.color.card_surface_alt)
             )
             binding.accountAction.visibility = View.GONE
-            binding.accountActionManager.text =
-                activity.getString(R.string.settings_account_manage)
             binding.accountActionManager.visibility = View.VISIBLE
             updateMemberUi()
         } else {
@@ -135,14 +135,15 @@ class AccountSettingsHelper(
 
     private fun updateMemberUi() {
         val info = MemberStore.get(activity)
+        // showPayStatus=0 时不需要购买会员，也不显示会员有效期与购买入口。
+        val showPay = MemberRepository.showPayStatus(activity) == 1
+        binding.memberTimeRow.visibility = if (showPay) View.VISIBLE else View.GONE
         binding.memberTimeValue.text = MemberStore.memberTimeText(activity, info)
         binding.memberBuyButton.setText(
             if (MemberStore.isPaid(info)) R.string.settings_member_renew
             else R.string.settings_member_buy
         )
-        // showPayStatus=0 时不显示购买会员入口。
-        binding.memberBuyButton.visibility =
-            if (MemberRepository.showPayStatus(activity) == 1) View.VISIBLE else View.GONE
+        binding.memberBuyButton.visibility = if (showPay) View.VISIBLE else View.GONE
     }
 
     private fun refreshMemberInfo(force: Boolean = false, onUpdated: (() -> Unit)? = null) {
@@ -181,13 +182,15 @@ class AccountSettingsHelper(
         val nickname = LoginStore.nickname(activity)
             ?.takeIf { it.isNotBlank() }
             ?: activity.getString(R.string.settings_logged_in_as, "")
+        val showPay = MemberRepository.showPayStatus(activity) == 1
         val memberTimeText = MemberStore.memberTimeText(activity, MemberStore.get(activity))
         val qrUserName = LoginStore.userName(activity)
         AppDialogManager.showCustom(
             activity,
             AppDialogConfig(
                 title = activity.getString(R.string.settings_account_manage),
-                widthDp = 450,
+                // 会员管理弹窗：宽高加大一倍。
+                widthDp = 900,
                 token = ACCOUNT_MANAGE_DIALOG_TOKEN
             ),
             content = { inflater, parent ->
@@ -197,28 +200,36 @@ class AccountSettingsHelper(
                     false
                 )
                 view.findViewById<MaxHeightScrollView>(R.id.accountManageScroll).maxHeight =
-                    (activity.resources.displayMetrics.heightPixels * 0.62f).toInt()
+                    (activity.resources.displayMetrics.heightPixels * 0.8f).toInt()
                 view.findViewById<TextView>(R.id.accountManageName).text = nickname
+                // showPayStatus=0 时不需要购买会员，也不显示会员有效期。
+                view.findViewById<View>(R.id.accountManageMemberRow).visibility =
+                    if (showPay) View.VISIBLE else View.GONE
                 val memberTimeView =
                     view.findViewById<TextView>(R.id.accountManageMemberTime)
                 memberTimeView.text = memberTimeText
-                refreshMemberInfo(force = true) {
-                    memberTimeView.text = MemberStore.memberTimeText(
-                        activity,
-                        MemberStore.get(activity)
-                    )
+                if (showPay) {
+                    refreshMemberInfo(force = true) {
+                        memberTimeView.text = MemberStore.memberTimeText(
+                            activity,
+                            MemberStore.get(activity)
+                        )
+                    }
                 }
                 loadAccountAvatar(view.findViewById(R.id.accountManageAvatar))
 
+                val qrSize = qrPixelSize()
+                val qrBox = view.findViewById<View>(R.id.accountManageQrBox)
+                qrBox.layoutParams = qrBox.layoutParams.apply {
+                    width = qrSize
+                    height = qrSize
+                }
                 val qrImage = view.findViewById<ImageView>(R.id.accountManageQr)
                 val qrUnavailable = view.findViewById<TextView>(R.id.accountManageQrUnavailable)
                 val qrBitmap = if (qrUserName.isNullOrBlank()) {
                     null
                 } else {
-                    QrCodeGenerator.create(
-                        qrUserName,
-                        DisplayUtils.dip2px(activity, 130f)
-                    )
+                    QrCodeGenerator.create(qrUserName, qrSize)
                 }
                 if (qrBitmap != null) {
                     qrImage.setImageBitmap(qrBitmap)
@@ -301,22 +312,24 @@ class AccountSettingsHelper(
             toast(activity.getString(R.string.settings_member_login_required))
             return
         }
-        val nickname = LoginStore.nickname(activity)
-            ?.takeIf { it.isNotBlank() }
-            ?: activity.getString(R.string.settings_member_qr_title)
+        val qrSize = qrPixelSize()
+        val qrSizeDp = (qrSize / activity.resources.displayMetrics.density).toInt()
         AppDialogManager.showCustom(
             activity,
             AppDialogConfig(
                 title = activity.getString(R.string.settings_member_qr_title),
-                widthDp = 420
+                widthDp = qrSizeDp + 96
             ),
             content = { inflater, parent ->
                 val view = inflater.inflate(R.layout.dialog_member_qr, parent, false)
-                view.findViewById<TextView>(R.id.memberQrName).text = nickname
-                val size = DisplayUtils.dip2px(activity, 170f)
-                val bitmap = QrCodeGenerator.create(userName, size)
+                val qrImage = view.findViewById<ImageView>(R.id.memberQrImage)
+                qrImage.layoutParams = qrImage.layoutParams.apply {
+                    width = qrSize
+                    height = qrSize
+                }
+                val bitmap = QrCodeGenerator.create(userName, qrSize)
                 if (bitmap != null) {
-                    view.findViewById<ImageView>(R.id.memberQrImage).setImageBitmap(bitmap)
+                    qrImage.setImageBitmap(bitmap)
                 }
                 view
             }
@@ -328,6 +341,12 @@ class AccountSettingsHelper(
         // 购买页支付成功后返回设置页时立即刷新会员状态。
         lastMemberRefreshAt = 0L
         MemberPurchaseActivity.start(activity, MemberStore.isPaid(info))
+    }
+
+    /** 二维码大小：屏幕宽高最小值的一半。 */
+    private fun qrPixelSize(): Int {
+        val metrics = activity.resources.displayMetrics
+        return min(metrics.widthPixels, metrics.heightPixels) / 2
     }
 
     private companion object {

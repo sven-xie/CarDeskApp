@@ -97,17 +97,18 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/accountActionManager"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:text="@string/settings_account_manage"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="normal"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/settings_member_qr_title"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
                 android:visibility="gone"
                 app:backgroundTint="@color/card_surface_alt"
                 app:cornerRadius="@dimen/button_corner_radius"
-                app:iconTint="@color/white" />
+                app:icon="@drawable/ic_qr_code"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconTint="@color/text_primary" />
         </LinearLayout>
 
         <LinearLayout
@@ -124,6 +125,7 @@
                 android:background="@color/divider" />
 
             <LinearLayout
+                android:id="@+id/memberTimeRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
@@ -163,13 +165,13 @@
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="@string/settings_member_qr"
+                    android:text="@string/settings_account_manage"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     app:backgroundTint="@color/card_surface_alt"
                     app:cornerRadius="@dimen/button_corner_radius"
-                    app:icon="@drawable/ic_qr_code"
+                    app:icon="@drawable/ic_account"
                     app:iconGravity="textStart"
                     app:iconPadding="6dp"
                     app:iconTint="@color/text_primary" />
