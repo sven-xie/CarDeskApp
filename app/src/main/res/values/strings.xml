@@ -307,6 +307,8 @@
     <string name="login_failed">微信登录失败</string>
     <string name="login_expired_title">登录已失效</string>
     <string name="login_expired_message">账号登录状态已失效，请重新登录后再继续使用。</string>
+    <string name="login_device_conflict_title">账号已在其他设备登录</string>
+    <string name="login_device_conflict_message">该账号已在另一台设备登录，当前设备已退出登录。如非本人操作，请重新登录后及时修改密码。</string>
     <string name="login_expired_relogin">重新登录</string>
     <string name="login_expired_later">稍后</string>
     <string name="login_wechat_not_installed">未安装微信，请使用扫码登录</string>
@@ -318,6 +320,7 @@
     <string name="login_cancel">取消</string>
     <string name="login_wechat_cancel">已取消微信登录</string>
     <string name="login_loading">正在登录</string>
+    <string name="login_logging_in">正在登录中</string>
     <string name="login_agree_continue">同意并继续</string>
     <string name="login_disagree">不同意</string>
     <string name="settings_appearance">外观</string>

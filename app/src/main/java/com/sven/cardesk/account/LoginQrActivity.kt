@@ -139,7 +139,7 @@ class LoginQrActivity : AppCompatActivity() {
 
     private fun loginWithCode(code: String) {
         AppLog.logI("LoginQrActivity 使用扫码授权码登录")
-        showLoading()
+        showLoading(R.string.login_logging_in)
         lifecycleScope.launch {
             val data = LoginRepository.login(this@LoginQrActivity, code)
             if (data?.token.isNullOrBlank()) {
@@ -162,7 +162,8 @@ class LoginQrActivity : AppCompatActivity() {
         }
     }
 
-    private fun showLoading() {
+    private fun showLoading(textRes: Int = R.string.login_qr_loading) {
+        binding.qrLoadingText.setText(textRes)
         binding.qrLoading.visibility = View.VISIBLE
         binding.qrError.visibility = View.GONE
         binding.qrImage.setImageBitmap(null)

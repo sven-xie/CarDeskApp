@@ -19,6 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
@@ -31,6 +32,7 @@ import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.member.MemberAccess
+import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.ui.helper.AppFloatingBubble
 import com.sven.cardesk.ui.helper.MainEventHelper
@@ -169,6 +171,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         // 用户可能在系统设置里重新打开自动旋转，回到桌面时再次锁定横屏。
         LandscapeLock.applyToActivity(this)
         permissionGuide.onResume()
+        checkDeviceBindingOnResume()
         val backgroundKey = "${preferences.backgroundUri}|${preferences.backgroundType}"
         val backgroundChanged = backgroundKey != lastBackgroundKey
         lastBackgroundKey = backgroundKey
@@ -542,8 +545,22 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         }
     }
 
+    /**
+     * 回到桌面时校验一次设备绑定状态。
+     *
+     * 同一账号在新设备登录后，旧设备的 phoneId 会与服务端不一致，
+     * getMemberInfo 返回 bindStatus=1，随后由 MemberRepository 退出登录。
+     */
+    private fun checkDeviceBindingOnResume() {
+        if (!LoginStore.isLoggedIn(this)) return
+        lifecycleScope.launch {
+            MemberRepository.refresh(this@MainActivity)
+        }
+    }
+
     private companion object {
         const val HOME_BLOCK_DELAY_MS = 150L
+
         const val LAUNCH_DISPLAY_ID_KEY = "android.activity.launchDisplayId"
 
         /** 窗口键盘可见性轮询间隔 */

@@ -58,12 +58,41 @@ object AuthExpiredHandler {
         return true
     }
 
+    /**
+     * 同一账号在其它设备登录：清理当前设备登录态并引导重新登录。
+     *
+     * <p>服务端 getMemberInfo 返回 bindStatus != 0 时调用。</p>
+     */
+    fun handleDeviceConflict(): Boolean {
+        if (!handling.compareAndSet(false, true)) return true
+
+        val context = Utils.getContext()
+        val wasLoggedIn = LoginStore.isLoggedIn(context)
+        LoginStore.clear(context)
+        MemberStore.clear(context)
+        EventBus.getDefault().post(LoginStateChangedEvent(false))
+        AppLog.logW("AuthExpiredHandler 账号已在其它设备登录，当前设备退出登录")
+
+        if (wasLoggedIn) {
+            showReloginDialog(
+                titleRes = R.string.login_device_conflict_title,
+                messageRes = R.string.login_device_conflict_message
+            )
+        } else {
+            handling.set(false)
+        }
+        return true
+    }
+
     /** 登录成功后调用，允许下一次 1001 再次触发提示。 */
     fun reset() {
         handling.set(false)
     }
 
-    private fun showReloginDialog() {
+    private fun showReloginDialog(
+        titleRes: Int = R.string.login_expired_title,
+        messageRes: Int = R.string.login_expired_message
+    ) {
         val activity = LifecycleUtils.getTopFragmentActivity()
         if (activity == null) {
             // 当前没有可承载弹窗的 Activity（例如后台请求），只清理登录态。
@@ -75,8 +104,8 @@ object AuthExpiredHandler {
             val token = AppDialogManager.showConfirm(
                 activity,
                 AppDialogConfig(
-                    title = activity.getString(R.string.login_expired_title),
-                    message = activity.getString(R.string.login_expired_message),
+                    title = activity.getString(titleRes),
+                    message = activity.getString(messageRes),
                     cancelText = activity.getString(R.string.login_expired_later),
                     confirmText = activity.getString(R.string.login_expired_relogin),
                     token = DIALOG_TOKEN

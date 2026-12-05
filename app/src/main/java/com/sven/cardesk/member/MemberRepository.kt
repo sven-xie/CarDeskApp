@@ -4,6 +4,7 @@ import android.content.Context
 import android.provider.Settings
 import com.google.gson.Gson
 import com.sven.cardesk.account.AppConfig
+import com.sven.cardesk.account.AuthExpiredHandler
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.utils.Utils
@@ -48,6 +49,14 @@ object MemberRepository {
         val info = envelope?.takeIf { it.code == 200 }?.data
         if (info == null) {
             AppLog.logW("MemberRepository 刷新会员信息无效：code=${envelope?.code} msg=${envelope?.msg}")
+            return@withContext null
+        }
+        // 同一账号仅允许一台设备登录：当前 phoneId 与服务端绑定的设备不一致时退出登录。
+        if (info.bindStatus != 0) {
+            AppLog.logW(
+                "MemberRepository 检测到账号在其他设备登录：bindStatus=${info.bindStatus}"
+            )
+            AuthExpiredHandler.handleDeviceConflict()
             return@withContext null
         }
         MemberStore.save(context, info)
