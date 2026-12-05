@@ -212,8 +212,8 @@ class ActionBarUiManager(
             resizeView(dockBindings.rightActions.dockEyeCare, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 42, 42, scale)
-            resizeView(binding.dock.dockBattery, 30, 16, scale)
-            resizeView(binding.dock.dockCharging, 18, 18, scale)
+            resizeView(binding.dock.dockBattery, 28, 14, scale)
+            resizeView(binding.dock.dockCharging, 16, 16, scale)
             resizeDivider(24, 1, scale)
 
             for (child in binding.dock.dockBar.children) {
@@ -398,7 +398,7 @@ class ActionBarUiManager(
         applyQuickLaunchMetrics()
         // 自上而下：时间 → 电池 → 快捷应用列表（占满剩余高度）→ 应用选择
         // → 分隔线 → 接单助手 → 语音助手 → 底部居中 Logo。
-        addDockModule(bar, clock, width = ViewGroup.LayoutParams.MATCH_PARENT, bottomMargin = 4)
+        addDockModule(bar, clock, width = ViewGroup.LayoutParams.MATCH_PARENT, bottomMargin = 1)
         addDockModule(bar, batteryRow, bottomMargin = 10)
         addDockModule(
             bar,
