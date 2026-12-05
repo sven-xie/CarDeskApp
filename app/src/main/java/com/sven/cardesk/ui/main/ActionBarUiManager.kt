@@ -229,7 +229,7 @@ class ActionBarUiManager(
                 }
             }
 
-            setTextSize(binding.dock.dockClock, 18f, scale)
+            setTextSize(binding.dock.dockClock, 16f, scale)
             // 同步更新快捷启动区尺寸，保证模块位置不随异步数据加载跳动。
             applyQuickLaunchMetrics()
             val horizontalPadding = dp(4f * scale)
@@ -397,7 +397,7 @@ class ActionBarUiManager(
         // 首页就为快捷启动预留尺寸，避免应用图标尚未加载时下方按钮跳动。
         applyQuickLaunchMetrics()
         // 自上而下：时间 → 电池 → 快捷应用列表（占满剩余高度）→ 应用选择
-        // → 分隔线 → 接单助手 → 语音助手 → 左下角 Logo。
+        // → 分隔线 → 接单助手 → 语音助手 → 底部居中 Logo。
         addDockModule(bar, clock, width = ViewGroup.LayoutParams.MATCH_PARENT, bottomMargin = 4)
         addDockModule(bar, batteryRow, bottomMargin = 10)
         addDockModule(
@@ -415,8 +415,7 @@ class ActionBarUiManager(
             bar,
             actions.root,
             topMargin = 2,
-            bottomMargin = 2,
-            gravity = Gravity.START
+            bottomMargin = 0
         )
 
         dockBindings = DockBindings(

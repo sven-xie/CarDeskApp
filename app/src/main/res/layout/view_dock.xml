@@ -43,7 +43,7 @@
                 android:maxLines="1"
                 android:text="@string/dock_clock"
                 android:textColor="@color/dock_text_primary"
-                android:textSize="18sp"
+                android:textSize="16sp"
                 android:textStyle="bold"
                 app:fillColor="@color/dock_text_primary"
                 app:strokeColor="@color/white"
@@ -55,7 +55,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:translationX="3dp">
 
                 <com.sven.cardesk.widget.BatteryIndicatorView
                     android:id="@+id/dockBattery"
