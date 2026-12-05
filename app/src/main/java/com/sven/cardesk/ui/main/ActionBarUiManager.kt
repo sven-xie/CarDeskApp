@@ -90,6 +90,7 @@ class ActionBarUiManager(
     private var lastDockApps: List<AppInfo>? = null
     private var dockDivider: View? = null
     private var lastBattery = BatteryStatus()
+    private var dockHidden = false
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     /** 顶部状态栏里的媒体模块（封面 + 标题 / 歌词）。 */
@@ -174,6 +175,9 @@ class ActionBarUiManager(
         }
         // 宽度或屏幕高度变化时重新评估高度适配上限。
         heightFitScale = MAX_DOCK_SCALE
+        if (dockHidden) {
+            binding.windowBoard.applySidebarInset(true, targetWidth)
+        }
         if (quickLaunchHiddenForHeight && ::dockCommonApps.isInitialized) {
             quickLaunchHiddenForHeight = false
             dockCommonApps.visibility = View.VISIBLE
@@ -194,10 +198,11 @@ class ActionBarUiManager(
         if (scaleChanged) {
             resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
             resizeView(dockBindings.controls.dockMenu, 46, 46, scale)
+            resizeView(dockBindings.rightActions.dockHide, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 46, 46, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 46, 46, scale)
             resizeView(binding.dock.dockBattery, 30, 16, scale)
-            resizeView(binding.dock.dockCharging, 20, 20, scale)
+            resizeView(binding.dock.dockCharging, 18, 18, scale)
             resizeDivider(24, 1, scale)
 
             for (child in binding.dock.dockBar.children) {
@@ -319,6 +324,10 @@ class ActionBarUiManager(
         dockBindings.controls.dockMenu.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
+        dockBindings.rightActions.dockHide.backgroundTintList =
+            ColorStateList.valueOf(iconBackground)
+        dockBindings.rightActions.dockHide.imageTintList =
+            ColorStateList.valueOf(iconColor)
         dockBindings.rightActions.dockOrderAssistant.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockOrderAssistant.imageTintList =
@@ -382,11 +391,11 @@ class ActionBarUiManager(
         )
         addDockModule(bar, controls.root, topMargin = 6, bottomMargin = 6)
         addDockModule(bar, divider, topMargin = 10, bottomMargin = 10)
-        addDockModule(bar, rightActions.root, topMargin = 6, bottomMargin = 8)
+        addDockModule(bar, rightActions.root, topMargin = 0, bottomMargin = 8)
         addDockModule(
             bar,
             actions.root,
-            topMargin = 4,
+            topMargin = 2,
             bottomMargin = 2,
             gravity = Gravity.START
         )
@@ -429,6 +438,14 @@ class ActionBarUiManager(
         dockBindings.controls.dockMenu.setOnClickListener {
             onRequestAppDrawer?.invoke()
         }
+        dockBindings.rightActions.dockHide.setOnClickListener {
+            AnalyticsTracker.track("dock_hide_click")
+            setDockHidden(true)
+        }
+        binding.dockRestore.setOnClickListener {
+            AnalyticsTracker.track("dock_restore_click")
+            setDockHidden(false)
+        }
         dockBindings.rightActions.dockOrderAssistant.setOnClickListener {
             AnalyticsTracker.track("order_assistant_settings_click")
             AppLog.logI("ActionBarUiManager 点击接单助手设置按钮")
@@ -443,6 +460,26 @@ class ActionBarUiManager(
 
     private fun launchAppToTarget(app: AppInfo) {
         onLaunchApp?.invoke(app)
+    }
+
+    /**
+     * 隐藏操作栏后内容区自动占满宽度，窗口左移；
+     * 左侧中部显示半透明恢复按钮，点击后恢复操作栏。
+     */
+    private fun setDockHidden(hidden: Boolean) {
+        if (dockHidden == hidden) return
+        val dockWidth = binding.dock.root.width
+            .takeIf { it > 0 } ?: dp(preferences.bottomBarWidthDp)
+        // 先补齐窗口板右侧内边距，再切换操作栏可见性，保证同一次布局中
+        // 窗口尺寸不变、只发生整体左移，避免虚拟屏 resize 引起闪动。
+        binding.windowBoard.applySidebarInset(hidden, dockWidth)
+        dockHidden = hidden
+        binding.dock.root.visibility = if (hidden) View.GONE else View.VISIBLE
+        binding.dockRestore.visibility = if (hidden) View.VISIBLE else View.GONE
+        if (!hidden) {
+            binding.dock.root.post { applyWidth() }
+        }
+        AppLog.logI("ActionBarUiManager ${if (hidden) "隐藏" else "显示"}操作栏")
     }
 
     // ------------------------------------------------------------ 快捷启动 / 常用应用
@@ -919,6 +956,7 @@ class ActionBarUiManager(
                 return
             }
             if (view == dockBindings.controls.dockMenu
+                || view == dockBindings.rightActions.dockHide
                 || view == dockBindings.rightActions.dockOrderAssistant
                 || view == dockBindings.rightActions.dockVoiceAssistant
             ) {

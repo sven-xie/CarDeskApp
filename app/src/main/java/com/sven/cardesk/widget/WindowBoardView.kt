@@ -592,6 +592,23 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     /**
+     * 操作栏隐藏时，把窗口板扩展出来的宽度补到右侧内边距里，
+     * 让窗口只整体左移、尺寸保持不变，避免虚拟屏 resize 造成闪动。
+     */
+    fun applySidebarInset(hidden: Boolean, sidebarWidthPx: Int) {
+        val basePadding = dp(4)
+        val rightPadding = basePadding + if (hidden) sidebarWidthPx.coerceAtLeast(0) else 0
+        if (recycler.paddingRight == rightPadding) return
+        recycler.setPadding(
+            recycler.paddingLeft,
+            recycler.paddingTop,
+            rightPadding,
+            recycler.paddingBottom
+        )
+        recycler.requestLayout()
+    }
+
+    /**
      * 滚动面板，使目标窗口完整可见。实际偏移量会在下一次布局
      * 过程中、新窗口完成测量之后再确定。
      */
