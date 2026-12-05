@@ -499,6 +499,10 @@ class DesktopPreferences(context: Context) {
 
     fun commonApps(): List<String> = (0 until COMMON_APP_COUNT).mapNotNull { commonApp(it) }
 
+    /** 快捷启动 APP 最多保存 10 个，桌面按可用高度只展示前面若干个。 */
+    fun quickLaunchApps(): List<String> =
+        (0 until QUICK_LAUNCH_APP_COUNT).mapNotNull { commonApp(it) }
+
     fun recentApps(): List<String> {
         val raw = preferences.getString(KEY_RECENT_APPS, null) ?: return emptyList()
         return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -513,7 +517,7 @@ class DesktopPreferences(context: Context) {
 
     fun clearCommonApps() {
         val editor = preferences.edit()
-        repeat(COMMON_APP_COUNT) { editor.remove(KEY_COMMON_APP_PREFIX + it) }
+        repeat(QUICK_LAUNCH_APP_COUNT) { editor.remove(KEY_COMMON_APP_PREFIX + it) }
         editor.apply()
     }
 
@@ -612,6 +616,9 @@ class DesktopPreferences(context: Context) {
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"
         const val COMMON_APP_COUNT = 5
+
+        /** 快捷启动 APP 选择上限，桌面按剩余高度动态展示前面的若干个。 */
+        const val QUICK_LAUNCH_APP_COUNT = 10
         private const val MAX_RECENT_APPS = 12
 
         const val DEFAULT_WINDOW_COUNT = 3

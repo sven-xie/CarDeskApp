@@ -23,6 +23,8 @@ class QuickLaunchAdapter(
     private var gap = DisplayUtils.dip2px(10f)
 
     fun submit(newApps: List<AppInfo>) {
+        // 高度变化会反复触发重算，列表未变化时避免重复刷新造成抖动。
+        if (apps.map { it.packageName } == newApps.map { it.packageName }) return
         apps = newApps
         notifyDataSetChanged()
     }

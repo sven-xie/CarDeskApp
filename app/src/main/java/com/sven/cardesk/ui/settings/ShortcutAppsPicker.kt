@@ -46,11 +46,12 @@ class ShortcutAppsPicker(
         MultiAppPickerDialog(
             activity,
             apps,
-            preferences.commonApps(),
+            preferences.quickLaunchApps(),
+            maxSelection = DesktopPreferences.QUICK_LAUNCH_APP_COUNT,
             title = activity.getString(R.string.settings_shortcut_app_title),
             summaryPrefix = activity.getString(R.string.settings_shortcut_choose_app)
         ) { selectedPackages ->
-            repeat(DesktopPreferences.COMMON_APP_COUNT) { index ->
+            repeat(DesktopPreferences.QUICK_LAUNCH_APP_COUNT) { index ->
                 preferences.setCommonApp(index, selectedPackages.getOrNull(index))
             }
             onApplied()

@@ -72,7 +72,7 @@ class ShortcutAppsSettingsHelper(
     }
 
     private fun updateApps() {
-        val slots = (0 until DesktopPreferences.COMMON_APP_COUNT).map { index ->
+        val slots = (0 until DesktopPreferences.QUICK_LAUNCH_APP_COUNT).map { index ->
             preferences.commonApp(index)?.let { packageName ->
                 appList.apps.firstOrNull { it.packageName == packageName }
             }
@@ -85,7 +85,7 @@ class ShortcutAppsSettingsHelper(
         val ordered = adapter.currentItems()
             .filterNotNull()
             .map { it.packageName }
-        repeat(DesktopPreferences.COMMON_APP_COUNT) { index ->
+        repeat(DesktopPreferences.QUICK_LAUNCH_APP_COUNT) { index ->
             preferences.setCommonApp(index, ordered.getOrNull(index))
         }
     }

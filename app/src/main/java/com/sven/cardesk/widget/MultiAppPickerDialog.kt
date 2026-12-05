@@ -72,11 +72,7 @@ class MultiAppPickerDialog(
             onMaxReached = {
                 ToastUtils.show(
                     context,
-                    if (maxSelection == DesktopPreferences.COMMON_APP_COUNT) {
-                        context.getString(R.string.shortcut_max_reached)
-                    } else {
-                        context.getString(R.string.order_assistant_max_selected, maxSelection)
-                    }
+                    context.getString(R.string.shortcut_max_reached, maxSelection)
                 )
             },
             onSelectionChanged = { updateSummary(it) },
@@ -139,11 +135,12 @@ class MultiAppPickerDialog(
 
     private fun updateSummary(selected: List<AppInfo>) {
         val summary = if (selected.isEmpty()) {
-            context.getString(R.string.shortcut_selected_none)
+            context.getString(R.string.shortcut_selected_none, maxSelection)
         } else {
             context.getString(
                 R.string.shortcut_selected_list,
                 selected.size,
+                maxSelection,
                 selected.joinToString("、") { it.label }
             )
         }

@@ -91,6 +91,8 @@ class ActionBarUiManager(
     private var quickLaunchHiddenForHeight = false
     private var dockTextPrimaryColor = Color.WHITE
     private var lastDockApps: List<AppInfo>? = null
+    private var lastQuickLaunchPackages: List<String>? = null
+    private var dockQuickLaunchCandidates: List<AppInfo> = emptyList()
     private var dockDivider: View? = null
     private var lastBattery = BatteryStatus()
     private var dockHidden = false
@@ -231,7 +233,7 @@ class ActionBarUiManager(
 
             setTextSize(binding.dock.dockClock, 16f, scale)
             // 同步更新快捷启动区尺寸，保证模块位置不随异步数据加载跳动。
-            applyQuickLaunchMetrics()
+            applyVisibleQuickLaunchApps()
             val horizontalPadding = dp(4f * scale)
             val verticalPadding = dp(8f * scale)
             binding.dock.dockBar.setPadding(
@@ -385,7 +387,7 @@ class ActionBarUiManager(
         // 快捷启动区占据中间剩余高度，高度变化后重新按行均分 APP 尺寸。
         dockCommonApps.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) {
-                applyQuickLaunchMetrics()
+                applyVisibleQuickLaunchApps()
             }
         }
 
@@ -533,7 +535,11 @@ class ActionBarUiManager(
         if (::dockCommonApps.isInitialized) {
             val allAppsChanged = allApps !== lastDockApps
             lastDockApps = allApps
-            if (appsChanged || allAppsChanged) {
+            // 快捷启动可选 10 个，后 5 个发生变化时也要刷新左侧列表。
+            val quickLaunchPackages = preferences.quickLaunchApps()
+            val quickLaunchChanged = quickLaunchPackages != lastQuickLaunchPackages
+            lastQuickLaunchPackages = quickLaunchPackages
+            if (appsChanged || allAppsChanged || quickLaunchChanged) {
                 dockCommonApps.post { renderDockCommonApps(allApps) }
             }
         }
@@ -571,8 +577,8 @@ class ActionBarUiManager(
         .toList()
 
     private fun dockQuickLaunchApps(allApps: List<AppInfo>): List<AppInfo?> {
-        val configured = preferences.commonApps()
-        val result = MutableList<AppInfo?>(DesktopPreferences.COMMON_APP_COUNT) { null }
+        val configured = preferences.quickLaunchApps()
+        val result = MutableList<AppInfo?>(DesktopPreferences.QUICK_LAUNCH_APP_COUNT) { null }
         val usedPackages = mutableSetOf<String>()
         configured.forEachIndexed { index, packageName ->
             if (packageName.isNullOrBlank()) return@forEachIndexed
@@ -729,9 +735,47 @@ class ActionBarUiManager(
 
     private fun renderDockCommonApps(allApps: List<AppInfo>) {
         if (!::dockCommonApps.isInitialized) return
-        val apps = dockQuickLaunchApps(allApps).filterNotNull()
-        quickLaunchAdapter.submit(apps)
-        applyQuickLaunchMetrics(apps.size)
+        dockQuickLaunchCandidates = dockQuickLaunchApps(allApps).filterNotNull()
+        applyVisibleQuickLaunchApps()
+    }
+
+    /**
+     * 根据快捷启动区当前可用高度，只展示能完整放下的前若干个 APP。
+     *
+     * <p>候选列表最多 10 个，用户配置的顺序优先；高度变化时重新计算可见数量，
+     * 多出来的应用不会挤压当前布局。</p>
+     */
+    private fun applyVisibleQuickLaunchApps() {
+        if (!::dockCommonApps.isInitialized) return
+        val candidates = dockQuickLaunchCandidates
+        val visibleCount = calculateVisibleQuickLaunchCount(candidates.size)
+        val visibleApps = candidates.take(visibleCount)
+        quickLaunchAdapter.submit(visibleApps)
+        applyQuickLaunchMetrics(visibleApps.size)
+    }
+
+    /**
+     * 计算当前剩余高度可以放下的快捷启动数量。
+     *
+     * <p>以操作栏宽度推导出的图标高度为基准，加上适中间距，
+     * 再按实际可用高度向下取整；横竖屏 / 操作栏宽度变化后会自动重算。</p>
+     */
+    private fun calculateVisibleQuickLaunchCount(total: Int): Int {
+        if (total <= 0) return 0
+        val maxCount = min(total, DesktopPreferences.QUICK_LAUNCH_APP_COUNT)
+        val availableHeight = dockCommonApps.height.takeIf { it > 0 } ?: return maxCount
+        val scale = dockScale
+        val itemWidth = dockCommonApps.width.takeIf { it > 0 }
+            ?: (dp(preferences.bottomBarWidthDp) - dp(8f * scale)).coerceAtLeast(dp(20))
+        val itemPadding = dp((2f * scale).roundToInt())
+        val gap = dp((QUICK_LAUNCH_GAP_DP * scale).roundToInt())
+        val iconByWidth = ((itemWidth - itemPadding * 2).coerceAtLeast(dp(16))
+                * QUICK_LAUNCH_ICON_RATIO).roundToInt()
+        // 每个 item 上下各留 2dp，避免图标紧贴上一项。
+        val minRowHeight = iconByWidth + dp((4f * scale).roundToInt())
+        val fitCount = ((availableHeight + gap) / (minRowHeight + gap).coerceAtLeast(1))
+            .coerceAtLeast(1)
+        return min(fitCount, maxCount)
     }
 
     /**
@@ -742,12 +786,12 @@ class ActionBarUiManager(
         if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
         val itemPadding = dp((2f * scale).roundToInt())
-        val gap = dp((4f * scale).roundToInt())
+        val gap = dp((QUICK_LAUNCH_GAP_DP * scale).roundToInt())
         val itemWidth = dockCommonApps.width.takeIf { it > 0 }
             ?: (dp(preferences.bottomBarWidthDp) - dp(8f * scale)).coerceAtLeast(dp(20))
         val availableHeight = dockCommonApps.height.takeIf { it > 0 }
         val count = (countOverride ?: quickLaunchAdapter.itemCount)
-            .takeIf { it > 0 } ?: DesktopPreferences.COMMON_APP_COUNT
+            .takeIf { it > 0 } ?: DesktopPreferences.QUICK_LAUNCH_APP_COUNT
         val rowHeight = if (availableHeight != null) {
             ((availableHeight - gap * (count - 1)) / count).coerceAtLeast(dp(18))
         } else {
@@ -1040,5 +1084,8 @@ class ActionBarUiManager(
 
         /** 快捷启动 APP 图标占可用格子的比例，调小后图标更轻量、不贴边。 */
         const val QUICK_LAUNCH_ICON_RATIO = 0.92f
+
+        /** 快捷启动 APP 之间的垂直间距。 */
+        const val QUICK_LAUNCH_GAP_DP = 6f
     }
 }
