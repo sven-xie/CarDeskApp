@@ -7,18 +7,14 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Point
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -41,24 +37,24 @@ import com.sven.cardesk.databinding.DockModuleActionsBinding
 import com.sven.cardesk.databinding.DockModuleControlsBinding
 import com.sven.cardesk.databinding.DockModuleMediaBinding
 import com.sven.cardesk.databinding.DockModuleRightActionsBinding
-import com.sven.cardesk.dialog.AppDialogConfig
-import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.LyricLine
 import com.sven.cardesk.media.LyricsRepository
-import com.sven.cardesk.media.MediaNotificationAccess
 import com.sven.cardesk.media.MediaSessionMonitor
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 import com.sven.cardesk.widget.QuickLaunchAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 底部操作栏 UI 管理类：负责 Dock 模块装配、缩放、配色、快捷启动以及媒体播放 / 歌词轮播。
+ * 左侧操作栏 UI 管理类：负责竖向 Dock 模块装配、缩放、快捷启动以及媒体信息 / 歌词渲染。
+ * 媒体信息展示在顶部状态栏内，由本类继续维护媒体会话与歌词。
  */
 class ActionBarUiManager(
     private val activity: AppCompatActivity,
@@ -70,7 +66,6 @@ class ActionBarUiManager(
     private data class DockBindings(
         val actions: DockModuleActionsBinding,
         val controls: DockModuleControlsBinding,
-        val media: DockModuleMediaBinding,
         val rightActions: DockModuleRightActionsBinding,
     ) : BaseBean()
 
@@ -79,27 +74,30 @@ class ActionBarUiManager(
     var onCommonAppsChanged: ((List<AppInfo>) -> Unit)? = null
     var onRequestAppDrawer: (() -> Unit)? = null
     var onLaunchApp: ((AppInfo) -> Unit)? = null
-    var onReturnHome: (() -> Unit)? = null
     var onOrderAssistantSettings: (() -> Unit)? = null
     var onVoiceAssistantSettings: (() -> Unit)? = null
 
     private lateinit var dockBindings: DockBindings
     private lateinit var dockCommonApps: RecyclerView
     private lateinit var quickLaunchAdapter: QuickLaunchAdapter
-    private val dockDividerList = mutableListOf<View>()
     private var dockScale = 1f
     private var lastAppliedScale = -1f
 
-    /** 高度换算出的缩放可能让底部栏超出屏幕宽度，这里保存按宽度收敛后的上限。 */
-    private var widthFitScale = 1f
-    private var quickLaunchHiddenForWidth = false
+    /** 宽度换算出的缩放可能让左侧栏超出屏幕高度，这里保存按高度收敛后的上限。 */
+    private var heightFitScale = MAX_DOCK_SCALE
+    private var quickLaunchHiddenForHeight = false
     private var dockTextPrimaryColor = Color.WHITE
-    private var dockTextSecondaryColor = Color.WHITE
     private var lastDockApps: List<AppInfo>? = null
+    private var dockDivider: View? = null
+    private var lastBattery = BatteryStatus()
+    private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    /** 顶部状态栏里的媒体模块（封面 + 标题 / 歌词）。 */
+    private val mediaBinding: DockModuleMediaBinding
+        get() = binding.topBar.topMedia
     var commonApps: List<AppInfo> = emptyList()
         private set
 
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val mediaSessionMonitor = MediaSessionMonitor(activity) { state ->
         mediaState = state
         renderMediaState()
@@ -111,12 +109,14 @@ class ActionBarUiManager(
     private var lyricSongKey: String? = null
     private var dockLyrics: List<LyricLine> = emptyList()
     private var lyricFetchJob: Job? = null
+    private var mediaTitle: String = ""
+    private var mediaLyric: String = ""
 
     fun setup() {
         setupModules()
         setupListeners()
-        setupMediaResponsiveLayout()
         glass.setDockGlass(binding.dock.dockGlass)
+        renderClock(clockFormat.format(Date()))
         renderMediaState()
     }
 
@@ -140,26 +140,42 @@ class ActionBarUiManager(
 
     // ------------------------------------------------------------ 尺寸 / 样式
 
-    fun applyHeight() {
-        val targetHeight = dp(preferences.bottomBarHeightDp)
+    fun renderClock(time: String) {
+        binding.dock.dockClock.text = time
+    }
+
+    fun renderBattery(status: BatteryStatus) {
+        lastBattery = status
+        val battery = binding.dock.dockBattery
+        battery.setLevel(status.level, 100)
+        battery.contentDescription = activity.getString(
+            R.string.top_battery_level,
+            status.level
+        )
+        binding.dock.dockCharging.visibility =
+            if (status.charging) View.VISIBLE else View.GONE
+    }
+
+    fun applyWidth() {
+        val targetWidth = dp(preferences.bottomBarWidthDp)
         val root = binding.dock.root
         val params = root.layoutParams as? LinearLayout.LayoutParams
             ?: LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                targetHeight
+                targetWidth,
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
-        if (params.width != ViewGroup.LayoutParams.MATCH_PARENT ||
-            params.height != targetHeight
+        if (params.width != targetWidth ||
+            params.height != ViewGroup.LayoutParams.MATCH_PARENT
         ) {
-            params.width = ViewGroup.LayoutParams.MATCH_PARENT
-            params.height = targetHeight
+            params.width = targetWidth
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
             root.layoutParams = params
             root.requestLayout()
         }
-        // 高度或屏幕宽度变化时重新评估宽度适配上限。
-        widthFitScale = 1f
-        if (quickLaunchHiddenForWidth && ::dockCommonApps.isInitialized) {
-            quickLaunchHiddenForWidth = false
+        // 宽度或屏幕高度变化时重新评估高度适配上限。
+        heightFitScale = MAX_DOCK_SCALE
+        if (quickLaunchHiddenForHeight && ::dockCommonApps.isInitialized) {
+            quickLaunchHiddenForHeight = false
             dockCommonApps.visibility = View.VISIBLE
         }
         root.post { applyScale() }
@@ -167,111 +183,100 @@ class ActionBarUiManager(
 
     fun applyScale() {
         if (!::dockBindings.isInitialized) return
-        val heightPx = dp(preferences.bottomBarHeightDp)
-        val heightScale = (heightPx / dpFloat(70f)).coerceIn(MIN_DOCK_SCALE, MAX_DOCK_SCALE)
-        val scale = minOf(heightScale, widthFitScale)
+        val widthPx = dp(preferences.bottomBarWidthDp)
+        val widthScale = (widthPx / dpFloat(BASE_DOCK_WIDTH_DP))
+            .coerceIn(MIN_DOCK_SCALE, MAX_DOCK_SCALE)
+        val scale = minOf(widthScale, heightFitScale)
         dockScale = scale
         val scaleChanged = abs(scale - lastAppliedScale) > 0.001f
         lastAppliedScale = scale
 
         if (scaleChanged) {
-            resizeView(dockBindings.actions.dockLogo, 52, 52, scale)
-            resizeView(dockBindings.media.dockAlbumArt, 40, 40, scale)
-            resizeView(dockBindings.media.dockPrevious, 40, 40, scale)
-            resizeView(dockBindings.media.dockPlayPause, 42, 42, scale)
-            resizeView(dockBindings.media.dockNext, 40, 40, scale)
-            resizeView(dockBindings.controls.dockMenu, 48, 48, scale)
-            resizeView(dockBindings.rightActions.dockOrderAssistant, 44, 44, scale)
-            resizeView(dockBindings.rightActions.dockVoiceAssistant, 44, 44, scale)
-            resizeView(dockBindings.rightActions.dockSettings, 44, 44, scale)
-
-            marginView(dockBindings.rightActions.dockOrderAssistant, 0, 10, scale)
-            marginView(dockBindings.rightActions.dockVoiceAssistant, 0, 10, scale)
-
-            dockDividerList.forEach { divider ->
-                (divider.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
-                    params.height = dp((20f * scale).roundToInt())
-                    divider.layoutParams = params
-                }
-            }
+            resizeView(dockBindings.actions.dockLogo, 48, 48, scale)
+            resizeView(dockBindings.controls.dockMenu, 46, 46, scale)
+            resizeView(dockBindings.rightActions.dockOrderAssistant, 46, 46, scale)
+            resizeView(dockBindings.rightActions.dockVoiceAssistant, 46, 46, scale)
+            resizeView(binding.dock.dockBattery, 34, 18, scale)
+            resizeView(binding.dock.dockCharging, 16, 18, scale)
+            resizeDivider(24, 1, scale)
 
             for (child in binding.dock.dockBar.children) {
                 val params = child.layoutParams
                 if (params is LinearLayout.LayoutParams) {
-                    val marginStart = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_START) as? Int
+                    val marginTop = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_TOP) as? Int
                         ?: continue
-                    val marginEnd = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_END) as? Int
+                    val marginBottom = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_BOTTOM) as? Int
                         ?: continue
-                    params.marginStart = dp((marginStart * scale).roundToInt())
-                    params.marginEnd = dp((marginEnd * scale).roundToInt())
+                    params.topMargin = dp((marginTop * scale).roundToInt())
+                    params.bottomMargin = dp((marginBottom * scale).roundToInt())
                     child.layoutParams = params
                 }
             }
 
-            setTextSize(dockBindings.media.dockMediaTitle, 13f, scale)
-            setTextSize(dockBindings.media.dockMediaArtist, 10f, scale)
-            // 同步更新快捷启动区宽度，保证媒体模块位置不随异步数据加载跳动。
+            setTextSize(binding.dock.dockClock, 18f, scale)
+            // 同步更新快捷启动区尺寸，保证模块位置不随异步数据加载跳动。
             applyQuickLaunchMetrics()
-            val horizontalPadding = dp(10f * scale)
-            binding.dock.dockBar.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+            val horizontalPadding = dp(4f * scale)
+            val verticalPadding = dp(8f * scale)
+            binding.dock.dockBar.setPadding(
+                horizontalPadding,
+                verticalPadding,
+                horizontalPadding,
+                verticalPadding
+            )
         }
 
         applyStyle()
         if (scaleChanged && ::dockCommonApps.isInitialized) {
             dockCommonApps.post { renderDockCommonApps(allAppsProvider?.invoke().orEmpty()) }
         }
-        dockBindings.media.root.post {
-            if (::dockBindings.isInitialized) {
-                updateMediaContentVisibility(dockBindings.media.root.width)
-            }
-        }
-        // 高度过高时内容可能超出屏幕宽度，导致右侧按钮被裁掉；
-        // 布局完成后检查并按需缩小整体缩放，优先保证右侧按钮可见、可点击。
-        binding.dock.dockBar.doOnLayout { ensureRightActionsVisible() }
+        // 宽度过大时内容可能超出屏幕高度，导致底部 Logo 被裁掉；
+        // 布局完成后检查并按需缩小整体缩放，优先保证所有按钮可见、可点击。
+        binding.dock.dockBar.doOnLayout { ensureModulesVisible() }
     }
 
-    private fun ensureRightActionsVisible() {
+    private fun ensureModulesVisible() {
         if (!::dockBindings.isInitialized) return
         val bar = binding.dock.dockBar
-        val rightActions = dockBindings.rightActions.root
-        val barWidth = bar.width
-        if (barWidth <= 0 || rightActions.width <= 0) return
-        val contentLeft = bar.paddingLeft
-        val contentRight = barWidth - bar.paddingRight
-        val rightEdge = rightActions.right
+        val barHeight = bar.height
+        if (barHeight <= 0) return
+        val logo = dockBindings.actions.dockLogo
+        if (logo.height <= 0) return
+        val contentTop = bar.paddingTop
+        val contentBottom = barHeight - bar.paddingBottom
         // 留 1dp 容差，避免亚像素测量误差触发不必要的缩放。
-        if (rightEdge <= contentRight + dp(1)) return
+        if (logo.bottom <= contentBottom + dp(1)) return
 
-        val used = (rightEdge - contentLeft).coerceAtLeast(1)
-        val available = (contentRight - contentLeft).coerceAtLeast(1)
+        val used = (logo.bottom - contentTop).coerceAtLeast(1)
+        val available = (contentBottom - contentTop).coerceAtLeast(1)
         val ratio = available.toFloat() / used.toFloat()
         // 留一点余量，避免测量误差导致刚好贴边被裁切。
         val target = (dockScale * ratio * 0.98f)
             .coerceAtLeast(MIN_DOCK_SCALE)
             .coerceAtMost(MAX_DOCK_SCALE)
-        if (target < widthFitScale - 0.002f) {
+        if (target < heightFitScale - 0.002f) {
             AppLog.logI(
-                "ActionBarUiManager 底部栏宽度不足，缩放 %.2f → %.2f 保证右侧按钮可见"
+                "ActionBarUiManager 左侧栏高度不足，缩放 %.2f → %.2f 保证底部按钮可见"
                     .format(dockScale, target)
             )
-            widthFitScale = target
+            heightFitScale = target
             applyScale()
             return
         }
 
-        // 已缩到下限仍放不下时，隐藏中间的快捷启动，确保右侧按钮完整显示。
+        // 已缩到下限仍放不下时，隐藏中间的快捷启动，确保底部按钮完整显示。
         if (dockScale <= MIN_DOCK_SCALE + 0.001f &&
-            !quickLaunchHiddenForWidth &&
+            !quickLaunchHiddenForHeight &&
             ::dockCommonApps.isInitialized
         ) {
-            AppLog.logI("ActionBarUiManager 底部栏仍超宽，隐藏快捷启动以保证右侧按钮可见")
-            quickLaunchHiddenForWidth = true
+            AppLog.logI("ActionBarUiManager 左侧栏仍超高，隐藏快捷启动以保证底部按钮可见")
+            quickLaunchHiddenForHeight = true
             dockCommonApps.visibility = View.GONE
             applyScale()
         }
     }
 
-    /** Dock 最左侧 APP Logo 的屏幕中心坐标，作为后台悬浮球的默认位置。 */
+    /** Dock 底部 APP Logo 的屏幕中心坐标，作为后台悬浮球的默认位置。 */
     fun dockLogoCenterOnScreen(): Point? {
         if (!::dockBindings.isInitialized) return null
         val logo = dockBindings.actions.dockLogo
@@ -283,6 +288,7 @@ class ActionBarUiManager(
 
     private fun applyStyle() {
         val background = preferences.dockBackgroundColor
+        // 磨砂玻璃效果：蒙层保持半透明，确保 GlassView 的模糊背景可见。
         val alpha = preferences.dockBackgroundAlpha
         binding.dock.dockScrim.setBackgroundColor(
             ColorUtils.setAlphaComponent(background, alpha)
@@ -295,32 +301,24 @@ class ActionBarUiManager(
                     themeLuminance * (1.0 - overlayAlpha)
         val lightBackground = effectiveLuminance > 0.5
         dockTextPrimaryColor = if (lightBackground) Color.BLACK else Color.WHITE
-        dockTextSecondaryColor = if (lightBackground) {
-            ColorUtils.setAlphaComponent(Color.BLACK, SECONDARY_ALPHA)
-        } else {
-            ColorUtils.setAlphaComponent(Color.WHITE, SECONDARY_ALPHA)
-        }
 
         val iconBackground = preferences.dockIconBackgroundColor
         val iconColor = preferences.dockIconColor
 
-        dockBindings.media.dockMediaTitle.setTextColor(dockTextPrimaryColor)
-        dockBindings.media.dockMediaArtist.setTextColor(dockTextSecondaryColor)
-        dockBindings.media.dockPrevious.imageTintList =
-            ColorStateList.valueOf(iconColor)
-        dockBindings.media.dockNext.imageTintList =
-            ColorStateList.valueOf(iconColor)
+        binding.dock.dockClock.setFillColor(dockTextPrimaryColor)
+        // 电池内部有白色进度条，文字使用反色保证数字始终可见。
+        val batteryTextColor = if (lightBackground) Color.WHITE else Color.BLACK
+        binding.dock.dockBattery.setColors(
+            outline = dockTextPrimaryColor,
+            progress = dockTextPrimaryColor,
+            text = batteryTextColor
+        )
+        binding.dock.dockCharging.imageTintList = ColorStateList.valueOf(iconColor)
+        dockDivider?.setBackgroundColor(dockTextPrimaryColor)
 
-        dockBindings.media.dockPlayPause.backgroundTintList =
-            ColorStateList.valueOf(iconBackground)
-        dockBindings.media.dockPlayPause.imageTintList = ColorStateList.valueOf(iconColor)
         dockBindings.controls.dockMenu.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.controls.dockMenu.imageTintList = ColorStateList.valueOf(iconColor)
-        dockBindings.rightActions.dockSettings.backgroundTintList =
-            ColorStateList.valueOf(iconBackground)
-        dockBindings.rightActions.dockSettings.imageTintList =
-            ColorStateList.valueOf(iconColor)
         dockBindings.rightActions.dockOrderAssistant.backgroundTintList =
             ColorStateList.valueOf(iconBackground)
         dockBindings.rightActions.dockOrderAssistant.imageTintList =
@@ -335,18 +333,19 @@ class ActionBarUiManager(
 
     private fun setupModules() {
         val bar = binding.dock.dockBar
+        val clock = binding.dock.dockClock
+        val batteryRow = binding.dock.dockBatteryRow
         bar.removeAllViews()
 
         val actions = DockModuleActionsBinding.inflate(activity.layoutInflater, bar, false)
         val controls = DockModuleControlsBinding.inflate(activity.layoutInflater, bar, false)
-        val media = DockModuleMediaBinding.inflate(activity.layoutInflater, bar, false)
         val rightActions =
             DockModuleRightActionsBinding.inflate(activity.layoutInflater, bar, false)
-        quickLaunchAdapter = QuickLaunchAdapter { app -> launchAppToTarget(app) }
+        quickLaunchAdapter = QuickLaunchAdapter({ app -> launchAppToTarget(app) }, vertical = true)
         dockCommonApps = RecyclerView(activity).apply {
             layoutManager = LinearLayoutManager(
                 activity,
-                LinearLayoutManager.HORIZONTAL,
+                LinearLayoutManager.VERTICAL,
                 false
             )
             adapter = quickLaunchAdapter
@@ -355,50 +354,77 @@ class ActionBarUiManager(
             isNestedScrollingEnabled = false
             clipToPadding = false
         }
-        // 首帧就为快捷启动预留宽度，避免应用图标尚未加载时媒体模块向左滑动。
+        // 快捷启动区占据中间剩余高度，高度变化后重新按行均分 APP 尺寸。
+        dockCommonApps.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) {
+                applyQuickLaunchMetrics()
+            }
+        }
+
+        val divider = View(activity).apply {
+            setBackgroundColor(dockTextPrimaryColor)
+        }
+        dockDivider = divider
+
+        // 首页就为快捷启动预留尺寸，避免应用图标尚未加载时下方按钮跳动。
         applyQuickLaunchMetrics()
-        addModule(bar, actions.root, marginStart = 6, marginEnd = 10)
-        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, controls.root, marginStart = 12, marginEnd = 12)
-        addModule(bar, dockCommonApps, marginStart = 5, marginEnd = 10)
-        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, media.root, width = 0, weight = 2F, marginStart = 10, marginEnd = 5)
-        addModule(bar, divider(), width = dp(2), height = dp(28), marginStart = 10, marginEnd = 10)
-        addModule(bar, rightActions.root, marginStart = 10, marginEnd = 12)
+        // 自上而下：时间 → 电池 → 快捷应用列表（占满剩余高度）→ 应用选择
+        // → 分隔线 → 接单助手 → 语音助手 → 左下角 Logo。
+        addDockModule(bar, clock, width = ViewGroup.LayoutParams.MATCH_PARENT, bottomMargin = 4)
+        addDockModule(bar, batteryRow, bottomMargin = 10)
+        addDockModule(
+            bar,
+            dockCommonApps,
+            width = ViewGroup.LayoutParams.MATCH_PARENT,
+            height = 0,
+            weight = 1f,
+            bottomMargin = 10
+        )
+        addDockModule(bar, controls.root, topMargin = 6, bottomMargin = 6)
+        addDockModule(bar, divider, topMargin = 10, bottomMargin = 10)
+        addDockModule(bar, rightActions.root, topMargin = 6, bottomMargin = 8)
+        addDockModule(
+            bar,
+            actions.root,
+            topMargin = 10,
+            bottomMargin = 8,
+            gravity = Gravity.START
+        )
 
         dockBindings = DockBindings(
             actions = actions,
             controls = controls,
-            media = media,
             rightActions = rightActions,
         )
     }
 
-    private fun divider(): View = View(activity).apply {
-        setBackgroundColor(dockTextSecondaryColor)
-        dockDividerList.add(this)
-    }
-
-    private fun addModule(
+    private fun addDockModule(
         parent: LinearLayout,
         view: View,
         width: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
         height: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
-        weight: Float = 0F,
-        marginStart: Int = 0,
-        marginEnd: Int = 0
+        weight: Float = 0f,
+        topMargin: Int = 0,
+        bottomMargin: Int = 0,
+        gravity: Int = Gravity.CENTER_HORIZONTAL
     ) {
         val params = LinearLayout.LayoutParams(width, height, weight)
-        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_START, marginStart)
-        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_END, marginEnd)
+        params.gravity = gravity
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_TOP, topMargin)
+        view.setTag(R.id.TAG_DOCKER_ACTION_MARGIN_BOTTOM, bottomMargin)
         parent.addView(view, params)
     }
 
     private fun setupListeners() {
         dockBindings.actions.dockLogo.setOnClickListener {
-            AnalyticsTracker.track("dock_home_click")
-            AppLog.logI("ActionBarUiManager 点击 Dock Logo 返回平板桌面")
-            onReturnHome?.invoke()
+            AnalyticsTracker.track("settings_click")
+            AppLog.logI("ActionBarUiManager 点击 Dock Logo 打开设置页")
+            activity.startActivity(
+                Intent(
+                    activity,
+                    com.sven.cardesk.ui.SettingsActivity::class.java
+                )
+            )
         }
         dockBindings.controls.dockMenu.setOnClickListener {
             onRequestAppDrawer?.invoke()
@@ -412,37 +438,6 @@ class ActionBarUiManager(
             AnalyticsTracker.track("voice_assistant_settings_click")
             AppLog.logI("ActionBarUiManager 点击语音助手设置按钮")
             onVoiceAssistantSettings?.invoke()
-        }
-        dockBindings.rightActions.dockSettings.setOnClickListener {
-            AnalyticsTracker.track("settings_click")
-            AppLog.logI("ActionBarUiManager 点击设置按钮打开设置页")
-            activity.startActivity(
-                android.content.Intent(
-                    activity,
-                    com.sven.cardesk.ui.SettingsActivity::class.java
-                )
-            )
-        }
-        dockBindings.media.dockPrevious.setOnClickListener {
-            AppLog.logI("ActionBarUiManager 媒体控制：上一首")
-            mediaSessionMonitor.skipToPrevious()
-        }
-        dockBindings.media.dockNext.setOnClickListener {
-            AppLog.logI("ActionBarUiManager 媒体控制：下一首")
-            mediaSessionMonitor.skipToNext()
-        }
-        dockBindings.media.dockPlayPause.setOnClickListener {
-            if (!MediaNotificationAccess.isEnabled(activity)) {
-                AppLog.logW("ActionBarUiManager 未开启通知使用权，提示授权后可控制媒体")
-                showMediaAccessDialog()
-                return@setOnClickListener
-            }
-            AppLog.logI("ActionBarUiManager 媒体控制：播放/暂停")
-            if (mediaState == null) {
-                dispatchMediaPlayKey()
-            } else {
-                mediaSessionMonitor.togglePlayPause()
-            }
         }
     }
 
@@ -663,30 +658,44 @@ class ActionBarUiManager(
 
     private fun renderDockCommonApps(allApps: List<AppInfo>) {
         if (!::dockCommonApps.isInitialized) return
-        applyQuickLaunchMetrics()
-        quickLaunchAdapter.submit(dockQuickLaunchApps(allApps).filterNotNull())
+        val apps = dockQuickLaunchApps(allApps).filterNotNull()
+        quickLaunchAdapter.submit(apps)
+        applyQuickLaunchMetrics(apps.size)
     }
 
     /**
-     * 提前计算并应用快捷启动区的最小宽度。
-     * 必须同步执行：首帧应用列表还没加载时也要占住位置，
-     * 否则右侧媒体控制按钮会先出现在快捷启动左侧，加载完成后再跳回右侧。
+     * 按快捷启动区剩余高度均分每一行，再取宽度 / 高度允许的较小值作为 APP 图标尺寸。
+     * 列表高度变化时由 OnLayoutChangeListener 重新计算，保证图标始终均分且不溢出。
      */
-    private fun applyQuickLaunchMetrics() {
+    private fun applyQuickLaunchMetrics(countOverride: Int? = null) {
         if (!::dockCommonApps.isInitialized) return
         val scale = dockScale
-        val iconSize = dp((44f * scale).roundToInt())
-        val itemPadding = dp((3f * scale).roundToInt())
-        val itemWidth = iconSize + itemPadding * 2
-        val gap = dp((12f * scale).roundToInt())
-        dockCommonApps.minimumWidth =
-            itemWidth * DesktopPreferences.COMMON_APP_COUNT +
-                    gap * (DesktopPreferences.COMMON_APP_COUNT - 1)
+        val itemPadding = dp((2f * scale).roundToInt())
+        val gap = dp((4f * scale).roundToInt())
+        val itemWidth = dockCommonApps.width.takeIf { it > 0 }
+            ?: (dp(preferences.bottomBarWidthDp) - dp(8f * scale)).coerceAtLeast(dp(20))
+        val availableHeight = dockCommonApps.height.takeIf { it > 0 }
+        val count = (countOverride ?: quickLaunchAdapter.itemCount)
+            .takeIf { it > 0 } ?: DesktopPreferences.COMMON_APP_COUNT
+        val rowHeight = if (availableHeight != null) {
+            ((availableHeight - gap * (count - 1)) / count).coerceAtLeast(dp(18))
+        } else {
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        val iconByWidth = (itemWidth - itemPadding * 2).coerceAtLeast(dp(16))
+        val iconByHeight = if (availableHeight != null) {
+            (rowHeight - itemPadding * 2).coerceAtLeast(dp(16))
+        } else {
+            iconByWidth
+        }
+        val iconSize = min(iconByWidth, iconByHeight).coerceAtMost(itemWidth)
+        dockCommonApps.minimumWidth = 0
         quickLaunchAdapter.updateMetrics(
             iconSizePx = iconSize,
             itemWidthPx = itemWidth,
             itemPaddingPx = itemPadding,
-            gapPx = gap
+            gapPx = gap,
+            itemHeightPx = rowHeight
         )
     }
 
@@ -730,82 +739,25 @@ class ActionBarUiManager(
 
     // ------------------------------------------------------------ 媒体 / 歌词
 
-    /**
-     * 监听媒体模块宽度变化，按可用空间动态隐藏标题 / 封面：
-     * 1. 标题可用宽度不足 8 个字时隐藏标题；
-     * 2. 连封面都放不下时隐藏封面；
-     * 3. 播放 / 暂停、上一曲、下一曲按钮始终显示。
-     */
-    private fun setupMediaResponsiveLayout() {
-        dockBindings.media.root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-            updateMediaContentVisibility(right - left)
-        }
-    }
-
-    private fun updateMediaContentVisibility(totalWidth: Int) {
-        if (!::dockBindings.isInitialized) return
-        val width = if (totalWidth > 0) totalWidth else dockBindings.media.root.width
-        if (width <= 0) return
-        val media = dockBindings.media
-
-        // 三个播放控制按钮始终保留（包含播放按钮左右外边距）。
-        val controlsWidth = layoutWidth(media.dockPrevious, 40) +
-                layoutWidth(media.dockPlayPause, 42) +
-                layoutWidth(media.dockNext, 40) +
-                horizontalMargins(media.dockPlayPause)
-        val albumSize = layoutWidth(media.dockAlbumArt, 40)
-        val textMargin = dp(8)
-        val remaining = (width - controlsWidth).coerceAtLeast(0)
-
-        val artworkFits = remaining >= albumSize + textMargin
-        media.dockAlbumArt.visibility = if (artworkFits) View.VISIBLE else View.GONE
-
-        val textWidth = (remaining - textMargin -
-                if (artworkFits) albumSize else 0).coerceAtLeast(0)
-        val titleFits = textWidth >= measureTextWidth(media.dockMediaTitle, MIN_TITLE_CHARS)
-        media.dockMediaTitle.visibility = if (titleFits) View.VISIBLE else View.GONE
-        val artistFits = textWidth >= measureTextWidth(media.dockMediaArtist, MIN_ARTIST_CHARS)
-        media.dockMediaArtist.visibility = if (artistFits) View.VISIBLE else View.GONE
-    }
-
-    private fun layoutWidth(view: View, fallbackDp: Int): Int {
-        val params = view.layoutParams
-        if (params != null && params.width > 0) return params.width
-        return view.width.takeIf { it > 0 } ?: dp((fallbackDp * dockScale).roundToInt())
-    }
-
-    private fun horizontalMargins(view: View): Int {
-        val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return 0
-        return params.marginStart + params.marginEnd
-    }
-
-    /** 按当前字号测量指定数量的汉字宽度，用于判断文字能否完整显示。 */
-    private fun measureTextWidth(view: TextView, charCount: Int): Int {
-        if (charCount <= 0) return 0
-        return ceil(view.paint.measureText("测") * charCount).toInt()
-    }
-
     private fun renderMediaState() {
         if (!::dockBindings.isInitialized) return
         val state = mediaState
         val title = state?.title?.takeIf { it.isNotBlank() }
             ?: activity.getString(R.string.media_none_title)
-        val artist = state?.artist?.takeIf { it.isNotBlank() }
-            ?: activity.getString(R.string.media_none_artist)
 
         if (state == null) {
             lyricFetchJob?.cancel()
             lyricSongKey = null
             dockLyrics = emptyList()
             lyricLineIndex = -1
-            dockBindings.media.dockMediaArtist.text = artist
+            mediaLyric = ""
         } else {
             val songKey = "${state.title}|${state.artist.orEmpty()}"
             if (songKey != lyricSongKey) {
                 lyricSongKey = songKey
                 dockLyrics = state.lyrics
                 lyricLineIndex = -1
-                dockBindings.media.dockMediaArtist.text = artist
+                mediaLyric = ""
                 if (dockLyrics.isEmpty() || dockLyrics.none { it.synced }) {
                     fetchLyrics(state, songKey)
                 }
@@ -818,43 +770,29 @@ class ActionBarUiManager(
             }
         }
 
-        dockBindings.media.dockMediaTitle.text = title
-        dockBindings.media.dockAlbumArtImage.contentDescription = title
+        mediaTitle = title
+        mediaBinding.dockAlbumArtImage.contentDescription = title
 
         val artwork = state?.artwork
         if (artwork != null) {
-            dockBindings.media.dockAlbumArtImage.apply {
+            mediaBinding.dockAlbumArtImage.apply {
                 setImageBitmap(artwork)
                 imageTintList = null
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setPadding(0, 0, 0, 0)
             }
         } else {
-            dockBindings.media.dockAlbumArtImage.apply {
+            mediaBinding.dockAlbumArtImage.apply {
                 setImageResource(R.drawable.ic_music)
                 imageTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(activity, R.color.white)
                 )
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                val padding = (dp(10f) * dockScale).toInt()
+                val artSize = mediaBinding.dockAlbumArt.width.takeIf { it > 0 } ?: dp(32)
+                val padding = artSize / 4
                 setPadding(padding, padding, padding, padding)
             }
         }
-
-        val playing = state?.isPlaying == true
-        dockBindings.media.dockPlayPause.setImageResource(
-            if (playing) R.drawable.ic_pause else R.drawable.ic_play
-        )
-        dockBindings.media.dockPlayPause.contentDescription = activity.getString(
-            if (playing) R.string.media_pause else R.string.media_play
-        )
-        val hasSession = state != null
-        listOf(dockBindings.media.dockPrevious, dockBindings.media.dockNext).forEach { control ->
-            control.isEnabled = hasSession
-            control.alpha = if (hasSession) 1f else 0.4f
-        }
-        dockBindings.media.dockPlayPause.isEnabled = true
-        dockBindings.media.dockPlayPause.alpha = 1f
 
         updateLyricLine()
     }
@@ -889,8 +827,6 @@ class ActionBarUiManager(
     private fun updateLyricLine() {
         if (!::dockBindings.isInitialized) return
         val state = mediaState
-        val artist = state?.artist?.takeIf { it.isNotBlank() }
-            ?: activity.getString(R.string.media_none_artist)
         val stateLyrics = state?.lyrics.orEmpty()
         val lyrics = when {
             dockLyrics.any { it.synced } -> dockLyrics
@@ -900,20 +836,33 @@ class ActionBarUiManager(
         }
         if (state == null || lyrics.isEmpty()) {
             lyricLineIndex = -1
-            dockBindings.media.dockMediaArtist.text = artist
+            mediaLyric = ""
+            updateMediaLine()
             return
         }
         val positionMs = currentPositionMs(state)
         val index = findLyricIndex(lyrics, positionMs)
         if (index < 0) {
             lyricLineIndex = -1
-            dockBindings.media.dockMediaArtist.text = artist
+            mediaLyric = ""
+            updateMediaLine()
             return
         }
         if (index != lyricLineIndex) {
             lyricLineIndex = index
-            dockBindings.media.dockMediaArtist.text = lyrics[index].text
+            mediaLyric = lyrics[index].text
         }
+        updateMediaLine()
+    }
+
+    /** 单行展示：先标题，再拼接当前歌词。 */
+    private fun updateMediaLine() {
+        val text = if (mediaLyric.isBlank()) {
+            mediaTitle
+        } else {
+            "$mediaTitle · $mediaLyric"
+        }
+        mediaBinding.dockMediaText.text = text
     }
 
     private fun currentPositionMs(state: MediaSessionMonitor.MediaState): Long {
@@ -947,34 +896,6 @@ class ActionBarUiManager(
         return result
     }
 
-    private fun showMediaAccessDialog() {
-        AppDialogManager.showConfirm(
-            activity,
-            AppDialogConfig(
-                title = activity.getString(R.string.media_access_dialog_title),
-                message = activity.getString(R.string.media_access_dialog_message),
-                cancelText = activity.getString(R.string.media_access_dialog_later),
-                confirmText = activity.getString(R.string.media_access_dialog_open),
-                dismissOnTouchOutside = false
-            ),
-            onConfirm = { MediaNotificationAccess.openSettings(activity) }
-        )
-    }
-
-    private fun dispatchMediaPlayKey() {
-        val audioManager =
-            activity.getSystemService(android.media.AudioManager::class.java) ?: return
-        audioManager.dispatchMediaKeyEvent(
-            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
-        )
-        audioManager.dispatchMediaKeyEvent(
-            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
-        )
-        listOf(400L, 1000L, 2000L, 3500L).forEach { delayMs ->
-            mainHandler.postDelayed({ mediaSessionMonitor.refresh() }, delayMs)
-        }
-    }
-
     // ------------------------------------------------------------ 工具
 
     private fun isNightMode(): Boolean =
@@ -998,7 +919,6 @@ class ActionBarUiManager(
                 return
             }
             if (view == dockBindings.controls.dockMenu
-                || view == dockBindings.rightActions.dockSettings
                 || view == dockBindings.rightActions.dockOrderAssistant
                 || view == dockBindings.rightActions.dockVoiceAssistant
             ) {
@@ -1018,36 +938,16 @@ class ActionBarUiManager(
         }
     }
 
-    private fun setTextSize(view: TextView, baseSp: Float, scale: Float) {
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+    private fun resizeDivider(widthDp: Int, heightDp: Int, scale: Float) {
+        val divider = dockDivider ?: return
+        val params = divider.layoutParams ?: return
+        params.width = dp(widthDp * scale)
+        params.height = dp(heightDp * scale)
+        divider.layoutParams = params
     }
 
-    private fun marginView(view: View, start: Int, end: Int, scale: Float) {
-        val startMargin = dp((start * scale).roundToInt())
-        val endMargin = dp((end * scale).roundToInt())
-        val params = view.layoutParams
-        when (params) {
-            is LinearLayout.LayoutParams -> {
-                if (startMargin > 0) {
-                    params.marginStart = startMargin
-                }
-                if (endMargin > 0) {
-                    params.marginEnd = endMargin
-                }
-            }
-
-            is FrameLayout.LayoutParams -> {
-                if (startMargin > 0) {
-                    params.marginStart = startMargin
-                }
-                if (endMargin > 0) {
-                    params.marginEnd = endMargin
-                }
-            }
-
-            else -> {}
-        }
-        dockBindings.rightActions.dockOrderAssistant.layoutParams = params
+    private fun setTextSize(view: TextView, baseSp: Float, scale: Float) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())
@@ -1055,15 +955,10 @@ class ActionBarUiManager(
     private fun dpFloat(value: Float): Float = DisplayUtils.dip2pxF(value)
 
     private companion object {
-        const val SECONDARY_ALPHA = 153
+        /** 操作栏在 60dp 宽时内部元素按 1.0 倍缩放。 */
+        const val BASE_DOCK_WIDTH_DP = 60f
 
         const val MIN_DOCK_SCALE = 0.4f
         const val MAX_DOCK_SCALE = 2.0f
-
-        /** 媒体标题至少能显示 8 个字时才展示标题。 */
-        const val MIN_TITLE_CHARS = 5
-
-        /** 隐藏标题后，副标题（歌手 / 歌词）至少能显示 2 个字。 */
-        const val MIN_ARTIST_CHARS = 5
     }
 }

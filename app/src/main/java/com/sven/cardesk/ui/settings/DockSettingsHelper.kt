@@ -9,7 +9,7 @@ import com.sven.cardesk.ui.SettingsActivity
 import kotlin.math.roundToInt
 
 /**
- * Dock（底部操作栏）设置分组：栏高、背景透明度与图标 / 背景配色。
+ * Dock（左侧操作栏）设置分组：栏宽、背景透明度与图标 / 背景配色。
  */
 class DockSettingsHelper(
     activity: SettingsActivity,
@@ -50,30 +50,30 @@ class DockSettingsHelper(
     )
 
     fun setup() {
-        setupBottomBarHeight()
+        setupBottomBarWidth()
         setupDockStyle()
     }
 
-    private fun setupBottomBarHeight() {
-        val height = preferences.bottomBarHeightDp
-        binding.bottomBarHeightSeek.min = DesktopPreferences.MIN_BOTTOM_BAR_HEIGHT
-        binding.bottomBarHeightSeek.max = DesktopPreferences.MAX_BOTTOM_BAR_HEIGHT
-        binding.bottomBarHeightSeek.progress = height
-        updateBottomBarHeightLabel(height)
-        binding.bottomBarHeightSeek.setOnSeekBarChangeListener(
+    private fun setupBottomBarWidth() {
+        val width = preferences.bottomBarWidthDp
+        binding.bottomBarWidthSeek.min = DesktopPreferences.MIN_BOTTOM_BAR_WIDTH
+        binding.bottomBarWidthSeek.max = DesktopPreferences.MAX_BOTTOM_BAR_WIDTH
+        binding.bottomBarWidthSeek.progress = width
+        updateBottomBarWidthLabel(width)
+        binding.bottomBarWidthSeek.setOnSeekBarChangeListener(
             object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(
                     seekBar: SeekBar,
                     progress: Int,
                     fromUser: Boolean
                 ) {
-                    updateBottomBarHeightLabel(progress)
+                    updateBottomBarWidthLabel(progress)
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
 
                 override fun onStopTrackingTouch(seekBar: SeekBar) {
-                    preferences.bottomBarHeightDp = seekBar.progress
+                    preferences.bottomBarWidthDp = seekBar.progress
                 }
             }
         )
@@ -136,8 +136,8 @@ class DockSettingsHelper(
             activity.getString(R.string.settings_dock_background_alpha_value, percent)
     }
 
-    private fun updateBottomBarHeightLabel(height: Int) {
-        binding.bottomBarHeightValue.text =
-            activity.getString(R.string.settings_bottom_bar_height_value, height)
+    private fun updateBottomBarWidthLabel(width: Int) {
+        binding.bottomBarWidthValue.text =
+            activity.getString(R.string.settings_bottom_bar_width_value, width)
     }
 }

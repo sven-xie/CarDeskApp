@@ -31,7 +31,7 @@ class WindowContentUiHelper(
 ) {
 
     private val packageManager: PackageManager = context.packageManager
-    private val quickLaunchAdapter = QuickLaunchAdapter { app -> onQuickLaunchApp(app) }
+    private val quickLaunchAdapter = QuickLaunchAdapter(onClick = { app -> onQuickLaunchApp(app) })
     private var quickLaunchApps: List<AppInfo> = emptyList()
     private var quickLaunchEnabled = true
 

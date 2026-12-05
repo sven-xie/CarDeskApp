@@ -10,12 +10,14 @@ import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.IconUtils
 
 class QuickLaunchAdapter(
-    private val onClick: (AppInfo) -> Unit
+    private val onClick: (AppInfo) -> Unit,
+    private val vertical: Boolean = false
 ) : RecyclerView.Adapter<QuickLaunchAdapter.ViewHolder>() {
 
     private var apps: List<AppInfo> = emptyList()
     private var iconSize = DisplayUtils.dip2px(40f)
     private var itemWidth = DisplayUtils.dip2px(52f)
+    private var itemHeight = ViewGroup.LayoutParams.WRAP_CONTENT
     private var itemPadding = DisplayUtils.dip2px(6f)
     private var gap = DisplayUtils.dip2px(10f)
 
@@ -24,14 +26,21 @@ class QuickLaunchAdapter(
         notifyDataSetChanged()
     }
 
-    fun updateMetrics(iconSizePx: Int, itemWidthPx: Int, itemPaddingPx: Int, gapPx: Int) {
+    fun updateMetrics(
+        iconSizePx: Int,
+        itemWidthPx: Int,
+        itemPaddingPx: Int,
+        gapPx: Int,
+        itemHeightPx: Int = ViewGroup.LayoutParams.WRAP_CONTENT
+    ) {
         if (iconSize == iconSizePx && itemWidth == itemWidthPx &&
-            itemPadding == itemPaddingPx && gap == gapPx
+            itemHeight == itemHeightPx && itemPadding == itemPaddingPx && gap == gapPx
         ) {
             return
         }
         iconSize = iconSizePx
         itemWidth = itemWidthPx
+        itemHeight = itemHeightPx
         itemPadding = itemPaddingPx
         gap = gapPx
         notifyItemRangeChanged(0, itemCount)
@@ -72,8 +81,16 @@ class QuickLaunchAdapter(
         item.root.layoutParams = (item.root.layoutParams as? RecyclerView.LayoutParams
             ?: RecyclerView.LayoutParams(itemWidth, ViewGroup.LayoutParams.WRAP_CONTENT)).apply {
             width = itemWidth
-            height = ViewGroup.LayoutParams.WRAP_CONTENT
-            marginStart = if (position == 0) 0 else gap
+            height = if (vertical) itemHeight else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (vertical) {
+                marginStart = 0
+                topMargin = if (position == 0) 0 else gap
+                bottomMargin = 0
+            } else {
+                marginStart = if (position == 0) 0 else gap
+                topMargin = 0
+                bottomMargin = 0
+            }
         }
         item.root.setOnClickListener { onClick(app) }
     }

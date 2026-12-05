@@ -13,7 +13,8 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
+        android:paddingStart="4dp"
+        android:paddingEnd="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -21,21 +22,6 @@
             android:layout_weight="1"
             android:gravity="center_vertical|start"
             android:orientation="horizontal">
-
-            <com.sven.cardesk.widget.StrokeTextView
-                android:id="@+id/topClock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="@string/dock_clock"
-                android:textColor="@color/text_primary"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                app:fillColor="@color/text_primary"
-                app:strokeColor="@color/white"
-                app:strokeEnabled="true"
-                app:strokeWidth="0.5dp"/>
 
             <TextView
                 android:id="@+id/topDate"
@@ -288,8 +274,18 @@
                 tools:text="20" />
 
             <View
+                android:id="@+id/topMediaDivider"
+                android:layout_width="1dp"
+                android:layout_height="12dp"
+                android:layout_marginHorizontal="6dp"
+                android:background="@color/divider" />
+
+            <include
+                android:id="@+id/topMedia"
+                layout="@layout/dock_module_media"
                 android:layout_width="0dp"
-                android:layout_height="1dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1" />
         </LinearLayout>
 
@@ -414,22 +410,6 @@
                 android:layout_height="32dp"
                 app:gaugeColor="@color/accent_orange"
                 app:gaugeLabel="@string/dock_temp" />
-
-            <ImageView
-                android:id="@+id/topCharging"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="@string/top_charging"
-                android:src="@drawable/ic_charging"
-                android:visibility="gone"
-                app:tint="@color/order_status_green"
-                tools:visibility="visible" />
-
-            <com.sven.cardesk.widget.BatteryIndicatorView
-                android:id="@+id/topBattery"
-                android:layout_width="38dp"
-                android:layout_height="20dp"
-                android:contentDescription="@string/top_battery_level" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

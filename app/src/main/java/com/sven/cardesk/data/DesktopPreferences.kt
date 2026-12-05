@@ -98,14 +98,14 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
-    var bottomBarHeightDp: Int
-        get() = preferences.getInt(KEY_BOTTOM_BAR_HEIGHT, DEFAULT_BOTTOM_BAR_HEIGHT)
-            .coerceIn(MIN_BOTTOM_BAR_HEIGHT, MAX_BOTTOM_BAR_HEIGHT)
+    var bottomBarWidthDp: Int
+        get() = preferences.getInt(KEY_BOTTOM_BAR_WIDTH, DEFAULT_BOTTOM_BAR_WIDTH)
+            .coerceIn(MIN_BOTTOM_BAR_WIDTH, MAX_BOTTOM_BAR_WIDTH)
         set(value) {
             preferences.edit()
                 .putInt(
-                    KEY_BOTTOM_BAR_HEIGHT,
-                    value.coerceIn(MIN_BOTTOM_BAR_HEIGHT, MAX_BOTTOM_BAR_HEIGHT)
+                    KEY_BOTTOM_BAR_WIDTH,
+                    value.coerceIn(MIN_BOTTOM_BAR_WIDTH, MAX_BOTTOM_BAR_WIDTH)
                 )
                 .apply()
         }
@@ -142,10 +142,13 @@ class DesktopPreferences(context: Context) {
 
     var dockBackgroundAlpha: Int
         get() = preferences.getInt(KEY_DOCK_BACKGROUND_ALPHA, DEFAULT_DOCK_BACKGROUND_ALPHA)
-            .coerceIn(0, 255)
+            .coerceIn(0, MAX_DOCK_BACKGROUND_ALPHA)
         set(value) {
             preferences.edit()
-                .putInt(KEY_DOCK_BACKGROUND_ALPHA, value.coerceIn(0, 255))
+                .putInt(
+                    KEY_DOCK_BACKGROUND_ALPHA,
+                    value.coerceIn(0, MAX_DOCK_BACKGROUND_ALPHA)
+                )
                 .apply()
         }
 
@@ -550,7 +553,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_CARD_RATIOS = "card_ratios"
         private const val KEY_WINDOW_COUNT = "window_count"
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
-        private const val KEY_BOTTOM_BAR_HEIGHT = "bottom_bar_height_dp"
+        private const val KEY_BOTTOM_BAR_WIDTH = "bottom_bar_width_dp"
         private const val KEY_WINDOW_HEIGHT_RATIO = "window_height_ratio"
         private const val KEY_DOCK_BACKGROUND_COLOR = "dock_background_color"
         private const val KEY_DOCK_BACKGROUND_ALPHA = "dock_background_alpha"
@@ -613,11 +616,14 @@ class DesktopPreferences(context: Context) {
 
         const val DEFAULT_WINDOW_COUNT = 3
         const val MIN_WINDOW_COUNT = 3
-        const val MIN_BOTTOM_BAR_HEIGHT = 30
-        const val MAX_BOTTOM_BAR_HEIGHT = 100
-        const val DEFAULT_BOTTOM_BAR_HEIGHT = 65
+        const val MIN_BOTTOM_BAR_WIDTH = 50
+        const val MAX_BOTTOM_BAR_WIDTH = 70
+        const val DEFAULT_BOTTOM_BAR_WIDTH = 60
         const val DEFAULT_DOCK_BACKGROUND_COLOR = 0xFF1B1C21.toInt()
-        const val DEFAULT_DOCK_BACKGROUND_ALPHA = 179
+        const val DEFAULT_DOCK_BACKGROUND_ALPHA = 60
+
+        /** 磨砂玻璃蒙层上限，数值越大背景越不透明、模糊越弱。 */
+        const val MAX_DOCK_BACKGROUND_ALPHA = 110
         const val DEFAULT_DOCK_ICON_BACKGROUND_COLOR = 0xFF6C5CE7.toInt()
         const val DEFAULT_DOCK_ICON_COLOR = Color.WHITE
         const val MIN_TOP_BAR_HEIGHT = 20

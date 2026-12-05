@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         mainEventHelper.start(this)
 
         topBarUi.applyConfig()
-        actionBarUi.applyHeight()
+        actionBarUi.applyWidth()
         topBarUi.renderTrafficLight(TrafficLightUiState())
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
@@ -182,7 +182,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         windowUi.onResume()
         orderAssistantQuickSettings.onResume()
         voiceAssistantQuickSettings.onResume()
-        actionBarUi.applyHeight()
+        actionBarUi.applyWidth()
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
         if (permissionGuide.hasAllRequiredPermissions()) {
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         binding.dock.root.post {
-            actionBarUi.applyHeight()
+            actionBarUi.applyWidth()
             topBarUi.applyConfig()
         }
         binding.windowBoard.refreshSizes()
@@ -328,7 +328,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     // ------------------------------------------------------------ 定时任务回调
 
     override fun onClockChanged(time: String, date: String) {
-        topBarUi.renderClock(time, date)
+        actionBarUi.renderClock(time)
+        topBarUi.renderDate(date)
         refreshEyeCareOverlay()
     }
 
@@ -367,7 +368,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     }
 
     override fun onBatteryChanged(status: BatteryStatus) {
-        topBarUi.renderBattery(status)
+        actionBarUi.renderBattery(status)
     }
 
     override fun onWeatherChanged(weather: WeatherInfo?) {
@@ -435,7 +436,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         }
         actionBarUi.onRequestAppDrawer = { appDrawerUi.openForNextWindow() }
         actionBarUi.onLaunchApp = { app -> appDrawerUi.launchApp(app) }
-        actionBarUi.onReturnHome = { openSystemHome() }
         actionBarUi.onOrderAssistantSettings = { orderAssistantQuickSettings.show() }
         actionBarUi.onVoiceAssistantSettings = { voiceAssistantQuickSettings.show() }
 
@@ -455,14 +455,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
                 }
             }
         })
-    }
-
-    private fun openSystemHome() {
-        val homeIntent = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_HOME)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(homeIntent) }
-            .onFailure { AppLog.logW("MainActivity 打开平板桌面失败：${it.message}") }
     }
 
     private fun onPermissionsChanged() {

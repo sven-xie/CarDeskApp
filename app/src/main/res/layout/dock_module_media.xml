@@ -2,17 +2,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="260dp"
+    android:layout_width="wrap_content"
     android:layout_height="match_parent"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     tools:background="@color/grey"
-    tools:layout_width="wrap_content">
+    tools:layout_width="260dp">
 
     <FrameLayout
         android:id="@+id/dockAlbumArt"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:background="@drawable/bg_album_art"
         android:clipToOutline="true"
         android:outlineProvider="background">
@@ -22,71 +22,23 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@string/media_song"
-            android:padding="10dp"
+            android:padding="8dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_music"
             app:tint="@color/white" />
     </FrameLayout>
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/dockMediaText"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/dockMediaTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:maxLines="1"
-            android:text="@string/media_song"
-            android:textColor="@color/dock_text_primary"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/dockMediaArtist"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/media_artist"
-            android:textColor="@color/dock_text_secondary"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/dockPrevious"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/media_previous"
-        android:padding="7dp"
-        android:src="@drawable/ic_prev"
-        app:tint="@color/dock_text_primary" />
-
-    <ImageButton
-        android:id="@+id/dockPlayPause"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
-        android:layout_marginStart="10dp"
-        android:layout_marginEnd="10dp"
-        android:background="@drawable/bg_media_play"
-        android:contentDescription="@string/media_pause"
-        android:padding="14dp"
-        android:src="@drawable/ic_play"
-        app:tint="@color/white" />
-
-    <ImageButton
-        android:id="@+id/dockNext"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/media_next"
-        android:padding="7dp"
-        android:src="@drawable/ic_next"
-        app:tint="@color/dock_text_primary" />
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:singleLine="true"
+        android:text="@string/media_song"
+        android:textColor="@color/dock_text_primary"
+        android:textSize="13sp" />
 </LinearLayout>

@@ -36,12 +36,12 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/settings_bottom_bar_height"
+                android:text="@string/settings_bottom_bar_width"
                 android:textColor="@color/text_primary"
                 android:textSize="17sp" />
 
             <TextView
-                android:id="@+id/bottomBarHeightValue"
+                android:id="@+id/bottomBarWidthValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
@@ -50,15 +50,15 @@
         </LinearLayout>
 
         <SeekBar
-            android:id="@+id/bottomBarHeightSeek"
+            android:id="@+id/bottomBarWidthSeek"
             android:layout_width="match_parent"
             android:layout_height="34dp"
             android:layout_marginTop="4dp"
-            android:max="100"
-            android:min="30"
+            android:max="70"
+            android:min="50"
             android:minHeight="34dp"
             android:paddingHorizontal="2dp"
-            android:progress="65"
+            android:progress="60"
             android:progressDrawable="@drawable/seekbar_progress"
             android:splitTrack="false"
             android:thumb="@drawable/seekbar_thumb" />
@@ -142,11 +142,11 @@
             android:layout_width="match_parent"
             android:layout_height="34dp"
             android:layout_marginTop="4dp"
-            android:max="255"
+            android:max="110"
             android:min="0"
             android:minHeight="34dp"
             android:paddingHorizontal="2dp"
-            android:progress="179"
+            android:progress="60"
             android:progressDrawable="@drawable/seekbar_progress"
             android:splitTrack="false"
             android:thumb="@drawable/seekbar_thumb" />

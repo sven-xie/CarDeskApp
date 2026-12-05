@@ -2,4 +2,6 @@
 <resources>
     <item name="TAG_DOCKER_ACTION_MARGIN_START" type="id" />
     <item name="TAG_DOCKER_ACTION_MARGIN_END" type="id" />
+    <item name="TAG_DOCKER_ACTION_MARGIN_TOP" type="id" />
+    <item name="TAG_DOCKER_ACTION_MARGIN_BOTTOM" type="id" />
 </resources>

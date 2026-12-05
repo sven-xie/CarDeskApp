@@ -2,11 +2,11 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/dockRoot"
-    android:layout_width="match_parent"
-    android:layout_height="65dp"
-    app:cardBackgroundColor="@color/glass_surface"
+    android:layout_width="60dp"
+    android:layout_height="match_parent"
+    app:cardBackgroundColor="@android:color/transparent"
     app:cardCornerRadius="0dp"
-    app:cardElevation="2dp"
+    app:cardElevation="0dp"
     app:cardPreventCornerOverlap="false">
 
     <FrameLayout
@@ -29,8 +29,50 @@
             android:id="@+id/dockBar"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp" />
+            android:gravity="top|center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="8dp">
+
+            <com.sven.cardesk.widget.StrokeTextView
+                android:id="@+id/dockClock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/dock_clock"
+                android:textColor="@color/dock_text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                app:fillColor="@color/dock_text_primary"
+                app:strokeColor="@color/white"
+                app:strokeEnabled="true"
+                app:strokeWidth="0.5dp" />
+
+            <LinearLayout
+                android:id="@+id/dockBatteryRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.sven.cardesk.widget.BatteryIndicatorView
+                    android:id="@+id/dockBattery"
+                    android:layout_width="34dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/top_battery_level" />
+
+                <ImageView
+                    android:id="@+id/dockCharging"
+                    android:layout_width="16dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/top_charging"
+                    android:src="@drawable/ic_charging"
+                    android:visibility="gone"
+                    app:tint="@color/order_status_green" />
+            </LinearLayout>
+        </LinearLayout>
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

@@ -46,16 +46,14 @@ class TopBarUiManager(
     private var lastConnectivity = ConnectivityStatus()
     private var lastGps = GpsStatus()
     private var lastPerformance = PerformanceStatus()
-    private var lastBattery = BatteryStatus()
     private var lastWeather: WeatherInfo? = null
     private var lastTrafficState = TrafficLightUiState()
     private var lastSpeedKmh = 0f
     private var lastDistanceKm = 0.0
-    private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val dateFormat = SimpleDateFormat("M月d日", Locale.CHINA)
 
     fun setup() {
-        renderInitialClock()
+        renderInitialDate()
         binding.topBar.topWifi.setOnClickListener { openSettings(Settings.ACTION_WIFI_SETTINGS) }
         binding.topBar.topBluetooth.setOnClickListener {
             openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
@@ -82,7 +80,7 @@ class TopBarUiManager(
             }
         }
         root.visibility = targetVisibility
-        binding.mainContent.setPadding(0, if (visible) 0 else dp(8), 0, 0)
+        binding.contentColumn.setPadding(0, if (visible) 0 else dp(8), 0, 0)
         applyBackground()
         if (visible) {
             applyScale(heightDp)
@@ -139,16 +137,14 @@ class TopBarUiManager(
     private fun visibleIf(visible: Boolean): Int =
         if (visible) View.VISIBLE else View.GONE
 
-    fun renderClock(time: String, date: String) {
-        binding.topBar.topClock.text = time
+    fun renderDate(date: String) {
         if (preferences.topBarShowDate) {
             binding.topBar.topDate.text = date
         }
     }
 
-    private fun renderInitialClock() {
-        val now = Date()
-        renderClock(clockFormat.format(now), dateFormat.format(now))
+    private fun renderInitialDate() {
+        renderDate(dateFormat.format(Date()))
     }
 
     fun renderConnectivity(status: ConnectivityStatus) {
@@ -199,15 +195,6 @@ class TopBarUiManager(
             temperature ?: 0,
             temperature?.let { "$it°C" } ?: "--°C"
         )
-    }
-
-    fun renderBattery(status: BatteryStatus) {
-        lastBattery = status
-        binding.topBar.topBattery.setLevel(status.level, 100)
-        binding.topBar.topBattery.contentDescription =
-            activity.getString(R.string.top_battery_level, status.level)
-        binding.topBar.topCharging.visibility =
-            if (status.charging) View.VISIBLE else View.GONE
     }
 
     @SuppressLint("SetTextI18n")
@@ -493,28 +480,12 @@ class TopBarUiManager(
         val leftPrimary = primaryColor()
         val leftSecondary = inactiveColor()
 
-        binding.topBar.topClock.setTextColor(leftPrimary)
         binding.topBar.topWeatherTemp.setTextColor(leftPrimary)
         binding.topBar.topDate.setTextColor(leftSecondary)
-        val batteryColor = ContextCompat.getColor(
-            activity,
-            if (lightRightBackground) R.color.top_bar_black else R.color.top_bar_white
-        )
-        val batteryTextColor = ContextCompat.getColor(
-            activity,
-            if (lightRightBackground) R.color.top_bar_white_seconde
-            else R.color.top_bar_black_seconde
-        )
-        binding.topBar.topBattery.setColors(
-            outline = batteryColor,
-            progress = batteryColor,
-            text = batteryTextColor
-        )
-        binding.topBar.topCharging.imageTintList = ColorStateList.valueOf(batteryColor)
+        binding.topBar.topMedia.dockMediaText.setTextColor(leftPrimary)
 
         renderConnectivity(lastConnectivity)
         renderGps(lastGps)
-        renderBattery(lastBattery)
 
         val gaugePrimary = primaryColor()
         val gaugeSecondary = inactiveColor()
@@ -524,6 +495,7 @@ class TopBarUiManager(
         binding.topBar.topDistanceDivider.setBackgroundColor(gaugeSecondary)
         binding.topBar.topTrafficDivider.setBackgroundColor(gaugeSecondary)
         binding.topBar.topSpeedDivider.setBackgroundColor(gaugeSecondary)
+        binding.topBar.topMediaDivider.setBackgroundColor(gaugeSecondary)
         renderTrafficLight(lastTrafficState)
         renderSpeed(lastSpeedKmh, lastDistanceKm)
     }
@@ -536,10 +508,10 @@ class TopBarUiManager(
         val iconScale = ratio.coerceIn(0.75f, 1.6f)
         val textScale = ratio.coerceIn(0.9f, 1.6f)
 
-        val horizontalPadding = dp((12f * iconScale).roundToInt())
-        binding.topBar.topBarContent.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        val startPadding = dp((4f * iconScale).roundToInt())
+        val endPadding = dp((12f * iconScale).roundToInt())
+        binding.topBar.topBarContent.setPadding(startPadding, 0, endPadding, 0)
 
-        resizeView(binding.topBar.topCharging, 20f, 20f, iconScale)
         resizeView(binding.topBar.topWeatherIconBg, 20f, 20f, iconScale)
         resizeView(binding.topBar.topWeatherIcon, 12f, 12f, iconScale)
         resizeHeight(binding.topBar.topDistanceDivider, 12f, iconScale)
@@ -571,9 +543,11 @@ class TopBarUiManager(
         resizeView(binding.topBar.topCellular, 36f, 32f, iconScale)
         resizeView(binding.topBar.topCellBars, 20f, 20f, iconScale)
         resizeHeight(binding.topBar.topNetworkLabel, 20f, iconScale)
-        resizeView(binding.topBar.topBattery, 34f, 18f, iconScale)
         setLabelTopMargin(binding.topBar.topGpsLabel, 4f, iconScale)
         setLabelTopMargin(binding.topBar.topNetworkLabel, 4f, iconScale)
+
+        resizeView(binding.topBar.topMedia.dockAlbumArt, 32f, 32f, iconScale)
+        setTextSize(binding.topBar.topMedia.dockMediaText, 13f, textScale)
 
         val iconPadding = dp((3.5f * iconScale).roundToInt())
         binding.topBar.topWifi.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
@@ -588,7 +562,6 @@ class TopBarUiManager(
         binding.topBar.topGps.setPadding(signalPadding, 0, signalPadding, 0)
         binding.topBar.topCellular.setPadding(signalPadding, 0, signalPadding, 0)
 
-        setTextSize(binding.topBar.topClock, 17f, textScale)
         setTextSize(binding.topBar.topDate, 12f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 12f, textScale)
         setTextSize(binding.topBar.topCruiseDistance, 12f, textScale)
