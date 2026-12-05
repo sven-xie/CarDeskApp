@@ -6,6 +6,7 @@ import android.os.Looper
 import com.k2fsa.sherpa.tts.SherpaOfflineTts
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.orderassistant.MyMediaTTSHelper
+import com.sven.cardesk.voice.tts.SystemTtsSupport
 import com.sven.cardesk.voice.tts.TtsPackageRepository
 
 /**
@@ -31,6 +32,13 @@ class VoiceAssistantTts(context: Context) {
         preloadRunnable = null
         // 与接单助手共用系统 TTS 合成 + MediaPlayer 播放链路。
         MyMediaTTSHelper.init(appContext)
+        // 设备自带系统 TTS 时直接使用系统 TTS：不加载离线模型，也不触发语音包下载。
+        if (SystemTtsSupport.isAvailable(appContext)) {
+            AppLog.logI("VoiceAssistantTts 检测到系统 TTS 服务，使用系统 TTS")
+            // 释放可能残留的离线模型，避免继续占用内存。
+            SherpaOfflineTts.init(appContext, null)
+            return
+        }
         // 离线语音包不再打进 APK：只有下载完成后才预热内置 Matcha 模型。
         val modelDir = TtsPackageRepository.installedDir(appContext)
         if (modelDir == null) {
@@ -63,6 +71,12 @@ class VoiceAssistantTts(context: Context) {
             }
             MyMediaTTSHelper.init(appContext)
             if (!MyMediaTTSHelper.isTtsReady()) {
+                // 系统 TTS 存在时只用系统 TTS，不再回退 / 加载离线语音包。
+                if (SystemTtsSupport.isAvailable(appContext)) {
+                    AppLog.logW("系统 TTS 尚未就绪，跳过离线语音包，回答仅文字展示")
+                    onDone(false)
+                    return@post
+                }
                 val modelDir = TtsPackageRepository.installedDir(appContext)
                 if (modelDir == null) {
                     AppLog.logW("系统 TTS 未就绪且离线语音包未安装，无法播报")

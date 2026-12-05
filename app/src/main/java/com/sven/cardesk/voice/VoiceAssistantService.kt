@@ -32,6 +32,7 @@ import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.orderassistant.MyMediaTTSHelper
 import com.sven.cardesk.ui.MainActivity
+import com.sven.cardesk.voice.tts.SystemTtsSupport
 import com.sven.cardesk.voice.tts.TtsPackagePrompter
 import com.sven.cardesk.voice.tts.TtsPackageRepository
 import kotlinx.coroutines.CoroutineScope
@@ -625,7 +626,9 @@ class VoiceAssistantService : Service() {
         }
         AppLog.logW("VoiceAssistantService 设备未安装语音引擎或 TTS 初始化失败，回答仅文字展示")
         // 没有系统 TTS 且离线语音包未下载：给出可操作的下载引导，而不是普通“播报不可用”。
-        val missingPackage = !MyMediaTTSHelper.isTtsReady() &&
+        // 设备自带系统 TTS 时直接使用系统 TTS，不再引导下载离线语音包。
+        val missingPackage = !SystemTtsSupport.isAvailable(this) &&
+                !MyMediaTTSHelper.isTtsReady() &&
                 !TtsPackageRepository.isInstalled(this)
         if (missingPackage) {
             if (!ttsPackageToastNotified) {

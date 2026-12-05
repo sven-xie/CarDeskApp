@@ -28,6 +28,8 @@ object TtsPackagePrompter {
     /** 设置页 / 快捷设置弹窗里的“下载”入口。 */
     fun promptIfNeeded(activity: FragmentActivity, onStarted: () -> Unit = {}) {
         val context = activity.applicationContext
+        // 设备自带系统 TTS 时直接使用系统 TTS，不再引导下载离线语音包。
+        if (SystemTtsSupport.isAvailable(context)) return
         TtsPackageRepository.refresh(context)
         if (TtsPackageRepository.isInstalled(context)) return
         if (TtsPackageRepository.state.value.isBusy) {
@@ -40,6 +42,8 @@ object TtsPackagePrompter {
     /** 语音助手播报失败、且确认是“语音包未下载”时的兜底引导。 */
     fun promptMissingFromService(context: Context) {
         val appContext = context.applicationContext
+        // 系统 TTS 可用时即使暂时未就绪也不引导下载离线语音包。
+        if (SystemTtsSupport.isAvailable(appContext)) return
         if (TtsPackageRepository.isInstalled(appContext)) return
         if (TtsPackageRepository.state.value.isBusy) return
         val preferences = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -53,6 +57,8 @@ object TtsPackagePrompter {
     /** 设置页点击“下载 / 更新”。 */
     fun confirmAndDownload(activity: FragmentActivity) {
         val context = activity.applicationContext
+        // 系统 TTS 可用时不需要离线语音包，忽略任何下载入口。
+        if (SystemTtsSupport.isAvailable(context)) return
         if (TtsPackageRepository.state.value.isBusy) {
             toast(context, R.string.settings_voice_tts_package_busy)
             return

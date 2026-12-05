@@ -17,6 +17,7 @@ import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.voice.tts.SystemTtsSupport
 import com.sven.cardesk.voice.tts.TtsPackageConfig
 import com.sven.cardesk.voice.tts.TtsPackageDownloadService
 import com.sven.cardesk.voice.tts.TtsPackageManifest
@@ -102,9 +103,12 @@ class VoiceAssistantSettingsHelper(
         binding.voiceAssistantSensitivitySeek.progress =
             preferences.voiceAssistantWakeSensitivity
         updateSensitivityLabel(preferences.voiceAssistantWakeSensitivity)
-        TtsPackageRepository.refresh(activity)
-        renderTtsPackage()
-        refreshTtsManifest()
+        // 设备自带系统 TTS 时直接使用系统 TTS，不展示也不需要下载离线语音包。
+        if (!applySystemTtsAvailability()) {
+            TtsPackageRepository.refresh(activity)
+            renderTtsPackage()
+            refreshTtsManifest()
+        }
         updateOptionsEnabled()
     }
 
@@ -235,13 +239,23 @@ class VoiceAssistantSettingsHelper(
 
     private fun setupTtsPackage(binding: SettingsSectionVoiceAssistantBinding) {
         binding.voiceTtsPackageAction.setOnClickListener { handleTtsPackageAction() }
-        TtsPackageRepository.refresh(activity)
-        renderTtsPackage()
         ttsPackageJob?.cancel()
         ttsPackageJob = activity.lifecycleScope.launch {
             TtsPackageRepository.state.collect { renderTtsPackage(it) }
         }
+        // 设备自带系统 TTS 时直接使用系统 TTS，不展示也不需要下载离线语音包。
+        if (applySystemTtsAvailability()) return
+        TtsPackageRepository.refresh(activity)
+        renderTtsPackage()
         refreshTtsManifest()
+    }
+
+    /** 系统 TTS 可用时隐藏离线语音包下载入口；返回是否使用系统 TTS。 */
+    private fun applySystemTtsAvailability(): Boolean {
+        val useSystemTts = SystemTtsSupport.isAvailable(activity)
+        bindingProvider()?.voiceTtsPackageSection?.visibility =
+            if (useSystemTts) View.GONE else View.VISIBLE
+        return useSystemTts
     }
 
     /** 拉取清单只用于显示“有新版本”和最新版本号，失败不影响本地已安装状态。 */
@@ -324,6 +338,7 @@ class VoiceAssistantSettingsHelper(
     }
 
     private fun handleTtsPackageAction() {
+        if (applySystemTtsAvailability()) return
         when (val state = TtsPackageRepository.state.value) {
             is TtsPackageState.Downloading,
             TtsPackageState.Verifying,

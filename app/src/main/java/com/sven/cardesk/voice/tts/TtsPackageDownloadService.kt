@@ -52,6 +52,13 @@ class TtsPackageDownloadService : Service() {
 
             else -> {
                 startForegroundCompat()
+                // 设备自带系统 TTS 时直接使用系统 TTS，不再下载离线语音包。
+                if (SystemTtsSupport.isAvailable(this)) {
+                    AppLog.logI("TtsPackageDownloadService 检测到系统 TTS，跳过离线语音包下载")
+                    stopForegroundCompat()
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 startWork()
             }
         }
