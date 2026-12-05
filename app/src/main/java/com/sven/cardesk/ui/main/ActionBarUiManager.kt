@@ -391,7 +391,7 @@ class ActionBarUiManager(
         )
         addDockModule(bar, controls.root, topMargin = 6, bottomMargin = 6)
         addDockModule(bar, divider, topMargin = 10, bottomMargin = 10)
-        addDockModule(bar, rightActions.root, topMargin = 0, bottomMargin = 8)
+        addDockModule(bar, rightActions.root, topMargin = 4, bottomMargin = 8)
         addDockModule(
             bar,
             actions.root,
