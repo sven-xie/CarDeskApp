@@ -326,13 +326,13 @@ class ActionBarUiManager(
         binding.dock.dockClock.setFillColor(dockTextPrimaryColor)
         // 电池使用固定的浅色高对比配色：无论操作栏背景深浅，
         // 电量数字都能一眼看清，同时保留电池轮廓和绿色进度条。
-        binding.dock.dockBattery.setColors(
-            outline = Color.parseColor("#37474F"),
-            progress = Color.parseColor("#4CAF50"),
-            background = Color.parseColor("#F2F4F7"),
-            text = Color.parseColor("#111827")
-        )
-        binding.dock.dockCharging.imageTintList = ColorStateList.valueOf(iconColor)
+//        binding.dock.dockBattery.setColors(
+//            outline = Color.parseColor("#37474F"),
+//            progress = Color.parseColor("#4CAF50"),
+//            background = Color.parseColor("#F2F4F7"),
+//            text = Color.parseColor("#111827")
+//        )
+//        binding.dock.dockCharging.imageTintList = ColorStateList.valueOf(iconColor)
         dockDivider?.setBackgroundColor(dockTextPrimaryColor)
 
         dockBindings.controls.dockMenu.backgroundTintList =
