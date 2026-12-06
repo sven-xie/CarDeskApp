@@ -12,7 +12,10 @@ import androidx.annotation.ColorInt
 
 /**
  * 手机状态栏风格的电量指示：
- * 横向电池外框 + 内部进度条 + 居中电量数字。
+ * 横向电池外框 + 内部背景填充 + 进度条 + 居中电量数字。
+ *
+ * <p>电池内部增加独立背景色，数字使用对比色并带描边光晕，
+ * 无论进度覆盖到哪一格，都能清楚看到当前电量。</p>
  */
 class BatteryIndicatorView @JvmOverloads constructor(
     context: Context,
@@ -22,6 +25,9 @@ class BatteryIndicatorView @JvmOverloads constructor(
 
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
+    }
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
     }
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -39,7 +45,9 @@ class BatteryIndicatorView @JvmOverloads constructor(
     private var maxLevel = 100
     private var outlineColor = Color.WHITE
     private var progressColor = Color.WHITE
+    private var backgroundColor = Color.TRANSPARENT
     private var textColor = Color.LTGRAY
+    private var textHaloColor = Color.BLACK
 
     fun setLevel(level: Int, maxLevel: Int = 100) {
         val safeMax = maxLevel.coerceAtLeast(1)
@@ -51,10 +59,33 @@ class BatteryIndicatorView @JvmOverloads constructor(
     }
 
     fun setColors(@ColorInt outline: Int, @ColorInt progress: Int, @ColorInt text: Int) {
-        if (outlineColor == outline && progressColor == progress && textColor == text) return
+        setColors(
+            outline = outline,
+            progress = progress,
+            background = Color.TRANSPARENT,
+            text = text,
+            textHalo = if (text == Color.BLACK) Color.WHITE else Color.BLACK
+        )
+    }
+
+    fun setColors(
+        @ColorInt outline: Int,
+        @ColorInt progress: Int,
+        @ColorInt background: Int,
+        @ColorInt text: Int,
+        @ColorInt textHalo: Int
+    ) {
+        if (outlineColor == outline && progressColor == progress &&
+            backgroundColor == background && textColor == text &&
+            textHaloColor == textHalo
+        ) {
+            return
+        }
         outlineColor = outline
         progressColor = progress
+        backgroundColor = background
         textColor = text
+        textHaloColor = textHalo
         invalidate()
     }
 
@@ -77,6 +108,12 @@ class BatteryIndicatorView @JvmOverloads constructor(
             width - stroke / 2,
             height * 0.7f
         )
+
+        // 电池内部背景：让电量数字和进度条都有稳定的对比底色。
+        if (Color.alpha(backgroundColor) > 0) {
+            backgroundPaint.color = backgroundColor
+            canvas.drawRoundRect(bodyRect, radius, radius, backgroundPaint)
+        }
 
         outlinePaint.color = outlineColor
         outlinePaint.strokeWidth = stroke
@@ -103,10 +140,20 @@ class BatteryIndicatorView @JvmOverloads constructor(
             canvas.drawRoundRect(progressRect, radius * 0.5f, radius * 0.5f, progressPaint)
         }
 
-        textPaint.color = textColor
-        textPaint.textSize = height * 0.75f
+        // 电量数字加粗并带描边光晕：进度条经过数字下方时也保持清晰。
+        val text = level.toString()
+        textPaint.textSize = height * 0.78f
         val baseline = bodyRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(level.toString(), bodyRect.centerX(), baseline, textPaint)
+        if (Color.alpha(textHaloColor) > 0) {
+            textPaint.style = Paint.Style.STROKE
+            textPaint.strokeWidth = (height * 0.08f).coerceAtLeast(dp(1f))
+            textPaint.strokeJoin = Paint.Join.ROUND
+            textPaint.color = textHaloColor
+            canvas.drawText(text, bodyRect.centerX(), baseline, textPaint)
+        }
+        textPaint.style = Paint.Style.FILL
+        textPaint.color = textColor
+        canvas.drawText(text, bodyRect.centerX(), baseline, textPaint)
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density

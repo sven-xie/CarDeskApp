@@ -214,7 +214,7 @@ class ActionBarUiManager(
             resizeView(dockBindings.rightActions.dockEyeCare, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 42, 42, scale)
-            resizeView(binding.dock.dockBattery, 28, 14, scale)
+            resizeView(binding.dock.dockBattery, 30, 14, scale)
             resizeView(binding.dock.dockCharging, 16, 16, scale)
             resizeDivider(24, 1, scale)
 
@@ -324,12 +324,21 @@ class ActionBarUiManager(
         val iconColor = preferences.dockIconColor
 
         binding.dock.dockClock.setFillColor(dockTextPrimaryColor)
-        // 电池内部有白色进度条，文字使用反色保证数字始终可见。
-        val batteryTextColor = if (lightBackground) Color.WHITE else Color.BLACK
+        // 电池内部增加对比底色，数字使用高对比色 + 描边光晕；
+        // 进度条经过数字下方时也能清楚看到剩余电量。
+        val batteryBackground = if (lightBackground) {
+            Color.argb(235, 248, 248, 248)
+        } else {
+            Color.argb(235, 20, 21, 24)
+        }
+        val batteryTextColor = if (lightBackground) Color.BLACK else Color.WHITE
+        val batteryHaloColor = if (lightBackground) Color.WHITE else Color.BLACK
         binding.dock.dockBattery.setColors(
             outline = dockTextPrimaryColor,
             progress = dockTextPrimaryColor,
-            text = batteryTextColor
+            background = batteryBackground,
+            text = batteryTextColor,
+            textHalo = batteryHaloColor
         )
         binding.dock.dockCharging.imageTintList = ColorStateList.valueOf(iconColor)
         dockDivider?.setBackgroundColor(dockTextPrimaryColor)
