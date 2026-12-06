@@ -324,21 +324,13 @@ class ActionBarUiManager(
         val iconColor = preferences.dockIconColor
 
         binding.dock.dockClock.setFillColor(dockTextPrimaryColor)
-        // 电池内部增加对比底色，数字使用高对比色 + 描边光晕；
-        // 进度条经过数字下方时也能清楚看到剩余电量。
-        val batteryBackground = if (lightBackground) {
-            Color.argb(235, 248, 248, 248)
-        } else {
-            Color.argb(235, 20, 21, 24)
-        }
-        val batteryTextColor = if (lightBackground) Color.BLACK else Color.WHITE
-        val batteryHaloColor = if (lightBackground) Color.WHITE else Color.BLACK
+        // 电池使用固定的浅色高对比配色：无论操作栏背景深浅，
+        // 电量数字都能一眼看清，同时保留电池轮廓和绿色进度条。
         binding.dock.dockBattery.setColors(
-            outline = dockTextPrimaryColor,
-            progress = dockTextPrimaryColor,
-            background = batteryBackground,
-            text = batteryTextColor,
-            textHalo = batteryHaloColor
+            outline = Color.parseColor("#37474F"),
+            progress = Color.parseColor("#4CAF50"),
+            background = Color.parseColor("#F2F4F7"),
+            text = Color.parseColor("#111827")
         )
         binding.dock.dockCharging.imageTintList = ColorStateList.valueOf(iconColor)
         dockDivider?.setBackgroundColor(dockTextPrimaryColor)

@@ -105,13 +105,20 @@
             android:textColor="@color/text_primary"
             android:textSize="17sp" />
 
-        <LinearLayout
-            android:id="@+id/dockBackgroundColorSwatches"
+        <HorizontalScrollView
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/dockBackgroundColorSwatches"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -164,13 +171,20 @@
             android:textColor="@color/text_primary"
             android:textSize="17sp" />
 
-        <LinearLayout
-            android:id="@+id/dockIconBackgroundColorSwatches"
+        <HorizontalScrollView
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/dockIconBackgroundColorSwatches"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <TextView
             android:layout_width="wrap_content"
@@ -180,13 +194,20 @@
             android:textColor="@color/text_primary"
             android:textSize="17sp" />
 
-        <LinearLayout
-            android:id="@+id/dockIconColorSwatches"
+        <HorizontalScrollView
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/dockIconColorSwatches"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <TextView
             android:layout_width="match_parent"

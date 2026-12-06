@@ -23,11 +23,27 @@ class TopBarSettingsHelper(
         Color.TRANSPARENT,
         Color.BLACK,
         Color.WHITE,
+        0xFF1B1C21.toInt(),
+        0xFF2C2C2E.toInt(),
+        0xFF3A3A3D.toInt(),
+        0xFF5A5A5E.toInt(),
         0xFF8E8E93.toInt(),
+        0xFFC7C7CC.toInt(),
+        0xFFE5E5EA.toInt(),
         0xFF6C5CE7.toInt(),
+        0xFF7B61FF.toInt(),
         0xFF3D9BFF.toInt(),
+        0xFF0A84FF.toInt(),
         0xFF14A89C.toInt(),
-        0xFFFF7A1A.toInt()
+        0xFF00C7B7.toInt(),
+        0xFF34C759.toInt(),
+        0xFF4CAF50.toInt(),
+        0xFFFFD60A.toInt(),
+        0xFFFF9F0A.toInt(),
+        0xFFFF7A1A.toInt(),
+        0xFFFF3B30.toInt(),
+        0xFFFF2D78.toInt(),
+        0xFF1E3A8A.toInt()
     )
 
     fun setup() {
