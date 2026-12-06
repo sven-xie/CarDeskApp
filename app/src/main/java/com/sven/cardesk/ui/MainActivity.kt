@@ -43,6 +43,7 @@ import com.sven.cardesk.ui.main.ConnectivityStatus
 import com.sven.cardesk.ui.main.DesktopMonitorManager
 import com.sven.cardesk.ui.main.GpsStatus
 import com.sven.cardesk.ui.main.PerformanceStatus
+import com.sven.cardesk.ui.main.GlassBackdropController
 import com.sven.cardesk.ui.main.TopBarUiManager
 import com.sven.cardesk.ui.main.WindowUiManager
 import com.sven.cardesk.ui.permission.PermissionGuideController
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     private lateinit var binding: ActivityMainBinding
     private lateinit var preferences: DesktopPreferences
     private lateinit var backgroundController: DesktopBackgroundController
+    private lateinit var glassController: GlassBackdropController
     private lateinit var topBarUi: TopBarUiManager
     private lateinit var windowUi: WindowUiManager
     private lateinit var actionBarUi: ActionBarUiManager
@@ -122,9 +124,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             binding.backgroundVideo,
             binding.backgroundScrim
         )
+        glassController = GlassBackdropController(binding)
+        glassController.setTopBarGlass(binding.topBar.topBarGlass)
         topBarUi = TopBarUiManager(this, binding, preferences)
-        windowUi = WindowUiManager(this, binding, preferences)
-        actionBarUi = ActionBarUiManager(this, binding, preferences)
+        windowUi = WindowUiManager(this, binding, preferences, glassController)
+        actionBarUi = ActionBarUiManager(this, binding, preferences, glassController)
         appDrawerUi = AppDrawerController(this, binding, windowUi)
         monitorManager = DesktopMonitorManager(this, this)
         permissionGuide = PermissionGuideController(this, preferences) {
@@ -169,6 +173,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         updateBackgroundPlayback()
         refreshEyeCareOverlay()
         topBarUi.applyConfig()
+        binding.mainRoot.post { glassController.refresh() }
 
         windowUi.onResume()
         orderAssistantQuickSettings.onResume()
@@ -291,6 +296,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         monitorManager.release()
         actionBarUi.release()
         backgroundController.release()
+        glassController.release()
         mainEventHelper.stop()
     }
 
@@ -314,6 +320,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             topBarUi.applyConfig()
         }
         binding.windowBoard.refreshSizes()
+        binding.mainRoot.post { glassController.refresh() }
     }
 
     // ------------------------------------------------------------ 定时任务回调
@@ -380,6 +387,12 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     override fun shouldTickLyrics(): Boolean = actionBarUi.isMediaPlaying()
 
+    override fun onVideoBackgroundTick() {
+        if (backgroundController.isAnimating()) {
+            glassController.refresh()
+        }
+    }
+
     /**
      * 应用窗口打开时桌面背景会被完全覆盖：暂停视频 / GIF 背景解码，
      * 关闭所有窗口后再恢复，显著降低持续渲染与磨砂底图刷新功耗。
@@ -389,11 +402,18 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             !it.appWindowHost.currentPackageName.isNullOrBlank()
         }
         backgroundController.setPlaybackPaused(anyWindowOpen)
+        if (!anyWindowOpen) {
+            binding.mainRoot.post { glassController.refresh() }
+        }
     }
 
     // ------------------------------------------------------------ 装配
 
     private fun wireModules() {
+        topBarUi.onLayoutChanged = {
+            binding.mainRoot.post { glassController.refresh() }
+        }
+
         windowUi.onRequestAllApps = { index -> appDrawerUi.showAllAppsPicker(index) }
         windowUi.onWindowStateChanged = {
             actionBarUi.updateCommonApps()

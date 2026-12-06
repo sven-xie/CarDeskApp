@@ -433,8 +433,8 @@ class TopBarUiManager(
     private fun applyBackground() {
         val color = preferences.topBarBackgroundColor
         val alpha = preferences.topBarBackgroundAlpha
-        // 不再对桌面背景做实时模糊，只根据设置颜色生成轻量渐变。
-        binding.topBar.root.background = FrostedGradient.create(
+        // 磨砂玻璃保留，颜色渐变作为玻璃上方的轻量着色层。
+        binding.topBar.topBarScrim.background = FrostedGradient.create(
             color = color,
             alpha = alpha,
             orientation = GradientDrawable.Orientation.LEFT_RIGHT

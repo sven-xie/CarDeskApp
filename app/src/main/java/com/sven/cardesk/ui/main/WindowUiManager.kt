@@ -34,7 +34,8 @@ import org.greenrobot.eventbus.ThreadMode
 class WindowUiManager(
     private val activity: AppCompatActivity,
     private val binding: ActivityMainBinding,
-    private val preferences: DesktopPreferences
+    private val preferences: DesktopPreferences,
+    private val glass: GlassBackdropController
 ) {
 
     var onRequestAllApps: ((Int) -> Unit)? = null
@@ -362,6 +363,14 @@ class WindowUiManager(
         // “猜你想要”内容已经就绪。
         refreshQuickLaunchForEmptyWindows()
         onWindowStateChanged?.invoke()
+        updateGlassViews()
+    }
+
+    private fun updateGlassViews() {
+        val glasses = windowBindings.map { it.windowGlass }
+        if (glass.setWindowGlasses(glasses)) {
+            glass.refresh()
+        }
     }
 
     fun launchAppToWindow(index: Int, app: AppInfo): Boolean {

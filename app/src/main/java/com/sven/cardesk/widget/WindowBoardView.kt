@@ -85,6 +85,11 @@ class WindowBoardView @JvmOverloads constructor(
     private var resizeLongPress: Runnable? = null
     private var fullscreenIndex: Int? = null
     private var scrollOffset = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateWindowGlasses()
+        }
     private var pageStarts = IntArray(0)
     private var pageWidths = IntArray(0)
     private var pageGestureActive = false
@@ -114,6 +119,11 @@ class WindowBoardView @JvmOverloads constructor(
      * 仍然跟着手指动画移动，演示结束后归零。
      */
     private var demoOffset = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateWindowGlasses()
+        }
 
     var onAllAppsClick: ((Int) -> Unit)? = null
     var onQuickLaunchApp: ((Int, AppInfo) -> Unit)? = null
@@ -1042,6 +1052,11 @@ class WindowBoardView @JvmOverloads constructor(
             recycler.invalidateItemDecorations()
         }
         postDelayed(showWindowShadowsRunnable, PAGE_SHADOW_DELAY_MS)
+    }
+
+    /** 窗口板滚动 / 演示位移后，磨砂玻璃需要按新的窗口位置重新裁剪。 */
+    private fun invalidateWindowGlasses() {
+        items.forEach { it.binding.windowGlass.invalidate() }
     }
 
     private fun updateDragHandleVisibility(item: WindowItem) {

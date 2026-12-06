@@ -100,6 +100,8 @@ class DesktopBackgroundController(
             val drawable: Drawable = ImageDecoder.decodeDrawable(
                 ImageDecoder.createSource(context.contentResolver, uri)
             ) { decoder, info, _ ->
+                // 磨砂玻璃会把背景绘制到软件 Bitmap，硬件 Bitmap 无法绘制。
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 // 背景最终铺满全屏，按屏幕尺寸解码，避免 4K 图片占用几十 MB 内存。
                 val sourceSize = info.size
                 if (sourceSize.width > 0 && sourceSize.height > 0) {

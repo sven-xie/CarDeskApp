@@ -14,6 +14,12 @@
         android:layout_height="match_parent"
         android:clipChildren="true">
 
+        <com.sven.cardesk.widget.GlassView
+            android:id="@+id/windowGlass"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:glassCornerRadius="14dp" />
+
         <com.sven.cardesk.widget.AppWindowHostView
             android:id="@+id/appWindowHost"
             android:layout_width="match_parent"

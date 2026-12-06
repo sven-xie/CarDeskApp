@@ -62,7 +62,8 @@ import kotlin.math.roundToInt
 class ActionBarUiManager(
     private val activity: AppCompatActivity,
     private val binding: ActivityMainBinding,
-    private val preferences: DesktopPreferences
+    private val preferences: DesktopPreferences,
+    private val glass: GlassBackdropController
 ) {
 
     private data class DockBindings(
@@ -127,6 +128,7 @@ class ActionBarUiManager(
     fun setup() {
         setupModules()
         setupListeners()
+        glass.setDockGlass(binding.dock.dockGlass)
         renderClock(clockFormat.format(Date()))
         renderMediaState()
         shortcutAppList.load()
