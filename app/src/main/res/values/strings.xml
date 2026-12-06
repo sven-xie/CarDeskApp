@@ -45,6 +45,7 @@
     <string name="top_speed">当前车速</string>
     <string name="top_speed_zero">0</string>
     <string name="top_speed_unit">km/h</string>
+    <string name="top_cruise_distance_unit">km</string>
     <string name="top_speed_description">当前车速 %1$d km/h</string>
 
     <!-- 首次启动权限引导 -->

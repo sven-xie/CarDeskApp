@@ -24,7 +24,12 @@ class AppearanceQuickSettingsDialog(
 
     private var binding: SettingsSectionAppearanceBinding? = null
 
-    private val panel = AppearanceSettingsHelper(activity, preferences) { binding }
+    private val panel = AppearanceSettingsHelper(
+        activity,
+        preferences,
+        bindingProvider = { binding },
+        showBackground = false
+    )
 
     fun show() {
         AppDialogManager.showCustom(

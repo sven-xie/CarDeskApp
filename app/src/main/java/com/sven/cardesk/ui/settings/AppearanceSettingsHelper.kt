@@ -40,7 +40,9 @@ import kotlin.math.roundToInt
 class AppearanceSettingsHelper(
     private val activity: AppCompatActivity,
     private val preferences: DesktopPreferences,
-    private val bindingProvider: () -> SettingsSectionAppearanceBinding?
+    private val bindingProvider: () -> SettingsSectionAppearanceBinding?,
+    /** 桌面快捷弹窗只展示护眼模式；设置页仍展示桌面背景。 */
+    private val showBackground: Boolean = true
 ) {
 
     private val pickImage =
@@ -61,19 +63,37 @@ class AppearanceSettingsHelper(
     private var previewJob: Job? = null
 
     fun setup() {
+        applySectionMode()
         setupEyeCare()
-        setupBackground()
-        updateBackgroundUi()
+        if (showBackground) {
+            setupBackground()
+            updateBackgroundUi()
+        }
     }
 
     fun onResume() {
         refreshEyeCareUi()
-        updateBackgroundUi()
+        if (showBackground) {
+            updateBackgroundUi()
+        }
     }
 
     fun onPause() {
+        if (!showBackground) return
         val binding = bindingProvider() ?: return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
+    }
+
+    private fun applySectionMode() {
+        val binding = bindingProvider() ?: return
+        if (showBackground) return
+        binding.appearanceTitle.setText(R.string.settings_eye_care)
+        binding.backgroundDivider.visibility = View.GONE
+        binding.backgroundTitle.visibility = View.GONE
+        binding.backgroundSummary.visibility = View.GONE
+        binding.backgroundPreviewContainer.visibility = View.GONE
+        binding.backgroundButtons.visibility = View.GONE
+        binding.resetBackgroundButton.visibility = View.GONE
     }
 
     /** 弹窗关闭时停止动画 / 取消解码任务，避免继续持有已销毁的视图。 */

@@ -18,6 +18,7 @@
         android:padding="24dp">
 
         <TextView
+            android:id="@+id/appearanceTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
@@ -257,12 +258,14 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/backgroundDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginVertical="20dp"
             android:background="@color/divider" />
 
         <TextView
+            android:id="@+id/backgroundTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/settings_background"
@@ -307,6 +310,7 @@
         </FrameLayout>
 
         <LinearLayout
+            android:id="@+id/backgroundButtons"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"

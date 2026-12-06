@@ -96,9 +96,13 @@ class SettingsActivity : AppCompatActivity() {
 
         // 外观需要在 onStart 之前注册 ActivityResult，
         // 因此先构造 Helper，布局绑定等到 ViewStub 装配完成后再取。
-        appearanceHelper = AppearanceSettingsHelper(this, preferences) {
-            if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding else null
-        }
+        appearanceHelper = AppearanceSettingsHelper(
+            activity = this,
+            preferences = preferences,
+            bindingProvider = {
+                if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding else null
+            }
+        )
 
         appListHelper.load()
         scheduleDeferredSectionInflation()

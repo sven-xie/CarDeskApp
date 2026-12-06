@@ -92,7 +92,19 @@
                 android:maxLines="1"
                 android:text="@string/top_traffic_no_data"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/topCruiseDistanceUnit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="1dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/top_cruise_distance_unit"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
 
             <View
                 android:id="@+id/topSpeedDivider"

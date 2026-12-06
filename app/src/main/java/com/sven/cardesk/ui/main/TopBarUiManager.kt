@@ -110,6 +110,7 @@ class TopBarUiManager(
 
         binding.topBar.topCruiseIcon.visibility = visibleIf(showDistance)
         binding.topBar.topCruiseDistance.visibility = visibleIf(showDistance)
+        binding.topBar.topCruiseDistanceUnit.visibility = visibleIf(showDistance)
 
         binding.topBar.topSpeedIcon.visibility = visibleIf(showSpeed)
         binding.topBar.topSpeedValue.visibility = visibleIf(showSpeed)
@@ -269,19 +270,16 @@ class TopBarUiManager(
         lastDistanceKm = distanceKm
         if (preferences.topBarShowSpeed) {
             val speed = speedKmh.roundToInt().coerceAtLeast(0)
-            val speedText = speed.toString()
-            // 车速整数未变化时只更新一次视图，减少频繁 GPS 回调造成的重绘。
-            if (binding.topBar.topSpeedValue.text?.toString() != speedText) {
-                binding.topBar.topSpeedValue.text = speedText
-                binding.topBar.topSpeedValue.setTextColor(primaryColor())
-                binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
-                binding.topBar.topSpeedIcon.imageTintList =
-                    ColorStateList.valueOf(inactiveColor())
-                binding.topBar.topSpeedIcon.contentDescription = activity.getString(
-                    R.string.top_speed_description,
-                    speed
-                )
-            }
+            binding.topBar.topSpeedValue.text = speed.toString()
+            // 跟随状态栏字体配色：浅色背景（深色字体）时速度也使用深色。
+            binding.topBar.topSpeedValue.setTextColor(primaryColor())
+            binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
+            binding.topBar.topSpeedIcon.imageTintList =
+                ColorStateList.valueOf(inactiveColor())
+            binding.topBar.topSpeedIcon.contentDescription = activity.getString(
+                R.string.top_speed_description,
+                speed
+            )
         }
         if (preferences.topBarShowDistance) {
             renderDistance(distanceKm)
@@ -322,14 +320,14 @@ class TopBarUiManager(
 
     private fun renderDistance(distanceKm: Double) {
         val distance = String.format(java.util.Locale.US, "%.2f", distanceKm)
-        val text = activity.getString(R.string.top_traffic_distance_value, distance)
-        if (binding.topBar.topCruiseDistance.text?.toString() == text) return
-        binding.topBar.topCruiseDistance.text = text
+        binding.topBar.topCruiseDistance.text = distance
+        // 跟随状态栏字体配色，深色字体模式下总公里数也使用深色。
         binding.topBar.topCruiseDistance.setTextColor(primaryColor())
+        binding.topBar.topCruiseDistanceUnit.setTextColor(inactiveColor())
         binding.topBar.topCruiseIcon.imageTintList =
             ColorStateList.valueOf(inactiveColor())
         binding.topBar.topCruiseIcon.contentDescription =
-            activity.getString(R.string.top_traffic_cruise) + " " + text
+            activity.getString(R.string.top_traffic_cruise) + " " + distance
     }
 
     private fun renderTrafficLightDistance(distanceMeters: Int) {
@@ -339,7 +337,6 @@ class TopBarUiManager(
         } else {
             activity.getString(R.string.top_traffic_light_distance_no_data)
         }
-        if (binding.topBar.topTrafficDistance.text?.toString() == text) return
         binding.topBar.topTrafficDistance.text = text
         binding.topBar.topTrafficDistance.setTextColor(primaryColor())
         binding.topBar.topTrafficDistance.contentDescription = if (hasDistance) {
@@ -378,11 +375,12 @@ class TopBarUiManager(
         } else {
             activity.getString(R.string.top_traffic_no_data)
         }
+        // 状态栏使用深色字体时，倒计时也跟随深色，避免红/绿/黄在浅色背景上不协调。
         countdown.setTextColor(
-            if (stateColorRes != null) {
-                ContextCompat.getColor(activity, stateColorRes)
+            if (topBarRightLightBackground) {
+                primaryColor()
             } else {
-                inactiveColor()
+                stateColorRes?.let { ContextCompat.getColor(activity, it) } ?: inactiveColor()
             }
         )
 
@@ -570,7 +568,8 @@ class TopBarUiManager(
 
         setTextSize(binding.topBar.topDate, 12f, textScale)
         setTextSize(binding.topBar.topWeatherTemp, 11f, textScale)
-        setTextSize(binding.topBar.topCruiseDistance, 12f, textScale)
+        setTextSize(binding.topBar.topCruiseDistance, 14f, textScale)
+        setTextSize(binding.topBar.topCruiseDistanceUnit, 12f, textScale)
 //        setTextSize(binding.topBar.topTrafficDistance, 16f, textScale)
 //        setTextSize(binding.topBar.topTrafficLeftCountdown, 15f, textScale)
 //        setTextSize(binding.topBar.topTrafficStraightCountdown, 15f, textScale)
