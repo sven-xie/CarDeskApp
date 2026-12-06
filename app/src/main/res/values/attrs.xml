@@ -4,10 +4,6 @@
         <attr name="gaugeLabel" format="string" />
         <attr name="gaugeColor" format="color" />
     </declare-styleable>
-    <declare-styleable name="GlassView">
-        <attr name="glassCornerRadius" format="dimension" />
-    </declare-styleable>
-
     <declare-styleable name="StrokeTextView">
         <!-- 描边宽度 -->
         <attr name="strokeWidth" format="dimension" />

@@ -41,7 +41,6 @@ import com.sven.cardesk.ui.main.AppDrawerController
 import com.sven.cardesk.ui.main.BatteryStatus
 import com.sven.cardesk.ui.main.ConnectivityStatus
 import com.sven.cardesk.ui.main.DesktopMonitorManager
-import com.sven.cardesk.ui.main.GlassBackdropController
 import com.sven.cardesk.ui.main.GpsStatus
 import com.sven.cardesk.ui.main.PerformanceStatus
 import com.sven.cardesk.ui.main.TopBarUiManager
@@ -71,7 +70,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     private lateinit var binding: ActivityMainBinding
     private lateinit var preferences: DesktopPreferences
     private lateinit var backgroundController: DesktopBackgroundController
-    private lateinit var glassController: GlassBackdropController
     private lateinit var topBarUi: TopBarUiManager
     private lateinit var windowUi: WindowUiManager
     private lateinit var actionBarUi: ActionBarUiManager
@@ -86,9 +84,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     /** 内部页面 / 系统设置跳转时允许 MainActivity 暂时离开前台。 */
     private var allowTemporaryLeave = false
-
-    /** 上次应用背景的标识，用于避免每次返回首页都重建全屏磨砂底图。 */
-    private var lastBackgroundKey: String? = null
 
     /** 上次护眼遮罩透明度，避免定时任务重复设置 View。 */
     private var lastEyeCareAlpha = -1f
@@ -127,11 +122,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             binding.backgroundVideo,
             binding.backgroundScrim
         )
-        glassController = GlassBackdropController(binding)
-
         topBarUi = TopBarUiManager(this, binding, preferences)
-        windowUi = WindowUiManager(this, binding, preferences, glassController)
-        actionBarUi = ActionBarUiManager(this, binding, preferences, glassController)
+        windowUi = WindowUiManager(this, binding, preferences)
+        actionBarUi = ActionBarUiManager(this, binding, preferences)
         appDrawerUi = AppDrawerController(this, binding, windowUi)
         monitorManager = DesktopMonitorManager(this, this)
         permissionGuide = PermissionGuideController(this, preferences) {
@@ -172,19 +165,10 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         LandscapeLock.applyToActivity(this)
         permissionGuide.onResume()
         checkDeviceBindingOnResume()
-        val backgroundKey = "${preferences.backgroundUri}|${preferences.backgroundType}"
-        val backgroundChanged = backgroundKey != lastBackgroundKey
-        lastBackgroundKey = backgroundKey
         backgroundController.apply(preferences)
         updateBackgroundPlayback()
         refreshEyeCareOverlay()
         topBarUi.applyConfig()
-        // 背景与布局未变化时复用现有磨砂底图，避免每次返回首页都创建全屏 Bitmap；
-        // 视频背景会周期性变化，仍需立即刷新一次。
-        if (backgroundChanged || binding.backgroundVideo.visibility == View.VISIBLE) {
-            binding.mainRoot.post { glassController.refresh() }
-        }
-        binding.windowBoard.postDelayed({ binding.windowBoard.enableWindowShadows() }, 250L)
 
         windowUi.onResume()
         orderAssistantQuickSettings.onResume()
@@ -306,7 +290,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         windowUi.release()
         monitorManager.release()
         actionBarUi.release()
-        glassController.release()
         backgroundController.release()
         mainEventHelper.stop()
     }
@@ -331,7 +314,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             topBarUi.applyConfig()
         }
         binding.windowBoard.refreshSizes()
-        binding.mainRoot.post { glassController.refresh() }
     }
 
     // ------------------------------------------------------------ 定时任务回调
@@ -398,13 +380,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     override fun shouldTickLyrics(): Boolean = actionBarUi.isMediaPlaying()
 
-    override fun onVideoBackgroundTick() {
-        // 视频背景被应用窗口覆盖时已暂停，不需要再做全屏截图 / 模糊。
-        if (backgroundController.isAnimating()) {
-            glassController.refresh()
-        }
-    }
-
     /**
      * 应用窗口打开时桌面背景会被完全覆盖：暂停视频 / GIF 背景解码，
      * 关闭所有窗口后再恢复，显著降低持续渲染与磨砂底图刷新功耗。
@@ -414,18 +389,11 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             !it.appWindowHost.currentPackageName.isNullOrBlank()
         }
         backgroundController.setPlaybackPaused(anyWindowOpen)
-        if (!anyWindowOpen) {
-            binding.mainRoot.post { glassController.refresh() }
-        }
     }
 
     // ------------------------------------------------------------ 装配
 
     private fun wireModules() {
-        topBarUi.onLayoutChanged = {
-            binding.mainRoot.post { glassController.refresh() }
-        }
-
         windowUi.onRequestAllApps = { index -> appDrawerUi.showAllAppsPicker(index) }
         windowUi.onWindowStateChanged = {
             actionBarUi.updateCommonApps()

@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Point
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -61,8 +62,7 @@ import kotlin.math.roundToInt
 class ActionBarUiManager(
     private val activity: AppCompatActivity,
     private val binding: ActivityMainBinding,
-    private val preferences: DesktopPreferences,
-    private val glass: GlassBackdropController
+    private val preferences: DesktopPreferences
 ) {
 
     private data class DockBindings(
@@ -127,7 +127,6 @@ class ActionBarUiManager(
     fun setup() {
         setupModules()
         setupListeners()
-        glass.setDockGlass(binding.dock.dockGlass)
         renderClock(clockFormat.format(Date()))
         renderMediaState()
         shortcutAppList.load()
@@ -154,6 +153,7 @@ class ActionBarUiManager(
     // ------------------------------------------------------------ 尺寸 / 样式
 
     fun renderClock(time: String) {
+        if (binding.dock.dockClock.text?.toString() == time) return
         binding.dock.dockClock.text = time
     }
 
@@ -306,10 +306,12 @@ class ActionBarUiManager(
 
     private fun applyStyle() {
         val background = preferences.dockBackgroundColor
-        // 磨砂玻璃效果：蒙层保持半透明，确保 GlassView 的模糊背景可见。
         val alpha = preferences.dockBackgroundAlpha
-        binding.dock.dockScrim.setBackgroundColor(
-            ColorUtils.setAlphaComponent(background, alpha)
+        // 不再对桌面图片 / 视频做实时模糊，只根据设置颜色生成轻量渐变。
+        binding.dock.dockScrim.background = FrostedGradient.create(
+            color = background,
+            alpha = alpha,
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
         )
 
         val themeLuminance = if (isNightMode()) 0.05 else 0.95
@@ -982,6 +984,8 @@ class ActionBarUiManager(
         } else {
             "$mediaTitle · $mediaLyric"
         }
+        // 歌词轮询较频繁，文本未变化时跳过 setText / 布局。
+        if (mediaBinding.dockMediaText.text?.toString() == text) return
         mediaBinding.dockMediaText.text = text
     }
 

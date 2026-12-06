@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.View
@@ -138,9 +139,9 @@ class TopBarUiManager(
         if (visible) View.VISIBLE else View.GONE
 
     fun renderDate(date: String) {
-        if (preferences.topBarShowDate) {
-            binding.topBar.topDate.text = date
-        }
+        if (!preferences.topBarShowDate) return
+        if (binding.topBar.topDate.text?.toString() == date) return
+        binding.topBar.topDate.text = date
     }
 
     private fun renderInitialDate() {
@@ -268,15 +269,19 @@ class TopBarUiManager(
         lastDistanceKm = distanceKm
         if (preferences.topBarShowSpeed) {
             val speed = speedKmh.roundToInt().coerceAtLeast(0)
-            binding.topBar.topSpeedValue.text = speed.toString()
-            binding.topBar.topSpeedValue.setTextColor(primaryColor())
-            binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
-            binding.topBar.topSpeedIcon.imageTintList =
-                ColorStateList.valueOf(inactiveColor())
-            binding.topBar.topSpeedIcon.contentDescription = activity.getString(
-                R.string.top_speed_description,
-                speed
-            )
+            val speedText = speed.toString()
+            // 车速整数未变化时只更新一次视图，减少频繁 GPS 回调造成的重绘。
+            if (binding.topBar.topSpeedValue.text?.toString() != speedText) {
+                binding.topBar.topSpeedValue.text = speedText
+                binding.topBar.topSpeedValue.setTextColor(primaryColor())
+                binding.topBar.topSpeedUnit.setTextColor(inactiveColor())
+                binding.topBar.topSpeedIcon.imageTintList =
+                    ColorStateList.valueOf(inactiveColor())
+                binding.topBar.topSpeedIcon.contentDescription = activity.getString(
+                    R.string.top_speed_description,
+                    speed
+                )
+            }
         }
         if (preferences.topBarShowDistance) {
             renderDistance(distanceKm)
@@ -317,23 +322,25 @@ class TopBarUiManager(
 
     private fun renderDistance(distanceKm: Double) {
         val distance = String.format(java.util.Locale.US, "%.2f", distanceKm)
-        binding.topBar.topCruiseDistance.text =
-            activity.getString(R.string.top_traffic_distance_value, distance)
+        val text = activity.getString(R.string.top_traffic_distance_value, distance)
+        if (binding.topBar.topCruiseDistance.text?.toString() == text) return
+        binding.topBar.topCruiseDistance.text = text
         binding.topBar.topCruiseDistance.setTextColor(primaryColor())
         binding.topBar.topCruiseIcon.imageTintList =
             ColorStateList.valueOf(inactiveColor())
         binding.topBar.topCruiseIcon.contentDescription =
-            activity.getString(R.string.top_traffic_cruise) + " " +
-                    activity.getString(R.string.top_traffic_distance_value, distance)
+            activity.getString(R.string.top_traffic_cruise) + " " + text
     }
 
     private fun renderTrafficLightDistance(distanceMeters: Int) {
         val hasDistance = distanceMeters >= 0
-        binding.topBar.topTrafficDistance.text = if (hasDistance) {
+        val text = if (hasDistance) {
             activity.getString(R.string.top_traffic_light_distance_value, distanceMeters)
         } else {
             activity.getString(R.string.top_traffic_light_distance_no_data)
         }
+        if (binding.topBar.topTrafficDistance.text?.toString() == text) return
+        binding.topBar.topTrafficDistance.text = text
         binding.topBar.topTrafficDistance.setTextColor(primaryColor())
         binding.topBar.topTrafficDistance.contentDescription = if (hasDistance) {
             activity.getString(R.string.top_traffic_light_distance_desc, distanceMeters)
@@ -426,13 +433,12 @@ class TopBarUiManager(
     private fun applyBackground() {
         val color = preferences.topBarBackgroundColor
         val alpha = preferences.topBarBackgroundAlpha
-        if (color == Color.TRANSPARENT || alpha <= 0) {
-            binding.topBar.root.background = null
-        } else {
-            binding.topBar.root.setBackgroundColor(
-                ColorUtils.setAlphaComponent(color, alpha)
-            )
-        }
+        // 不再对桌面背景做实时模糊，只根据设置颜色生成轻量渐变。
+        binding.topBar.root.background = FrostedGradient.create(
+            color = color,
+            alpha = alpha,
+            orientation = GradientDrawable.Orientation.LEFT_RIGHT
+        )
     }
 
     private fun applyStylePalette(force: Boolean = false) {

@@ -67,13 +67,17 @@ class CylinderGaugeView @JvmOverloads constructor(
     }
 
     fun setValue(progressPercent: Int, text: String) {
-        percent = progressPercent.coerceIn(0, 100)
+        val safePercent = progressPercent.coerceIn(0, 100)
+        // 数值和文案都没变化时不重绘，避免 CPU / 内存 / 温度定时采样导致无意义刷新。
+        if (percent == safePercent && valueText == text) return
+        percent = safePercent
         valueText = text
         contentDescription = "$label $text"
         invalidate()
     }
 
     fun setTextColors(primaryColor: Int, secondaryColor: Int) {
+        if (valuePaint.color == primaryColor && labelPaint.color == secondaryColor) return
         valuePaint.color = primaryColor
         labelPaint.color = secondaryColor
         invalidate()

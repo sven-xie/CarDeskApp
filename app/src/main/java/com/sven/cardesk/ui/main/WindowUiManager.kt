@@ -34,8 +34,7 @@ import org.greenrobot.eventbus.ThreadMode
 class WindowUiManager(
     private val activity: AppCompatActivity,
     private val binding: ActivityMainBinding,
-    private val preferences: DesktopPreferences,
-    private val glass: GlassBackdropController
+    private val preferences: DesktopPreferences
 ) {
 
     var onRequestAllApps: ((Int) -> Unit)? = null
@@ -247,7 +246,6 @@ class WindowUiManager(
             board.setRatios(preferences.cardRatios)
             if (targetWindowIndex >= board.windowCount) targetWindowIndex = 0
         }
-        updateGlassViews()
     }
 
     /**
@@ -359,7 +357,6 @@ class WindowUiManager(
             preferences.setWindowPackage(index, packages.getOrNull(index))
         }
         preferences.cardRatios = board.currentRatios
-        updateGlassViews()
         // 窗口新增 / 关闭后，最后一个空窗口可能是在“快捷应用列表未变化”时创建的，
         // 此时不会有 onCommonAppsChanged 回调。这里主动补一次，保证滑动到该窗口时
         // “猜你想要”内容已经就绪。
@@ -507,13 +504,6 @@ class WindowUiManager(
 
     private fun storedWindowPackages(): List<String?> =
         (0 until preferences.windowCount).map { preferences.windowPackage(it) }
-
-    private fun updateGlassViews() {
-        val glasses = windowBindings.map { it.windowGlass }
-        if (glass.setWindowGlasses(glasses)) {
-            glass.refresh()
-        }
-    }
 
     /**
      * 恢复上次打开的窗口。窗口按从左到右的顺序串行启动：

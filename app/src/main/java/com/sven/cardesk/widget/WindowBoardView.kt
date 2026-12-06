@@ -228,7 +228,7 @@ class WindowBoardView @JvmOverloads constructor(
                 if (target != scrollOffset) {
                     scrollOffset = target
                     recycler.requestLayout()
-                    items.forEach { it.binding.windowGlass.invalidate() }
+
                 }
                 reportThreeFingerScrollIfNeeded(drag)
                 deferWindowShadows()
@@ -269,7 +269,7 @@ class WindowBoardView @JvmOverloads constructor(
     private fun animateScrollTo(target: Int) {
         pageSnapAnimator?.cancel()
         if (target == scrollOffset) {
-            items.forEach { it.binding.windowGlass.invalidate() }
+
             return
         }
         deferWindowShadows()
@@ -280,7 +280,7 @@ class WindowBoardView @JvmOverloads constructor(
             addUpdateListener { animator ->
                 scrollOffset = animator.animatedValue as Int
                 recycler.requestLayout()
-                items.forEach { it.binding.windowGlass.invalidate() }
+
                 deferWindowShadows()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -731,7 +731,7 @@ class WindowBoardView @JvmOverloads constructor(
                     swipeDemoIcon.setImageResource(icon)
                 }
                 recycler.requestLayout()
-                items.forEach { it.binding.windowGlass.invalidate() }
+
                 deferWindowShadows()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -749,7 +749,7 @@ class WindowBoardView @JvmOverloads constructor(
                     scrollOffset = swipeDemoStartOffset
                     demoOffset = 0
                     recycler.requestLayout()
-                    items.forEach { it.binding.windowGlass.invalidate() }
+
                     AppLog.logI(
                         "WindowBoardView 三指滑动演示结束 " +
                                 "realScroll=$realScroll visualScroll=$visualScroll"
@@ -784,7 +784,7 @@ class WindowBoardView @JvmOverloads constructor(
         // 演示期间窗口内容可能已经位移，复位后需要重新布局。
         if (hadVisualOffset || (restore && hadDemo)) {
             recycler.requestLayout()
-            items.forEach { it.binding.windowGlass.invalidate() }
+
         }
     }
 
@@ -1047,12 +1047,8 @@ class WindowBoardView @JvmOverloads constructor(
     private fun updateDragHandleVisibility(item: WindowItem) {
         val empty = item.binding.appWindowHost.currentPackageName == null
         item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
-        item.binding.root.setCardBackgroundColor(
-            ContextCompat.getColor(
-                context,
-                if (empty) android.R.color.transparent else R.color.glass_surface
-            )
-        )
+        // 窗口不再叠加磨砂 / 半透明背景，直接完整展示应用画面。
+        item.binding.root.setCardBackgroundColor(Color.TRANSPARENT)
     }
 
     private fun dp(value: Int): Int = DisplayUtils.dip2px(value.toFloat())

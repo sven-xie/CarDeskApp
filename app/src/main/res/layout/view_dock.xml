@@ -14,11 +14,6 @@
         android:layout_height="match_parent"
         android:clipChildren="true">
 
-        <com.sven.cardesk.widget.GlassView
-            android:id="@+id/dockGlass"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
         <View
             android:id="@+id/dockScrim"
             android:layout_width="match_parent"

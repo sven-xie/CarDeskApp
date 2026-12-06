@@ -43,12 +43,29 @@ class PerformanceMonitor(context: Context) {
     private var lastAppCpu = 0L
     private var lastAppWall = 0L
 
+    /** 温度变化慢，且读取温度可能触发 HAL / 传感器，缓存一段时间即可。 */
+    private var cachedTemperature: Float? = null
+    private var lastTemperatureAt = 0L
+
     fun sample(): Snapshot {
         return Snapshot(
             cpuPercent = readCpu(),
             memoryPercent = readMemory(),
-            temperatureC = readTemperature()
+            temperatureC = readTemperatureCached()
         )
+    }
+
+    private fun readTemperatureCached(): Float? {
+        val now = SystemClock.elapsedRealtime()
+        if (lastTemperatureAt > 0L &&
+            now - lastTemperatureAt < TEMPERATURE_CACHE_MS
+        ) {
+            return cachedTemperature
+        }
+        val value = readTemperature()
+        cachedTemperature = value
+        lastTemperatureAt = now
+        return value
     }
 
     private fun readCpu(): Int? {
@@ -203,5 +220,9 @@ class PerformanceMonitor(context: Context) {
             }
         }
         return max
+    }
+
+    private companion object {
+        const val TEMPERATURE_CACHE_MS = 30_000L
     }
 }

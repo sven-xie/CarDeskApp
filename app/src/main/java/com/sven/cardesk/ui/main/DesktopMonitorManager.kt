@@ -2,8 +2,10 @@ package com.sven.cardesk.ui.main
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +13,7 @@ import android.content.pm.PackageManager
 import android.location.GnssStatus
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
@@ -19,7 +22,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
+import android.telephony.PhoneStateListener
 import android.telephony.ServiceState
+import android.telephony.SignalStrength
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.location.LocationProvider
@@ -63,7 +69,6 @@ class DesktopMonitorManager(
         fun onTrafficLightChanged(state: TrafficLightUiState) = Unit
         fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
         fun onLyricTick() = Unit
-        fun onVideoBackgroundTick() = Unit
 
         /** 定时检查护眼模式的日出 / 日落边界。 */
         fun onEyeCareTick() = Unit
@@ -83,9 +88,6 @@ class DesktopMonitorManager(
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val dateFormat = SimpleDateFormat("M月d日", Locale.CHINA)
 
-    private val batteryManager by lazy {
-        appContext.getSystemService(BatteryManager::class.java)
-    }
     private val wifiManager by lazy {
         appContext.getSystemService(WifiManager::class.java)
     }
@@ -110,15 +112,49 @@ class DesktopMonitorManager(
     private var weatherLoading = false
     private var lastGps: GpsStatus? = null
     private var lastClock: Pair<String, String>? = null
+    private var lastClockMinute = -1L
     private var lastConnectivity: ConnectivityStatus? = null
     private var lastPerformanceStatus: PerformanceStatus? = null
+    private var lastPerformanceSampleAt = 0L
     private var lastBattery: BatteryStatus? = null
+    private var connectivityReceiverRegistered = false
+    private var batteryReceiverRegistered = false
+    @Volatile
+    private var connectivityRefreshScheduled = false
+    private var phoneStateListener: PhoneStateListener? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var gnssCallback: GnssStatus.Callback? = null
     private var weatherTask: Runnable? = null
     private var trafficPauseRunnable: Runnable? = null
     private var lastSpeedKmh = Float.NaN
     private var lastSpeedDistanceKm = Double.NaN
     private var trafficLightStarted = false
+
+    /** 网络 / 蓝牙 / WiFi / 蜂窝状态变化时只做一次防抖刷新，不再定时轮询。 */
+    private val connectivityReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            scheduleConnectivityRefresh()
+        }
+    }
+
+    /** 电量改为监听系统粘性广播，不再定时查询 BatteryManager。 */
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val status = parseBatteryIntent(intent)
+            workerHandler.post {
+                if (!running) return@post
+                publishBattery(status)
+            }
+        }
+    }
+
+    private val connectivityRefreshRunnable = Runnable {
+        connectivityRefreshScheduled = false
+        if (!running) return@Runnable
+        publishConnectivity(readConnectivity())
+    }
 
     private val speedListener = object : MySpeedMonitor.Listener {
         override fun onSpeedChanged(speedKmh: Float) {
@@ -187,16 +223,6 @@ class DesktopMonitorManager(
         }
     }
 
-    private val videoBackgroundTask = object : Runnable {
-        override fun run() {
-            if (!running) return
-            if (preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO) {
-                notifyListener { onVideoBackgroundTick() }
-            }
-            workerHandler.postDelayed(this, VIDEO_BACKGROUND_REFRESH_MS)
-        }
-    }
-
     /** 护眼模式按时段自动开关：每 30 秒检查一次日出 / 日落边界即可。 */
     private val eyeCareTask = object : Runnable {
         override fun run() {
@@ -254,6 +280,10 @@ class DesktopMonitorManager(
             running = true
             AppLog.logI("DesktopMonitorManager 启动统一定时任务线程")
 
+            registerConnectivityListeners()
+            registerBatteryReceiver()
+            scheduleConnectivityRefresh()
+
             refreshStatus()
             workerHandler.postDelayed(statusTask, STATUS_REFRESH_MS)
 
@@ -277,7 +307,6 @@ class DesktopMonitorManager(
             }
 
             workerHandler.postDelayed(lyricTask, LYRIC_SYNC_INTERVAL_MS)
-            workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
             workerHandler.postDelayed(eyeCareTask, EYE_CARE_REFRESH_MS)
             if (shouldRefreshWeather) {
                 requestCurrentLocation()
@@ -291,6 +320,10 @@ class DesktopMonitorManager(
             if (!running) return@post
             running = false
             AppLog.logI("DesktopMonitorManager 停止统一定时任务线程")
+            unregisterConnectivityListeners()
+            unregisterBatteryReceiver()
+            workerHandler.removeCallbacks(connectivityRefreshRunnable)
+            connectivityRefreshScheduled = false
             weatherTask?.let { workerHandler.removeCallbacks(it) }
             weatherTask = null
             trafficPauseRunnable?.let { workerHandler.removeCallbacks(it) }
@@ -298,7 +331,6 @@ class DesktopMonitorManager(
             weatherLoading = false
             workerHandler.removeCallbacks(statusTask)
             workerHandler.removeCallbacks(lyricTask)
-            workerHandler.removeCallbacks(videoBackgroundTask)
             workerHandler.removeCallbacks(eyeCareTask)
             stopGnssUpdates()
             MySpeedMonitor.removeListener(speedListener)
@@ -320,7 +352,10 @@ class DesktopMonitorManager(
     fun refreshAll() {
         workerHandler.post {
             if (!running) return@post
+            // 页面恢复 / 权限变化后立即重新采样一次。
+            lastPerformanceSampleAt = 0L
             refreshStatus()
+            scheduleConnectivityRefresh()
             startGnssUpdates()
             if (needTrafficLightManager) {
                 TrafficLightManager.setLightPollingEnabled(preferences.topBarShowTrafficLight)
@@ -337,15 +372,31 @@ class DesktopMonitorManager(
     // ------------------------------------------------------------ 状态 / 性能 / 电量
 
     private fun refreshStatus() {
-        // 标题栏隐藏时这些数据没有展示位置，停止采样可减少 CPU 与系统服务调用。
-        if (!preferences.topBarVisible) return
         val now = Date()
-        val time = clockFormat.format(now)
-        // 日期默认不显示，隐藏时不做格式化。
-        val date = if (preferences.topBarShowDate) dateFormat.format(now) else ""
-        val connectivity = readConnectivity()
-        val performanceEnabled = shouldRefreshPerformance
-        val performanceStatus = if (performanceEnabled) {
+        // 时钟只需要精确到分钟，避免每 5 秒重复格式化和刷新文本。
+        val minute = now.time / 60_000L
+        val clock = if (minute != lastClockMinute || lastClock == null) {
+            lastClockMinute = minute
+            val time = clockFormat.format(now)
+            // 日期默认不显示，隐藏时不做格式化。
+            val date = if (preferences.topBarShowDate) dateFormat.format(now) else ""
+            time to date
+        } else {
+            lastClock ?: (clockFormat.format(now) to "")
+        }
+        val time = clock.first
+        val date = clock.second
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        // CPU / 内存 / 温度无需 5 秒采样一次：10 秒足够观察趋势，
+        // 同时显著减少 HardwarePropertiesManager / HAL 的调用次数。
+        // 标题栏隐藏时没有性能数据的展示位置，跳过采样。
+        val performanceEnabled = preferences.topBarVisible && shouldRefreshPerformance
+        val performanceDue = performanceEnabled &&
+                (lastPerformanceSampleAt == 0L ||
+                        nowElapsed - lastPerformanceSampleAt >= PERFORMANCE_SAMPLE_INTERVAL_MS)
+        val performanceStatus = if (performanceDue) {
+            lastPerformanceSampleAt = nowElapsed
             val performance = performanceMonitor.sample()
             PerformanceStatus(
                 cpuPercent = performance.cpuPercent,
@@ -355,32 +406,150 @@ class DesktopMonitorManager(
         } else {
             lastPerformanceStatus
         }
-        val battery = readBattery()
 
-        val clock = time to date
         val clockChanged = clock != lastClock
-        val connectivityChanged = connectivity != lastConnectivity
         val performanceChanged =
-            performanceEnabled && performanceStatus != lastPerformanceStatus
-        val batteryChanged = battery != lastBattery
-        if (!clockChanged && !connectivityChanged &&
-            !performanceChanged && !batteryChanged
-        ) {
-            return
-        }
+            performanceDue && performanceStatus != lastPerformanceStatus
+        if (!clockChanged && !performanceChanged) return
         lastClock = clock
-        lastConnectivity = connectivity
-        if (performanceEnabled) {
+        if (performanceDue) {
             lastPerformanceStatus = performanceStatus
         }
-        lastBattery = battery
 
         notifyListener {
             if (clockChanged) onClockChanged(time, date)
-            if (connectivityChanged) onConnectivityChanged(connectivity)
             if (performanceChanged) onPerformanceChanged(performanceStatus ?: PerformanceStatus())
-            if (batteryChanged) onBatteryChanged(battery)
         }
+    }
+
+    // ------------------------------------------------------------ 事件驱动的网络 / 电量
+
+    private fun scheduleConnectivityRefresh() {
+        if (!running || connectivityRefreshScheduled) return
+        connectivityRefreshScheduled = true
+        workerHandler.postDelayed(connectivityRefreshRunnable, CONNECTIVITY_DEBOUNCE_MS)
+    }
+
+    private fun publishConnectivity(status: ConnectivityStatus) {
+        if (status == lastConnectivity) return
+        lastConnectivity = status
+        notifyListener { onConnectivityChanged(status) }
+    }
+
+    private fun publishBattery(status: BatteryStatus) {
+        if (status == lastBattery) return
+        lastBattery = status
+        notifyListener { onBatteryChanged(status) }
+    }
+
+    private fun registerConnectivityListeners() {
+        if (connectivityReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
+            addAction(WifiManager.RSSI_CHANGED_ACTION)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                connectivityReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            connectivityReceiverRegistered = true
+        }.onFailure {
+            AppLog.logW("DesktopMonitorManager 注册网络状态广播失败：${it.message}")
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleConnectivityRefresh()
+            override fun onLost(network: Network) = scheduleConnectivityRefresh()
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities
+            ) = scheduleConnectivityRefresh()
+        }
+        networkCallback = callback
+        runCatching {
+            connectivityManager?.registerDefaultNetworkCallback(callback)
+        }.onFailure {
+            AppLog.logW("DesktopMonitorManager 注册网络回调失败：${it.message}")
+        }
+
+        @Suppress("DEPRECATION")
+        val listener = object : PhoneStateListener() {
+            override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
+                scheduleConnectivityRefresh()
+            }
+
+            override fun onServiceStateChanged(serviceState: ServiceState?) {
+                scheduleConnectivityRefresh()
+            }
+        }
+        phoneStateListener = listener
+        @Suppress("DEPRECATION")
+        runCatching {
+            telephonyManager?.listen(
+                listener,
+                PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or
+                        PhoneStateListener.LISTEN_SERVICE_STATE
+            )
+        }.onFailure {
+            AppLog.logW("DesktopMonitorManager 注册电话状态监听失败：${it.message}")
+        }
+    }
+
+    private fun unregisterConnectivityListeners() {
+        if (connectivityReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(connectivityReceiver) }
+            connectivityReceiverRegistered = false
+        }
+        networkCallback?.let { callback ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
+        phoneStateListener?.let { listener ->
+            @Suppress("DEPRECATION")
+            runCatching { telephonyManager?.listen(listener, PhoneStateListener.LISTEN_NONE) }
+        }
+        phoneStateListener = null
+    }
+
+    private fun registerBatteryReceiver() {
+        if (batteryReceiverRegistered) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                batteryReceiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            batteryReceiverRegistered = true
+        }.onFailure {
+            AppLog.logW("DesktopMonitorManager 注册电量广播失败：${it.message}")
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        if (!batteryReceiverRegistered) return
+        runCatching { appContext.unregisterReceiver(batteryReceiver) }
+        batteryReceiverRegistered = false
+    }
+
+    private fun parseBatteryIntent(intent: Intent): BatteryStatus {
+        val rawLevel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+        return BatteryStatus(level.coerceIn(0, 100), charging)
     }
 
     private fun readConnectivity(): ConnectivityStatus {
@@ -473,23 +642,6 @@ class DesktopMonitorManager(
                         BluetoothProfile.STATE_CONNECTED
             }
         }.getOrDefault(true)
-    }
-
-    private fun readBattery(): BatteryStatus {
-        var level = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-        if (level !in 0..100) {
-            val batteryIntent = runCatching {
-                appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            }.getOrNull()
-            val rawLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-            level = if (rawLevel >= 0 && scale > 0) rawLevel * 100 / scale else 0
-        }
-        val status = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL ||
-                (status < 0 && batteryManager?.isCharging == true)
-        return BatteryStatus(level.coerceIn(0, 100), charging)
     }
 
     // ------------------------------------------------------------ GPS
@@ -637,11 +789,12 @@ class DesktopMonitorManager(
     private companion object {
         const val STATUS_REFRESH_MS = 5_000L
         const val STATUS_IDLE_REFRESH_MS = 10_000L
+        const val CONNECTIVITY_DEBOUNCE_MS = 500L
+        const val PERFORMANCE_SAMPLE_INTERVAL_MS = 10_000L
         const val WEATHER_REFRESH_MS = 10 * 60 * 1000L
         const val WEATHER_RETRY_MS = 60_000L
         const val LYRIC_SYNC_INTERVAL_MS = 250L
         const val LYRIC_IDLE_INTERVAL_MS = 1_500L
-        const val VIDEO_BACKGROUND_REFRESH_MS = 5_000L
         const val EYE_CARE_REFRESH_MS = 30_000L
         const val WIFI_LEVEL_COUNT = 4
         const val TRAFFIC_MOVING_SPEED_KMH = 3f
