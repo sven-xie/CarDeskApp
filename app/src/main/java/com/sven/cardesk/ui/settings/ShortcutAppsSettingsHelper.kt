@@ -40,7 +40,8 @@ class ShortcutAppsSettingsHelper(
     }
 
     private fun createReorderCallback() = object : ItemTouchHelper.SimpleCallback(
-        ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+        ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
         0
     ) {
         override fun onMove(

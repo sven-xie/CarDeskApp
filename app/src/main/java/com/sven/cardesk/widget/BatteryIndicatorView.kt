@@ -142,11 +142,11 @@ class BatteryIndicatorView @JvmOverloads constructor(
 
         // 电量数字加粗并带描边光晕：进度条经过数字下方时也保持清晰。
         val text = level.toString()
-        textPaint.textSize = height * 0.78f
+        textPaint.textSize = height * 0.70f
         val baseline = bodyRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
         if (Color.alpha(textHaloColor) > 0) {
             textPaint.style = Paint.Style.STROKE
-            textPaint.strokeWidth = (height * 0.08f).coerceAtLeast(dp(1f))
+            textPaint.strokeWidth = (height * 0.005f).coerceAtLeast(dp(1f))
             textPaint.strokeJoin = Paint.Join.ROUND
             textPaint.color = textHaloColor
             canvas.drawText(text, bodyRect.centerX(), baseline, textPaint)

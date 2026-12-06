@@ -65,6 +65,13 @@ class MultiAppAdapter(
         apps.firstOrNull { it.packageName == packageName }
     }
 
+    /** 已选择应用长按拖动排序：只调整选中顺序，不改变选中状态。 */
+    fun moveSelected(from: Int, to: Int) {
+        if (from !in selectedPackages.indices || to !in selectedPackages.indices) return
+        val moved = selectedPackages.removeAt(from)
+        selectedPackages.add(to, moved)
+    }
+
     inner class ViewHolder(
         private val binding: ItemAppMultiBinding
     ) : RecyclerView.ViewHolder(binding.root) {
