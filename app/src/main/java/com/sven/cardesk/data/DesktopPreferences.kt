@@ -134,10 +134,18 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
-    var dockBackgroundColor: Int
-        get() = preferences.getInt(KEY_DOCK_BACKGROUND_COLOR, DEFAULT_DOCK_BACKGROUND_COLOR)
+    /** 色板中选择的原始值；COLOR_DEFAULT 表示使用默认颜色。 */
+    var dockBackgroundColorChoice: Int
+        get() = preferences.getInt(KEY_DOCK_BACKGROUND_COLOR, COLOR_DEFAULT)
         set(value) {
             preferences.edit().putInt(KEY_DOCK_BACKGROUND_COLOR, value).apply()
+        }
+
+    var dockBackgroundColor: Int
+        get() = dockBackgroundColorChoice.takeUnless { it == COLOR_DEFAULT }
+            ?: DEFAULT_DOCK_BACKGROUND_COLOR
+        set(value) {
+            dockBackgroundColorChoice = value
         }
 
     var dockBackgroundAlpha: Int
@@ -152,13 +160,17 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
-    var dockIconBackgroundColor: Int
-        get() = preferences.getInt(
-            KEY_DOCK_ICON_BACKGROUND_COLOR,
-            DEFAULT_DOCK_ICON_BACKGROUND_COLOR
-        )
+    var dockIconBackgroundColorChoice: Int
+        get() = preferences.getInt(KEY_DOCK_ICON_BACKGROUND_COLOR, COLOR_DEFAULT)
         set(value) {
             preferences.edit().putInt(KEY_DOCK_ICON_BACKGROUND_COLOR, value).apply()
+        }
+
+    var dockIconBackgroundColor: Int
+        get() = dockIconBackgroundColorChoice.takeUnless { it == COLOR_DEFAULT }
+            ?: DEFAULT_DOCK_ICON_BACKGROUND_COLOR
+        set(value) {
+            dockIconBackgroundColorChoice = value
         }
 
     var deviceUUID: String?
@@ -167,10 +179,17 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putString(KEY_DEVICE_UUID, value).apply()
         }
 
-    var dockIconColor: Int
-        get() = preferences.getInt(KEY_DOCK_ICON_COLOR, DEFAULT_DOCK_ICON_COLOR)
+    var dockIconColorChoice: Int
+        get() = preferences.getInt(KEY_DOCK_ICON_COLOR, COLOR_DEFAULT)
         set(value) {
             preferences.edit().putInt(KEY_DOCK_ICON_COLOR, value).apply()
+        }
+
+    var dockIconColor: Int
+        get() = dockIconColorChoice.takeUnless { it == COLOR_DEFAULT }
+            ?: DEFAULT_DOCK_ICON_COLOR
+        set(value) {
+            dockIconColorChoice = value
         }
 
     var topBarVisible: Boolean
@@ -626,7 +645,10 @@ class DesktopPreferences(context: Context) {
         const val MIN_BOTTOM_BAR_WIDTH = 50
         const val MAX_BOTTOM_BAR_WIDTH = 70
         const val DEFAULT_BOTTOM_BAR_WIDTH = 60
-        const val DEFAULT_DOCK_BACKGROUND_COLOR = 0xFF1B1C21.toInt()
+        /** 色板默认项：实际渲染时映射为各组默认颜色。 */
+        const val COLOR_DEFAULT = Int.MIN_VALUE
+
+        const val DEFAULT_DOCK_BACKGROUND_COLOR = Color.BLACK
         const val DEFAULT_DOCK_BACKGROUND_ALPHA = 60
 
         /** 磨砂玻璃蒙层上限，数值越大背景越不透明、模糊越弱。 */

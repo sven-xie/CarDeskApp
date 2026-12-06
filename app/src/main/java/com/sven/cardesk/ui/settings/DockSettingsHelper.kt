@@ -48,11 +48,9 @@ class DockSettingsHelper(
         0xFF1E3A8A.toInt()
     )
 
-    private val dockBackgroundSwatchColors = dockColorPalette
-
-    private val dockIconBackgroundSwatchColors = dockColorPalette
-
-    private val dockIconColorSwatchColors = dockColorPalette
+    /** 三组色板完全一致：第一个为“默认/无颜色”项，后面是常用颜色。 */
+    private val dockSwatchColors =
+        intArrayOf(DesktopPreferences.COLOR_DEFAULT) + dockColorPalette
 
     fun setup() {
         setupBottomBarWidth()
@@ -111,26 +109,29 @@ class DockSettingsHelper(
     private fun renderDockColorSwatches() {
         swatchRenderer.render(
             binding.dockBackgroundColorSwatches,
-            dockBackgroundSwatchColors,
-            preferences.dockBackgroundColor
+            dockSwatchColors,
+            preferences.dockBackgroundColorChoice,
+            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_BACKGROUND_COLOR
         ) {
-            preferences.dockBackgroundColor = it
+            preferences.dockBackgroundColorChoice = it
             renderDockColorSwatches()
         }
         swatchRenderer.render(
             binding.dockIconBackgroundColorSwatches,
-            dockIconBackgroundSwatchColors,
-            preferences.dockIconBackgroundColor
+            dockSwatchColors,
+            preferences.dockIconBackgroundColorChoice,
+            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_ICON_BACKGROUND_COLOR
         ) {
-            preferences.dockIconBackgroundColor = it
+            preferences.dockIconBackgroundColorChoice = it
             renderDockColorSwatches()
         }
         swatchRenderer.render(
             binding.dockIconColorSwatches,
-            dockIconColorSwatchColors,
-            preferences.dockIconColor
+            dockSwatchColors,
+            preferences.dockIconColorChoice,
+            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_ICON_COLOR
         ) {
-            preferences.dockIconColor = it
+            preferences.dockIconColorChoice = it
             renderDockColorSwatches()
         }
     }

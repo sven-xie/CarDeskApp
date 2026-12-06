@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.sven.cardesk.R
+import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.ui.SettingsActivity
 import com.sven.cardesk.utils.DisplayUtils
 import java.util.Locale
@@ -30,6 +31,7 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
         container: LinearLayout,
         colors: IntArray,
         selectedColor: Int,
+        defaultFillColor: Int? = null,
         onSelect: (Int) -> Unit
     ) {
         container.removeAllViews()
@@ -40,8 +42,14 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
         val accent = ContextCompat.getColor(activity, R.color.common_main_btn_bg)
         val border = ContextCompat.getColor(activity, R.color.card_stroke)
         colors.forEach { color ->
+            val isDefault = color == DesktopPreferences.COLOR_DEFAULT
+            val isNone = !isDefault && color == Color.TRANSPARENT
+            val displayColor = if (isDefault) {
+                defaultFillColor ?: Color.TRANSPARENT
+            } else {
+                color
+            }
             val selected = color == selectedColor
-            val isNone = color == Color.TRANSPARENT
 
             val item = FrameLayout(activity).apply {
                 layoutParams = LinearLayout.LayoutParams(size, size).apply {
@@ -54,10 +62,10 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
                     setColor(Color.TRANSPARENT)
                     setStroke(ringWidth, if (selected) accent else Color.TRANSPARENT)
                 }
-                contentDescription = if (isNone) {
-                    activity.getString(R.string.settings_top_bar_background_none)
-                } else {
-                    String.format(Locale.getDefault(), "#%06X", 0xFFFFFF and color)
+                contentDescription = when {
+                    isDefault -> activity.getString(R.string.settings_color_default)
+                    isNone -> activity.getString(R.string.settings_top_bar_background_none)
+                    else -> String.format(Locale.getDefault(), "#%06X", 0xFFFFFF and color)
                 }
                 setOnClickListener { onSelect(color) }
             }
@@ -70,14 +78,29 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
                 )
                 background = GradientDrawable().apply {
                     cornerRadius = dp(8).toFloat()
-                    setColor(color)
+                    setColor(displayColor)
                     setStroke(dp(1), border)
                 }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             item.addView(fill)
 
-            if (isNone) {
+            if (isDefault) {
+                // 默认项用“默”字标识；实际填充颜色由各业务映射为黑 / 主题蓝 / 白。
+                item.addView(TextView(activity).apply {
+                    text = activity.getString(R.string.settings_color_default)
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(contrastColorFor(displayColor))
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER
+                    )
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            } else if (isNone) {
                 item.addView(TextView(activity).apply {
                     text = activity.getString(R.string.settings_top_bar_background_none)
                     textSize = 10f
@@ -96,7 +119,7 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
                     textSize = 14f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    setTextColor(contrastColorFor(color))
+                    setTextColor(contrastColorFor(displayColor))
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                         FrameLayout.LayoutParams.WRAP_CONTENT,
