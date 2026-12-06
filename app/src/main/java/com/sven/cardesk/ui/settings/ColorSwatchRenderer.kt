@@ -31,7 +31,6 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
         container: LinearLayout,
         colors: IntArray,
         selectedColor: Int,
-        defaultFillColor: Int? = null,
         onSelect: (Int) -> Unit
     ) {
         container.removeAllViews()
@@ -44,11 +43,8 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
         colors.forEach { color ->
             val isDefault = color == DesktopPreferences.COLOR_DEFAULT
             val isNone = !isDefault && color == Color.TRANSPARENT
-            val displayColor = if (isDefault) {
-                defaultFillColor ?: Color.TRANSPARENT
-            } else {
-                color
-            }
+            // 默认项表示“无颜色”，色块本身保持透明，只显示“默”字。
+            val displayColor = if (isDefault) Color.TRANSPARENT else color
             val selected = color == selectedColor
 
             val item = FrameLayout(activity).apply {
@@ -92,7 +88,7 @@ class ColorSwatchRenderer(private val activity: SettingsActivity) {
                     textSize = 11f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    setTextColor(contrastColorFor(displayColor))
+                    setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                         FrameLayout.LayoutParams.WRAP_CONTENT,

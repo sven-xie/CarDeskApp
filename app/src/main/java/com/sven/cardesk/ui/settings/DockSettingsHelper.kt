@@ -110,8 +110,7 @@ class DockSettingsHelper(
         swatchRenderer.render(
             binding.dockBackgroundColorSwatches,
             dockSwatchColors,
-            preferences.dockBackgroundColorChoice,
-            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_BACKGROUND_COLOR
+            preferences.dockBackgroundColorChoice
         ) {
             preferences.dockBackgroundColorChoice = it
             renderDockColorSwatches()
@@ -119,8 +118,7 @@ class DockSettingsHelper(
         swatchRenderer.render(
             binding.dockIconBackgroundColorSwatches,
             dockSwatchColors,
-            preferences.dockIconBackgroundColorChoice,
-            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_ICON_BACKGROUND_COLOR
+            preferences.dockIconBackgroundColorChoice
         ) {
             preferences.dockIconBackgroundColorChoice = it
             renderDockColorSwatches()
@@ -128,8 +126,7 @@ class DockSettingsHelper(
         swatchRenderer.render(
             binding.dockIconColorSwatches,
             dockSwatchColors,
-            preferences.dockIconColorChoice,
-            defaultFillColor = DesktopPreferences.DEFAULT_DOCK_ICON_COLOR
+            preferences.dockIconColorChoice
         ) {
             preferences.dockIconColorChoice = it
             renderDockColorSwatches()
