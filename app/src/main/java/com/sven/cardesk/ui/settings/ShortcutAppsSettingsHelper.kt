@@ -1,7 +1,7 @@
 package com.sven.cardesk.ui.settings
 
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.ShortcutAppsAdapter
@@ -27,7 +27,12 @@ class ShortcutAppsSettingsHelper(
 
     fun setup() {
         adapter = ShortcutAppsAdapter { showPicker() }
-        binding.shortcutAppsList.layoutManager = GridLayoutManager(activity, GRID_COLUMN_COUNT)
+        // 单行横向展示，屏幕上能放几个就显示几个，其余横向滑动查看。
+        binding.shortcutAppsList.layoutManager = LinearLayoutManager(
+            activity,
+            LinearLayoutManager.HORIZONTAL,
+            false
+        )
         binding.shortcutAppsList.adapter = adapter
         ItemTouchHelper(createReorderCallback()).attachToRecyclerView(binding.shortcutAppsList)
 
@@ -91,7 +96,5 @@ class ShortcutAppsSettingsHelper(
         }
     }
 
-    private companion object {
-        const val GRID_COLUMN_COUNT = 5
-    }
+
 }

@@ -352,7 +352,7 @@
     <string name="settings_background_type_image">图片 / GIF</string>
     <string name="settings_background_type_video">视频</string>
     <string name="settings_common_apps">快捷启动应用</string>
-    <string name="settings_common_apps_summary">固定 5 个；未设置时默认显示已安装的第三方 APP</string>
+    <string name="settings_common_apps_summary">最多 10 个；未设置时默认显示已安装的第三方 APP</string>
     <string name="settings_common_app_unset">未设置</string>
     <string name="settings_common_app_choose">选择</string>
     <string name="settings_common_app_clear">清除</string>
