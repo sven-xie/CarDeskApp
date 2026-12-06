@@ -69,7 +69,6 @@ class DesktopMonitorManager(
         fun onTrafficLightChanged(state: TrafficLightUiState) = Unit
         fun onSpeedChanged(speedKmh: Float, distanceKm: Double) = Unit
         fun onLyricTick() = Unit
-        fun onVideoBackgroundTick() = Unit
 
         /** 定时检查护眼模式的日出 / 日落边界。 */
         fun onEyeCareTick() = Unit
@@ -224,17 +223,6 @@ class DesktopMonitorManager(
         }
     }
 
-    /** 视频背景时按较低频率刷新磨砂玻璃底图。 */
-    private val videoBackgroundTask = object : Runnable {
-        override fun run() {
-            if (!running) return
-            if (preferences.backgroundType == DesktopPreferences.BackgroundType.VIDEO) {
-                notifyListener { onVideoBackgroundTick() }
-            }
-            workerHandler.postDelayed(this, VIDEO_BACKGROUND_REFRESH_MS)
-        }
-    }
-
     /** 护眼模式按时段自动开关：每 30 秒检查一次日出 / 日落边界即可。 */
     private val eyeCareTask = object : Runnable {
         override fun run() {
@@ -319,7 +307,6 @@ class DesktopMonitorManager(
             }
 
             workerHandler.postDelayed(lyricTask, LYRIC_SYNC_INTERVAL_MS)
-            workerHandler.postDelayed(videoBackgroundTask, VIDEO_BACKGROUND_REFRESH_MS)
             workerHandler.postDelayed(eyeCareTask, EYE_CARE_REFRESH_MS)
             if (shouldRefreshWeather) {
                 requestCurrentLocation()
@@ -344,7 +331,6 @@ class DesktopMonitorManager(
             weatherLoading = false
             workerHandler.removeCallbacks(statusTask)
             workerHandler.removeCallbacks(lyricTask)
-            workerHandler.removeCallbacks(videoBackgroundTask)
             workerHandler.removeCallbacks(eyeCareTask)
             stopGnssUpdates()
             MySpeedMonitor.removeListener(speedListener)
@@ -809,7 +795,6 @@ class DesktopMonitorManager(
         const val WEATHER_RETRY_MS = 60_000L
         const val LYRIC_SYNC_INTERVAL_MS = 250L
         const val LYRIC_IDLE_INTERVAL_MS = 1_500L
-        const val VIDEO_BACKGROUND_REFRESH_MS = 2_000L
         const val EYE_CARE_REFRESH_MS = 30_000L
         const val WIFI_LEVEL_COUNT = 4
         const val TRAFFIC_MOVING_SPEED_KMH = 3f

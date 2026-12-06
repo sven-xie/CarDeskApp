@@ -16,7 +16,7 @@ import kotlin.math.max
 /**
  * 桌面磨砂玻璃底图控制器。
  *
- * 状态栏 / 操作栏 / 窗口的 GlassView 共用同一张当前桌面背景快照，
+ * 操作栏 / 窗口的 GlassView 共用同一张当前桌面背景快照，
  * 图片、视频帧与遮罩变化后由这里统一重建，避免各模块重复截图。
  */
 class GlassBackdropController(
@@ -27,7 +27,6 @@ class GlassBackdropController(
     private val glassBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var windowGlasses: List<GlassView> = emptyList()
     private var dockGlass: GlassView? = null
-    private var topBarGlass: GlassView? = null
     private var backdrop: Bitmap? = null
     private var refreshScheduled = false
 
@@ -41,10 +40,6 @@ class GlassBackdropController(
 
     fun setDockGlass(glass: GlassView) {
         dockGlass = glass
-    }
-
-    fun setTopBarGlass(glass: GlassView) {
-        topBarGlass = glass
     }
 
     /**
@@ -61,7 +56,6 @@ class GlassBackdropController(
         val glasses = buildList {
             addAll(windowGlasses)
             dockGlass?.let { add(it) }
-            topBarGlass?.let { add(it) }
         }
         if (glasses.isEmpty()) return
 
@@ -117,7 +111,6 @@ class GlassBackdropController(
         backdrop = null
         windowGlasses = emptyList()
         dockGlass = null
-        topBarGlass = null
     }
 
     private fun drawCover(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int) {

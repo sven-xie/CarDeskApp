@@ -125,7 +125,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             binding.backgroundScrim
         )
         glassController = GlassBackdropController(binding)
-        glassController.setTopBarGlass(binding.topBar.topBarGlass)
         topBarUi = TopBarUiManager(this, binding, preferences)
         windowUi = WindowUiManager(this, binding, preferences, glassController)
         actionBarUi = ActionBarUiManager(this, binding, preferences, glassController)
@@ -386,12 +385,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     }
 
     override fun shouldTickLyrics(): Boolean = actionBarUi.isMediaPlaying()
-
-    override fun onVideoBackgroundTick() {
-        if (backgroundController.isAnimating()) {
-            glassController.refresh()
-        }
-    }
 
     /**
      * 应用窗口打开时桌面背景会被完全覆盖：暂停视频 / GIF 背景解码，
