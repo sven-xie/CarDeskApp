@@ -23,6 +23,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.utils.DisplayUtils
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.widget.StrokeTextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -338,7 +339,13 @@ class TopBarUiManager(
             activity.getString(R.string.top_traffic_light_distance_no_data)
         }
         binding.topBar.topTrafficDistance.text = text
-        binding.topBar.topTrafficDistance.setTextColor(primaryColor())
+        if (topBarUsesDarkText()) {
+            binding.topBar.topTrafficDistance.fillColor = primaryColor()
+            binding.topBar.topTrafficDistance.strokeColor = inactiveColor()
+        } else {
+            binding.topBar.topTrafficDistance.strokeColor = primaryColor()
+            binding.topBar.topTrafficDistance.fillColor = inactiveColor()
+        }
         binding.topBar.topTrafficDistance.contentDescription = if (hasDistance) {
             activity.getString(R.string.top_traffic_light_distance_desc, distanceMeters)
         } else {
@@ -348,7 +355,7 @@ class TopBarUiManager(
 
     private fun renderTrafficLightSignal(
         background: FrameLayout,
-        countdown: TextView,
+        countdown: StrokeTextView,
         signal: TrafficLightSignal,
         labelRes: Int
     ) {
@@ -376,13 +383,15 @@ class TopBarUiManager(
             activity.getString(R.string.top_traffic_no_data)
         }
         // 状态栏使用深色字体时，倒计时也跟随深色，避免红/绿/黄在浅色背景上不协调。
-        countdown.setTextColor(
-            if (topBarRightLightBackground) {
-                primaryColor()
-            } else {
+        if (topBarUsesDarkText()) {
+            countdown.fillColor = primaryColor()
+            countdown.strokeColor =
                 stateColorRes?.let { ContextCompat.getColor(activity, it) } ?: inactiveColor()
-            }
-        )
+        } else {
+            countdown.strokeColor = primaryColor()
+            countdown.fillColor =
+                stateColorRes?.let { ContextCompat.getColor(activity, it) } ?: inactiveColor()
+        }
 
         val stateName = activity.getString(
             when (signal.state) {
@@ -500,6 +509,11 @@ class TopBarUiManager(
         binding.topBar.topTrafficDivider.setBackgroundColor(gaugeSecondary)
         binding.topBar.topSpeedDivider.setBackgroundColor(gaugeSecondary)
         binding.topBar.topMediaDivider.setBackgroundColor(gaugeSecondary)
+        // 红绿灯圆形背景里的箭头跟随状态栏字体颜色：深色字体时用深色箭头。
+        val trafficArrowColor = ColorStateList.valueOf(primaryColor())
+        binding.topBar.topTrafficLeftIcon.imageTintList = trafficArrowColor
+        binding.topBar.topTrafficStraightIcon.imageTintList = trafficArrowColor
+        binding.topBar.topTrafficRightIcon.imageTintList = trafficArrowColor
         renderTrafficLight(lastTrafficState)
         renderSpeed(lastSpeedKmh, lastDistanceKm)
     }
@@ -604,14 +618,19 @@ class TopBarUiManager(
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
     }
 
+    /** 显式选择“深色字体”时，即使调色板状态尚未刷新也按深色处理。 */
+    private fun topBarUsesDarkText(): Boolean =
+        topBarRightLightBackground ||
+                preferences.topBarColorStyle == DesktopPreferences.TOP_BAR_STYLE_DARK
+
     private fun primaryColor(): Int = ContextCompat.getColor(
         activity,
-        if (topBarRightLightBackground) R.color.top_bar_black else R.color.top_bar_white
+        if (topBarUsesDarkText()) R.color.top_bar_black else R.color.top_bar_white
     )
 
     private fun inactiveColor(): Int = ContextCompat.getColor(
         activity,
-        if (topBarRightLightBackground) R.color.top_bar_black_seconde
+        if (topBarUsesDarkText()) R.color.top_bar_black_seconde
         else R.color.top_bar_white_seconde
     )
 
