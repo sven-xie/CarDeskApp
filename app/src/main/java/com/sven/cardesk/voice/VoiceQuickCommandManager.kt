@@ -354,9 +354,10 @@ class VoiceQuickCommandManager(
                 }
             }
 
-            "蓝牙" -> VoiceQuickCommandResult(setBluetooth(on))
+            "蓝牙", "蓝牙设置" -> VoiceQuickCommandResult(setBluetooth(on))
 
-            "wifi", "wi-fi", "无线网络", "无线网" -> VoiceQuickCommandResult(setWifi(on))
+            "wifi", "wi-fi", "无线网络", "无线网", "wifi设置", "wi-fi设置", "无线网络设置", "无线网设置" ->
+                VoiceQuickCommandResult(setWifi(on))
 
             else -> null
         }
