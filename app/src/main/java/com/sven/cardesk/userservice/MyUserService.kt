@@ -39,7 +39,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 13
+        const val SERVICE_IMPL_VERSION = 14
 
         const val TASK_QUERY_MAX = 30
 
@@ -66,7 +66,11 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     constructor() : this(null)
 
+    @Volatile
     private var appBinder: IBinder? = null
+
+    /** 方向盘媒体键监听；由 APP 启动 / 停止。 */
+    private var mediaKeyRouter: UserMediaKeyRouter? = null
 
     /** 目标 APP 所在 user（多用户设备上 shell 进程默认在 user 0）。 */
     @Volatile
@@ -74,6 +78,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     private val appDeathRecipient = IBinder.DeathRecipient {
         UserMyLogUtils.logI(TAG, "MyUserService APP binder died, releasing all virtual displays")
+        stopMediaKeyRouting()
         UserDisplayHelper.releaseAllDisplays()
     }
 
@@ -112,6 +117,42 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     }
 
     override fun getUid(): Int = Process.myUid()
+
+    override fun setMediaKeyRoutingEnabled(
+        enabled: Boolean,
+        voiceEnabled: Boolean,
+        orderAssistantEnabled: Boolean
+    ): Boolean {
+        UserMyLogUtils.logI(
+            TAG,
+            "setMediaKeyRoutingEnabled=$enabled voice=$voiceEnabled " +
+                    "order=$orderAssistantEnabled uid=${Process.myUid()}"
+        )
+        return if (enabled) {
+            startMediaKeyRouting(voiceEnabled, orderAssistantEnabled)
+        } else {
+            stopMediaKeyRouting()
+            true
+        }
+    }
+
+    @Synchronized
+    private fun startMediaKeyRouting(voiceEnabled: Boolean, orderEnabled: Boolean): Boolean {
+        val router = mediaKeyRouter ?: UserMediaKeyRouter(
+            context = context,
+            appBinderProvider = { appBinder }
+        ).also { mediaKeyRouter = it }
+        router.updateEnabled(voiceEnabled, orderEnabled)
+        val started = router.start()
+        UserMyLogUtils.logI(TAG, "startMediaKeyRouting result=$started")
+        return started
+    }
+
+    @Synchronized
+    private fun stopMediaKeyRouting() {
+        mediaKeyRouter?.stop()
+        mediaKeyRouter = null
+    }
 
     override fun execShell(command: String): String {
         UserMyLogUtils.logI(TAG, "MyUserService execShell uid=${Process.myUid()} command=$command")
@@ -383,6 +424,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     override fun destroy() {
         UserMyLogUtils.logI(TAG, "MyUserService destroy")
+        stopMediaKeyRouting()
         keyboardExecutor.shutdownNow()
         UserDisplayHelper.releaseAllDisplays()
     }

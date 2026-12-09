@@ -3,6 +3,7 @@ package com.sven.cardesk.appservice
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.WindowAppSleepEvent
 import com.sven.cardesk.data.WindowTopActivityEvent
+import com.sven.cardesk.media.MediaKeyRouter
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONObject
 
@@ -16,6 +17,7 @@ import org.json.JSONObject
 object MyAppService : IMyAppService.Stub() {
     private const val TYPE_WINDOW_APP_SLEEP = "window_app_sleep"
     private const val TYPE_WINDOW_TOP_ACTIVITY = "window_top_activity"
+    private const val TYPE_MEDIA_KEY_ACTION = "media_key_action"
 
     override fun sendMsg(jsonStr: String?) {
         if (jsonStr.isNullOrBlank()) return
@@ -43,6 +45,10 @@ object MyAppService : IMyAppService.Stub() {
                                 .takeIf { it.isNotBlank() }
                         )
                     )
+                }
+
+                TYPE_MEDIA_KEY_ACTION -> {
+                    MediaKeyRouter.handleRemoteAction(json.optString("action"))
                 }
 
                 else -> AppLog.logW("MyAppService 未知消息类型：$type")

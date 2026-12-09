@@ -99,4 +99,17 @@ interface IMyUserService {
      * @return 任务是否已成功加入输入队列。
      */
     boolean keyboardInput(in String text, in int keyCode, in int displayId) = 17;
+
+    /**
+     * 在 MySuperServer 的 root / shell 进程中注册 / 注销全局媒体键监听。
+     *
+     * 普通安装的 APP 没有 SET_MEDIA_KEY_LISTENER 签名权限，但 shell(2000)
+     * 与 root(0) 有这个权限，因此由 UserService 代为监听方向盘上下一曲。
+     *
+     * @return 是否成功注册 / 注销。
+     */
+    boolean setMediaKeyRoutingEnabled(
+            boolean enabled,
+            boolean voiceEnabled,
+            boolean orderAssistantEnabled) = 18;
 }

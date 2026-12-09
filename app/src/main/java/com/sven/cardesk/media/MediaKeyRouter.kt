@@ -104,7 +104,11 @@ object MediaKeyRouter {
 
     /** 权限通过后由 MainActivity 启动；重复调用安全。 */
     fun start(context: Context) {
-        if (started) return
+        if (started) {
+            // 设置页可能刚修改过语音助手 / 接单助手开关，重新同步给 UserService。
+            refreshUserServiceFeatures()
+            return
+        }
         started = true
         val application = context.applicationContext
         appContext = application
@@ -297,14 +301,16 @@ object MediaKeyRouter {
                 return@Thread
             }
             if (currentGeneration != routingGeneration || mode != Mode.USER_SERVICE) {
-                runCatching { service.setMediaKeyRoutingEnabled(false) }
+                runCatching { service.setMediaKeyRoutingEnabled(false, false, false) }
                 return@Thread
             }
-            val enabled = runCatching { service.setMediaKeyRoutingEnabled(true) }
-                .onFailure {
-                    AppLog.logW("$TAG 请求 UserService 监听媒体键失败：${it.message}")
-                }
-                .getOrDefault(false)
+            val voiceEnabled = preferences?.voiceAssistantEnabled == true
+            val orderEnabled = OrderAssistantEngine.isAssistantEnabled()
+            val enabled = runCatching {
+                service.setMediaKeyRoutingEnabled(true, voiceEnabled, orderEnabled)
+            }.onFailure {
+                AppLog.logW("$TAG 请求 UserService 监听媒体键失败：${it.message}")
+            }.getOrDefault(false)
             if (enabled) {
                 AppLog.logI("$TAG 已由 UserService(root/shell) 注册全局媒体键监听")
             } else {
@@ -323,7 +329,7 @@ object MediaKeyRouter {
     private fun disableUserServiceRouting() {
         val service = UserServiceClient.get() ?: return
         Thread({
-            runCatching { service.setMediaKeyRoutingEnabled(false) }
+            runCatching { service.setMediaKeyRoutingEnabled(false, false, false) }
                 .onFailure { AppLog.logW("$TAG 关闭 UserService 媒体键监听失败：${it.message}") }
         }, "MediaKeyRouterUnbind").apply {
             isDaemon = true
@@ -331,8 +337,31 @@ object MediaKeyRouter {
         }
     }
 
+    /** 语音助手 / 接单助手开关变化后，把最新状态同步给 UserService。 */
+    private fun refreshUserServiceFeatures() {
+        if (mode != Mode.USER_SERVICE) return
+        val service = UserServiceClient.get() ?: return
+        val voiceEnabled = preferences?.voiceAssistantEnabled == true
+        val orderEnabled = OrderAssistantEngine.isAssistantEnabled()
+        Thread({
+            runCatching {
+                service.setMediaKeyRoutingEnabled(true, voiceEnabled, orderEnabled)
+            }.onFailure {
+                AppLog.logW("$TAG 更新 UserService 媒体键开关失败：${it.message}")
+            }
+        }, "MediaKeyRouterFeatures").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     /** UserService 判定双击后，通知 APP 进程执行实际动作。 */
     fun handleRemoteAction(action: String) {
+        // IMyAppService.sendMsg 在 Binder 线程执行，订单确认等动作依赖主线程。
+        handler.post { handleRemoteActionOnMain(action) }
+    }
+
+    private fun handleRemoteActionOnMain(action: String) {
         val context = appContext ?: runCatching { Utils.getContext() }.getOrNull() ?: return
         when (action) {
             REMOTE_ACTION_VOICE_WAKE -> {
