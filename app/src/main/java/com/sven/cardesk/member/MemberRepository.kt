@@ -7,6 +7,7 @@ import com.sven.cardesk.account.AppConfig
 import com.sven.cardesk.account.AuthExpiredHandler
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.orderassistant.OrderTextRules
 import com.sven.cardesk.utils.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -170,9 +171,29 @@ object MemberRepository {
         } else {
             cacheConfigJson(configKey, json)
         }
-        runCatching { gson.fromJson(json, MemberConfig::class.java) }
+        val config = runCatching { gson.fromJson(json, MemberConfig::class.java) }
             .onFailure { AppLog.logW("MemberRepository 解析配置失败($configKey)：${it.message}") }
             .getOrNull()
+        if (configKey == "my_car_config" && config != null) {
+            applyOrderRules(config)
+        }
+        config
+    }
+
+    /**
+     * 把后台 my_car_config 里的接单规则 / 包名列表应用到接单助手。
+     * 网络配置和本地缓存都会走这里，保证启动时也能使用上次拉取到的规则。
+     */
+    private fun applyOrderRules(config: MemberConfig) {
+        OrderTextRules.updateRulesByConfig(
+            config.robotOrderRules,
+            config.driverApps
+        )
+        AppLog.logI(
+            "MemberRepository 已应用接单规则 " +
+                    "rules=${config.robotOrderRules?.size ?: 0} " +
+                    "packages=${config.driverApps?.size ?: 0}"
+        )
     }
 
     /** 请求配置参数接口，返回 data 中的配置 JSON 字符串。 */

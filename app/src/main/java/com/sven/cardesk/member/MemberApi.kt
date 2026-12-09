@@ -3,6 +3,7 @@ package com.sven.cardesk.member
 import com.sven.cardesk.account.AppConfig
 import com.sven.cardesk.data.BaseBean
 import com.sven.cardesk.network.ApiClient
+import com.sven.cardesk.order.MyRobotOrderRuleBean
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -58,7 +59,9 @@ data class MemberConfig(
      */
     val showPayStatus: Int = 0,
     /** APP 更新配置（与会员价格同属 my_car_config）。 */
-    val update: UpdateConfigInfo? = null
+    val update: UpdateConfigInfo? = null,
+    val robotOrderRules: List<MyRobotOrderRuleBean>? = null,
+    val driverApps: List<String>? = null,
 ) : BaseBean()
 
 /**

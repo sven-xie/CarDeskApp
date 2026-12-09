@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.67（行程页坐标缓存改用包名窗口比例）
+> - 文档版本：v2.68（后台接单规则与包名列表接入）
+>
+> **v2.68 变更记录**：`my_car_config` 解析出的 `robotOrderRules` / `driverApps` 正式接入接单助手。① `MemberConfig` 新增 `robotOrderRules: List<MyRobotOrderRuleBean>?` 与 `robotPackageNameList: List<String>?`，Gson 直接解析后台配置。② `MemberRepository.loadConfigByKey("my_car_config")` 解析成功后调用 `OrderTextRules.updateRulesByConfig(robotOrderRules, robotPackageNameList)`，网络配置与本地缓存配置都会应用。③ `OrderTextRules.updateRulesByConfig` 沿用原有可变规则表写法：先用 `MyRobotOrderRuleBean.getInitDataList()` 重置内置规则，再按 type 追加后台 `robotOrderRules` 并去重；`driverApps` 保存到公开的 `robotPackageList`。④ `OrderTypes.isDriverApp()` 在原有内置包名之外增加 `OrderTextRules.robotPackageList.contains(packageName)`，后台下发的新接单 App 包名立即参与接单助手窗口判断。⑤ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.67 变更记录**：`OrderPageCoordinateCache` 的缓存比例不再根据当前窗口宽高实时计算，统一改用 `DesktopPreferences.windowWidthRatio(packageName)` 中按 APP 包名缓存的窗口宽度比例，key 继续包含包名 + 比例 + 动作。包名窗口比例变化时旧坐标失效：`onWindowSizeChanged` 对比新旧比例并清除旧 key，同时 `save/get` 时调用 `pruneOtherRatios` 清理同包名下其它比例的历史坐标，避免回调时机差异导致旧数据残留。APP 尚未缓存过包名窗口比例时使用固定 `w:default` 占位，不回退窗口宽高；等包名比例写入后自动切换并清理旧占位缓存。所有 `call_button` / `resume_listen` 坐标统一走该比例。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

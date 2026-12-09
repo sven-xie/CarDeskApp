@@ -121,6 +121,7 @@ object OrderTypes {
 //        }
         if (packageName == "com.xiaolachuxing.driver") return false
         if (driverPackages.contains(packageName)) return true
+        if (OrderTextRules.robotPackageList.contains(packageName)) return true
         return packageName.contains("driver", ignoreCase = true)
     }
 

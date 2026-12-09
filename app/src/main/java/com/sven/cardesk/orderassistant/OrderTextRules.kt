@@ -1,9 +1,11 @@
 package com.sven.cardesk.orderassistant
 
 import android.graphics.Rect
+import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.data.BaseBean
+import com.sven.cardesk.order.MyCarConfigBean
 import com.sven.cardesk.order.MyRobotOrderHelper
 import com.sven.cardesk.order.MyRobotOrderRuleBean
-import com.sven.cardesk.data.BaseBean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -29,28 +31,74 @@ object OrderTextRules {
      * 规则关键字以复制过来的 [MyRobotOrderRuleBean] 为准
      * （与原助手通过 `MyRobotOrderRuleBean.getRuleDataList` 加载的是同一份规则）。
      */
-    private val rulesByType: Map<Int, List<String>> by lazy {
-        MyRobotOrderRuleBean.getRuleDataList(null).associate { it.type to it.ruleTexts }
+    private val rulesByType: MutableMap<Int, MutableList<String>> = mutableMapOf()
+
+    /** 后台 my_car_config.robotPackageNameList 下发的接单 App 包名。 */
+    @Volatile
+    var robotPackageList: List<String> = emptyList()
+        private set
+
+    init {
+        updateRulesByConfig(null, null)
+    }
+
+    fun updateRulesByConfig(myCarConfigBean: MyCarConfigBean?) {
+        updateRulesByConfig(
+            myCarConfigBean?.robotOrderRules,
+            myCarConfigBean?.robotPackageNameList
+        )
+    }
+
+    fun updateRulesByConfig(
+        robotOrderRules: List<MyRobotOrderRuleBean>?,
+        robotPackageNameList: List<String>?
+    ) {
+        rulesByType.clear()
+        MyRobotOrderRuleBean.getInitDataList().orEmpty().forEach { bean ->
+            if (bean == null) return@forEach
+            rulesByType[bean.type] = ArrayList(bean.ruleTexts.orEmpty())
+        }
+        robotOrderRules.orEmpty().forEach { bean ->
+            if (bean == null) return@forEach
+            val ruleTexts = rulesByType.getOrPut(bean.type) { mutableListOf() }
+            bean.ruleTexts.orEmpty().forEach { text ->
+                val value = text.trim()
+                if (value.isNotEmpty() && !ruleTexts.contains(value)) {
+                    ruleTexts.add(value)
+                }
+            }
+        }
+        robotPackageList = robotPackageNameList.orEmpty()
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+        AppLog.logI(
+            "OrderTextRules updateRulesByConfig " +
+                    "ruleTypes=${rulesByType.mapValues { it.value.size }} " +
+                    "robotPackageList=$robotPackageList"
+        )
     }
 
     private fun ruleKeywords(type: Int): List<String> =
         rulesByType[type] ?: emptyList()
 
     // 顺序很重要：行程状态规则先于听单规则检查，与原实现一致。
-    private val bottomRules: List<Rule> by lazy {
-        listOf(
+    private val bottomRules: List<Rule>
+        get() = listOf(
             OrderTypes.TYPE_ARRIVE_END,
             OrderTypes.TYPE_START_NEW_ORDER,
             OrderTypes.TYPE_LISTENING,
             OrderTypes.TYPE_NEED_START_LISTEN
         ).map { Rule(it, ruleKeywords(it)) }
-    }
 
     private val confirmPrefixes = listOf("自动", "继续", "仍要", "确认", "确定")
 
     /** 手机尾号页关键字。规则库沿用 MyRobotOrderRuleBean 中 type=1 的配置。 */
     private const val PHONE_RULE_TYPE = 1
-    private val phoneRuleTexts by lazy { ruleKeywords(PHONE_RULE_TYPE) }
+    private val phoneRuleTexts: List<String>
+        get() = ruleKeywords(PHONE_RULE_TYPE)
     private val phoneKeywordTexts = listOf("手机号", "手机尾号", "电话号码")
 
     /** 仅保留中文，与原实现的关键字处理函数一致。 */
