@@ -56,6 +56,8 @@ class OrderAssistantSettingsHelper(
             preferences.orderAssistantAutoManage
         binding.orderAssistantTtsSwitch.isChecked =
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips
+        binding.orderAssistantWelcomeSwitch.isChecked =
+            preferences.orderAssistantWelcomeEnabled
 
         binding.newOrderWarnContainer.visibility =
             if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
@@ -80,6 +82,11 @@ class OrderAssistantSettingsHelper(
 
         binding.orderAssistantTtsSwitch.setOnCheckedChangeListener { _, checked ->
             OrderAccessibilityHelper.orderAssistantNewOrderWarnTips = checked
+        }
+
+        binding.orderAssistantWelcomeSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.orderAssistantWelcomeEnabled = checked
+            updateUi()
         }
 
         binding.orderAssistantTopTipStyleButton.setOnClickListener {
@@ -117,12 +124,18 @@ class OrderAssistantSettingsHelper(
         setSettingEnabled(binding.orderAssistantTopTipStyleButton, enabled)
         binding.orderAssistantTopTipStyleButton.text =
             topTipStyleLabels()[preferences.orderAssistantTopTipStyle]
-        setSettingEnabled(binding.orderAssistantEditWelcome, enabled)
+        val welcomeEnabled = preferences.orderAssistantWelcomeEnabled
+        binding.orderAssistantWelcomeSwitch.isChecked = welcomeEnabled
+        setSettingEnabled(binding.orderAssistantWelcomeSwitch, enabled)
+        setSettingEnabled(binding.orderAssistantEditWelcome, enabled && welcomeEnabled)
         setSettingEnabled(binding.orderAssistantChooseDisabled, enabled)
-        binding.orderAssistantWelcomeValue.text =
-            preferences.orderAssistantWelcomeText.ifBlank {
+        binding.orderAssistantWelcomeValue.text = when {
+            !welcomeEnabled ->
                 activity.getString(R.string.order_assistant_welcome_disabled)
-            }
+            preferences.orderAssistantWelcomeText.isBlank() ->
+                activity.getString(R.string.order_assistant_welcome_disabled)
+            else -> preferences.orderAssistantWelcomeText
+        }
 
         val disabled = preferences.orderAssistantDisabledPackages().toList()
         binding.orderAssistantDisabledValue.text = if (disabled.isEmpty()) {

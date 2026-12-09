@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.69（欢迎语仅在手机尾号页返回行程后播放）
+> - 文档版本：v2.70（上车欢迎语播报开关）
+>
+> **v2.70 变更记录**：接单助手设置页新增“播报上车欢迎语”开关，默认开启。① `DesktopPreferences` 新增 `orderAssistantWelcomeEnabled`（`order_assistant_welcome_enabled`，默认 `true`）。② `settings_section_order_assistant.xml` 在欢迎语编辑区上方新增 `orderAssistantWelcomeSwitch`，关闭后欢迎语内容仍保留，仅停止播报；总开关关闭时该开关与编辑按钮一起置灰，关闭欢迎语播报时编辑按钮同步置灰。③ `OrderResultManager` 在尾号页返回行程消费 `welcomePending` 时检查开关；关闭则不生成 `welcomeText`，并清除待播状态；25 秒延迟播报前再次检查开关，避免用户中途关闭后仍播放。④ 提示文案同步更新为“关闭上方开关后不播报”。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.69 变更记录**：优化上车欢迎语触发条件。① 只有整页 OCR 真正识别到手机尾号输入页（命中手机号 / 尾号提示）时才置 `welcomePending`；自动触发尾号语音、手动报四位尾号都会标记，单纯使用上次缓存键盘坐标不标记。② 只有底部 OCR 重新识别回 `TYPE_START_NEW_ORDER` / `TYPE_ARRIVE_END`（`fromType = FROM_BOTTOM`）时才消费 `welcomePending` 并保留原有 25 秒延迟播报欢迎语；整页尾号页巡检本身不会提前触发。③ 行程结束 / 收车状态继续清除 `welcomePending`，避免跨订单误播。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

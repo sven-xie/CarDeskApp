@@ -444,6 +444,13 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putString(KEY_LAST_KNOWN_CITY, value.trim()).apply()
         }
 
+    /** 是否播报上车欢迎语；默认开启。 */
+    var orderAssistantWelcomeEnabled: Boolean
+        get() = preferences.getBoolean(KEY_ORDER_ASSISTANT_WELCOME_ENABLED, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ORDER_ASSISTANT_WELCOME_ENABLED, value).apply()
+        }
+
     var orderAssistantWelcomeText: String
         get() = preferences.getString(
             KEY_ORDER_ASSISTANT_WELCOME_TEXT,
@@ -611,6 +618,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_ORDER_ASSISTANT_AUTO_MANAGE = "order_assistant_auto_manage"
         private const val KEY_ORDER_ASSISTANT_NEW_ORDER_TTS = "order_assistant_new_order_tts"
         private const val KEY_ORDER_ASSISTANT_TOP_TIP_STYLE = "order_assistant_top_tip_style"
+        private const val KEY_ORDER_ASSISTANT_WELCOME_ENABLED = "order_assistant_welcome_enabled"
         private const val KEY_ORDER_ASSISTANT_WELCOME_TEXT = "order_assistant_welcome_text"
         private const val KEY_ORDER_ASSISTANT_TEACH_SHOWN = "order_assistant_teach_shown"
         private const val KEY_ORDER_ASSISTANT_DISABLED_PACKAGES =

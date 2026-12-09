@@ -533,10 +533,12 @@
     <string name="order_assistant_disabled_apps_count">已选择 %1$d 个应用</string>
     <string name="order_assistant_max_selected">最多选择 %1$d 个应用</string>
     <string name="order_assistant_welcome_text">上车欢迎语</string>
-    <string name="order_assistant_welcome_text_summary">乘客上车并输入尾号后自动播报；留空则关闭播报。</string>
+    <string name="order_assistant_welcome_text_summary">乘客上车并输入尾号后自动播报；关闭上方开关后不播报。</string>
+    <string name="order_assistant_welcome_enabled">播报上车欢迎语</string>
+    <string name="order_assistant_welcome_enabled_summary">关闭后不播报欢迎语，已编辑的欢迎语内容会保留。</string>
     <string name="order_assistant_edit_welcome_text">编辑</string>
     <string name="order_assistant_welcome_dialog_title">编辑上车欢迎语</string>
-    <string name="order_assistant_welcome_disabled">已关闭（留空）</string>
+    <string name="order_assistant_welcome_disabled">已关闭播报</string>
     <string name="order_assistant_help">使用教程</string>
     <string name="order_assistant_help_content">1、来单并开始行程后，自动关闭其他平台的听单；行程结束后自动恢复听单。\n2、唤醒小伴助手识别到【确认行程】自动确认当前订单（滑动或点击确认）。\n3、行程中识别到手机尾号输入页会自动提示报出四位尾号，没听清会继续识别，最多等待 60 秒；识别到连续四位数字后按提示输入前两位或后两位。\n4、行程中手动点击过一次乘客电话按钮后，助手会学习位置；之后说【打乘客电话】即可自动点击并拨打。\n5、识别到结束订单页的继续接单 / 继续听单按钮后，说【结束行程】可直接恢复听单。\n6、选择不自动管理的应用，关闭自动收车 / 出车，仅保留提示。</string>
     <string name="order_assistant_enabled_toast">接单助手已开启</string>

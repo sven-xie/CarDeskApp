@@ -1087,11 +1087,18 @@ internal class OrderResultManager(
                         result.fromType == OrderTypes.FROM_BOTTOM
                     ) {
                         state.welcomePending = false
-                        welcomeText = host.assistantPreferences?.orderAssistantWelcomeText
-                        AppLog.logI(
-                            "OrderAssistant 尾号页返回行程，准备播报欢迎语 " +
-                                    "pkg=$packageName type=${result.type}"
-                        )
+                        val prefs = host.assistantPreferences
+                        if (prefs?.orderAssistantWelcomeEnabled == true) {
+                            welcomeText = prefs.orderAssistantWelcomeText
+                            AppLog.logI(
+                                "OrderAssistant 尾号页返回行程，准备播报欢迎语 " +
+                                        "pkg=$packageName type=${result.type}"
+                            )
+                        } else {
+                            AppLog.logI(
+                                "OrderAssistant 欢迎语开关已关闭，跳过播报 pkg=$packageName"
+                            )
+                        }
                     }
                 }
 
@@ -1144,6 +1151,10 @@ internal class OrderResultManager(
         if (!welcomeText.isNullOrBlank()) {
             mainHandler.postDelayed({
                 if (!host.isAssistantActive()) return@postDelayed
+                if (host.assistantPreferences?.orderAssistantWelcomeEnabled != true) {
+                    AppLog.logI("OrderAssistant 欢迎语开关已关闭，取消延迟播报")
+                    return@postDelayed
+                }
                 MyMediaTTSHelper.play(
                     MyMediaTTSHelper.TYPE_ARRIVE_START_POS,
                     welcomeText
