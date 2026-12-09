@@ -180,6 +180,10 @@ class VoiceAssistantService : Service() {
             startPhoneTailCommand()
             return START_STICKY
         }
+        if (intent?.action == ACTION_MEDIA_KEY_WAKE) {
+            startMediaKeyWakeCommand()
+            return START_STICKY
+        }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
             AppLog.logW("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
             stopSelf()
@@ -363,6 +367,37 @@ class VoiceAssistantService : Service() {
                 startCommand()
             }
         }, 500)
+    }
+
+    /**
+     * 方向盘连续“下一曲”触发：不经过唤醒词，直接开始一轮语音识别。
+     *
+     * 与正常唤醒保持一致：先播报“我在”，播报结束后立即开麦；
+     * 思考 / 播报中再次触发则废弃当前轮次并开启新一轮。
+     */
+    private fun startMediaKeyWakeCommand() {
+        if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
+            AppLog.logW("VoiceAssistantService 方向盘语音识别跳过：未启用或缺少麦克风权限")
+            return
+        }
+        if (!canListen()) {
+            AppLog.logW("VoiceAssistantService 方向盘语音识别跳过：麦克风忙或通话中")
+            return
+        }
+        when (state) {
+            State.WAKE -> triggerWake()
+
+            State.IDLE -> {
+                // 服务刚启动或唤醒引擎重试期间，收到方向盘按键也直接进入识别。
+                state = State.WAKE
+                triggerWake()
+            }
+
+            State.THINKING, State.RESULT -> interruptAndRestart()
+
+            State.WAKING, State.COMMAND ->
+                AppLog.logI("VoiceAssistantService 方向盘语音识别：当前已在进行中")
+        }
     }
 
     /**
@@ -1170,6 +1205,7 @@ class VoiceAssistantService : Service() {
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
         private const val ACTION_TTS_CHANGED = "com.sven.cardesk.voice.TTS_CHANGED"
         private const val ACTION_PHONE_TAIL = "com.sven.cardesk.voice.PHONE_TAIL"
+        private const val ACTION_MEDIA_KEY_WAKE = "com.sven.cardesk.voice.MEDIA_KEY_WAKE"
 
         /** 接单助手命中手机尾号页时直接开麦前的提示音。 */
         private const val VOICE_TAIL_PROMPT = "手机尾号"
@@ -1229,6 +1265,27 @@ class VoiceAssistantService : Service() {
                 )
             }.onFailure {
                 AppLog.logW("VoiceAssistantService 启动手机尾号识别失败：${it.message}")
+            }
+        }
+
+        /**
+         * 方向盘连续“下一曲”触发一次语音识别，不需要先说唤醒词。
+         * 语音助手未启用 / 没有麦克风权限时静默跳过。
+         */
+        fun startMediaKeyWake(context: Context) {
+            val prefs = DesktopPreferences(context)
+            if (!prefs.voiceAssistantEnabled || !hasMicPermission(context)) {
+                AppLog.logW("VoiceAssistantService 方向盘语音识别跳过：未启用或缺少麦克风权限")
+                return
+            }
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceAssistantService::class.java)
+                        .setAction(ACTION_MEDIA_KEY_WAKE)
+                )
+            }.onFailure {
+                AppLog.logW("VoiceAssistantService 启动方向盘语音识别失败：${it.message}")
             }
         }
 

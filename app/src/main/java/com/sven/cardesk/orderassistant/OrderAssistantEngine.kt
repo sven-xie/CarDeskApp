@@ -5,7 +5,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
-import android.view.KeyEvent
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.data.DesktopPreferences
@@ -34,7 +33,7 @@ import kotlin.math.roundToInt
  * - 识别结果处理、自动收车 / 出车统一交给 [OrderResultManager]；
  *   ROI hash 缓存与校准交给 [OrderRoiHashManager]。
  * - 自动点击只出现在原助手同样自动化的流程中：行程开始时停止其他平台、行程结束时恢复它们、
- *   二次确认弹窗，以及显式“双击下一曲”的订单确认。
+ *   二次确认弹窗，以及显式“双击上一曲”的订单确认。
  */
 object OrderAssistantEngine : OrderAssistantHost {
 
@@ -95,9 +94,6 @@ object OrderAssistantEngine : OrderAssistantHost {
     private var running = false
     private var appContext: Context? = null
     private var preferences: DesktopPreferences? = null
-
-    private var lastMediaNextAt = 0L
-    private var mediaNextCount = 0
 
     // ---------------------------------------------------------------- OrderAssistantHost
 
@@ -614,35 +610,14 @@ object OrderAssistantEngine : OrderAssistantHost {
     }
 
     /**
-     * 媒体键路由。事件被助手消费时返回 true。
+     * 方向盘媒体键：短时间连续按两次“上一曲”自动确认当前订单。
+     * 双击判定与单击切歌转发由 [com.sven.cardesk.media.MediaKeyRouter] 统一处理。
      */
-    fun handleMediaKeyEvent(keyCode: Int, action: Int): Boolean {
-        if (!running || !isAssistantEnabled()) return false
-        if (driverWindows().isEmpty()) return false
-
-        when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                val window = resultManager.activeTripWindow() ?: return false
-                if (action == KeyEvent.ACTION_DOWN) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastMediaNextAt > 2_000L) {
-                        mediaNextCount = 1
-                        lastMediaNextAt = now
-                        window.showOrderAssistantTip("接单助手 · 再按一次自动确认订单", true)
-                    } else {
-                        mediaNextCount++
-                        lastMediaNextAt = now
-                        if (mediaNextCount >= 2) {
-                            mediaNextCount = 0
-                            AppLog.logI("OrderAssistantEngine 媒体键双击，自动确认当前订单")
-                            resultManager.autoConfirmCurrentOrder()
-                        }
-                    }
-                }
-                return true
-            }
-        }
-        return false
+    fun autoConfirmOrderByMediaKey() {
+        if (!running || !isAssistantEnabled()) return
+        if (driverWindows().isEmpty()) return
+        AppLog.logI("OrderAssistantEngine 方向盘连续上一曲，自动确认当前订单")
+        resultManager.autoConfirmCurrentOrder()
     }
 
     /**

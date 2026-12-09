@@ -31,6 +31,7 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.media.MediaKeyRouter
 import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -290,6 +291,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             VoiceQuickCommandUiBridge.handler = null
         }
         if (!privacyReady) return
+        MediaKeyRouter.stop()
         OrderAssistantEngine.stop()
         windowUi.release()
         monitorManager.release()
@@ -304,11 +306,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
             AppLog.logI("MainActivity 屏蔽 Home 键")
             return true
         }
-//        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-//            if (OrderAssistantEngine.handleMediaKeyEvent(event.keyCode, event.action)) {
-//                return true
-//            }
-//        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -461,6 +458,8 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     /** 权限门禁通过后才允许启动接单、语音、媒体和定时检测等常驻能力。 */
     private fun startFunctionalModules() {
         OrderAssistantEngine.start(this)
+        // 方向盘上下一曲按键：双击下一曲唤醒语音、双击上一曲确认订单，单击正常切歌。
+        MediaKeyRouter.start(this)
         // 语音助手为会员专属功能时，非会员不自动启动。
         if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(this)) {
             preferences.voiceAssistantEnabled = false

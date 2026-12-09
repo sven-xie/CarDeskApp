@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.70（上车欢迎语播报开关）
+> - 文档版本：v2.71（方向盘上下一曲双击快捷操作）
+>
+> **v2.71 变更记录**：新增蓝牙连接下的方向盘上下一曲按键路由。① 新增 `media/MediaKeyRouter`：通过反射注册系统隐藏接口 `MediaSessionManager#setOnMediaKeyListener`（新增 `SET_MEDIA_KEY_LISTENER` 权限及 privapp 白名单），并监听 `BluetoothAdapter` / `BluetoothA2dp` / `BluetoothHeadset` / ACL 广播；仅当蓝牙已连接（A2DP / HEADSET / HID_HOST / A2DP_SINK）时接管 `KEYCODE_MEDIA_NEXT` / `KEYCODE_MEDIA_PREVIOUS`，未连接或对应功能未开启时直接放行。② 400ms 内连续按两次“下一曲”调用 `VoiceAssistantService.startMediaKeyWake()`：无需唤醒词，播放“我在”后直接开始一轮语音识别；思考 / 播报中再次触发则废弃当前轮次重新开始。③ 400ms 内连续按两次“上一曲”调用 `OrderAssistantEngine.autoConfirmOrderByMediaKey()`，复用 `OrderResultManager.autoConfirmCurrentOrder()` 自动确认当前订单；触发后 600ms 内吞掉多余按键，避免三连击重复执行。④ 单击“下一曲 / 上一曲”先消费原按键，等待双击窗口结束后通过 `AudioManager.dispatchMediaKeyEvent` 转发给系统媒体会话，正常切歌；注入事件携带原始 `downTime`，监听端据此放行，避免被自身再次拦截形成循环。⑤ 删除 `OrderAssistantEngine.handleMediaKeyEvent` 及“双击下一曲确认订单”旧逻辑与 `MainActivity.dispatchKeyEvent` 中已注释的调用，改由 `MediaKeyRouter` 统一处理；`HiddenApiAccess` 增加 `android/media/session` 豁免。⑥ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；真机需确认车机蓝牙遥控按键实际以媒体键形式进入 `MediaSessionService`。
 >
 > **v2.70 变更记录**：接单助手设置页新增“播报上车欢迎语”开关，默认开启。① `DesktopPreferences` 新增 `orderAssistantWelcomeEnabled`（`order_assistant_welcome_enabled`，默认 `true`）。② `settings_section_order_assistant.xml` 在欢迎语编辑区上方新增 `orderAssistantWelcomeSwitch`，关闭后欢迎语内容仍保留，仅停止播报；总开关关闭时该开关与编辑按钮一起置灰，关闭欢迎语播报时编辑按钮同步置灰。③ `OrderResultManager` 在尾号页返回行程消费 `welcomePending` 时检查开关；关闭则不生成 `welcomeText`，并清除待播状态；25 秒延迟播报前再次检查开关，避免用户中途关闭后仍播放。④ 提示文案同步更新为“关闭上方开关后不播报”。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
