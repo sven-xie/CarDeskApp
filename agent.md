@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.66（移除乘客消息，尾号页连续识别与继续接单恢复）
+> - 文档版本：v2.67（行程页坐标缓存改用包名窗口比例）
+>
+> **v2.67 变更记录**：`OrderPageCoordinateCache` 的缓存比例不再根据当前窗口宽高实时计算，统一改用 `DesktopPreferences.windowWidthRatio(packageName)` 中按 APP 包名缓存的窗口宽度比例，key 继续包含包名 + 比例 + 动作。包名窗口比例变化时旧坐标失效：`onWindowSizeChanged` 对比新旧比例并清除旧 key，同时 `save/get` 时调用 `pruneOtherRatios` 清理同包名下其它比例的历史坐标，避免回调时机差异导致旧数据残留。APP 尚未缓存过包名窗口比例时使用固定 `w:default` 占位，不回退窗口宽高；等包名比例写入后自动切换并清理旧占位缓存。所有 `call_button` / `resume_listen` 坐标统一走该比例。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.66 变更记录**：① 删除语音助手“给乘客发消息”快捷指令及全部相关逻辑：移除消息指令解析、默认消息文案、消息按钮 / 输入框 / 发送按钮坐标缓存、消息页整页 OCR、消息文本注入、消息热词与设置页说明；`VoiceKeyboardInput` 与无障碍发送按钮相关改动同步回退。② 行程页整页巡检只保留两类结果：手机尾号输入页、结束订单 / 继续接单页。拨号器页面继续作为误判保护，不被识别为尾号页。③ 手机尾号页命中后主动触发语音识别，改为 60 秒连续识别窗口：单次 ASR 没有提取到四位有效数字（空白 / 静音 / 提示音回声 / 识别失败）时在 60 秒内自动重新开麦；一旦识别到最后四位有效数字立即停止，并交给接单助手点击数字键盘输入。每次重试会按剩余时间设置看门狗，避免超过总窗口。④ 结束订单页：整页 OCR 识别“继续接单 / 继续听单 / 继续出车 / 开始听单 / 开始接单”等按钮，缓存百分比坐标与识别时间；语音“完成行程 / 结束行程”命中后优先直接点击该缓存按钮恢复听单，点击后再触发底部 OCR 校验；未识别到结束页时仍走原有“点击行程主按钮 + 延迟 OCR 恢复听单”流程。⑤ 按钮坐标缓存继续按 driver App 包名 + 窗口宽高比持久化，宽高比变化清除旧坐标。⑥ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

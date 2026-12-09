@@ -71,13 +71,20 @@ internal class OrderResultManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeTripPackage = AtomicReference<String?>(null)
 
-    /** 按钮坐标按“包名 + 窗口宽高比 + 动作”持久化到 SharedPreferences。 */
+    /** 按钮坐标按“包名 + 包名窗口比例 + 动作”持久化到 SharedPreferences。 */
     private var pageCoordinateCache: OrderPageCoordinateCache? = null
 
     private fun coordinateCache(): OrderPageCoordinateCache? {
         pageCoordinateCache?.let { return it }
         val context = host.assistantContext ?: return null
         return OrderPageCoordinateCache(context).also { pageCoordinateCache = it }
+    }
+
+    private fun coordinateRatioKey(
+        window: OrderAssistantWindow,
+        state: OrderWindowState
+    ): String {
+        return coordinateCache()?.currentRatioKey(state.packageName) ?: "w:default"
     }
 
     private fun saveCoordinate(
@@ -87,7 +94,7 @@ internal class OrderResultManager(
         x: Float,
         y: Float
     ) {
-        val ratio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        val ratio = coordinateRatioKey(window, state)
         synchronized(state) {
             if (state.coordinateRatioKey != ratio) {
                 state.coordinateRatioKey = ratio
@@ -108,7 +115,7 @@ internal class OrderResultManager(
         window: OrderAssistantWindow,
         state: OrderWindowState
     ): OrderPageCoordinateCache.PagePoint? {
-        val ratio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        val ratio = coordinateRatioKey(window, state)
         synchronized(state) {
             if (state.coordinateRatioKey.isEmpty()) {
                 state.coordinateRatioKey = ratio
@@ -159,7 +166,7 @@ internal class OrderResultManager(
     /**
      * 窗口从窗口板移除时调用。
      *
-     * 按钮坐标按“包名 + 宽高比”持久化，窗口暂时移除不清除；只有宽高比变化时才清除。
+     * 按钮坐标按“包名 + 包名窗口比例”持久化，窗口暂时移除不清除；只有比例变化时才清除。
      */
     fun onWindowDestroyed(window: OrderAssistantWindow) = Unit
 
@@ -173,8 +180,8 @@ internal class OrderResultManager(
         AppLog.logI(
             "OrderResultManager 窗口尺寸变化，重置订单状态 pkg=${window.orderPackageName}"
         )
-        // 缓存绑定“包名 + 宽高比”：宽高比真正变化时清除旧坐标，重新学习。
-        val newRatio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        // 缓存绑定“包名 + 包名窗口比例”：比例变化时清除旧坐标，重新学习。
+        val newRatio = coordinateRatioKey(window, state)
         val oldRatio = synchronized(state) { state.coordinateRatioKey }
         if (oldRatio.isNotEmpty() && oldRatio != newRatio) {
             coordinateCache()?.clear(state.packageName, oldRatio)
