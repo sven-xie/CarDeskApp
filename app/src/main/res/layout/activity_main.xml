@@ -74,7 +74,7 @@
 
     <FrameLayout
         android:id="@+id/dockRestore"
-        android:layout_width="15dp"
+        android:layout_width="20dp"
         android:layout_height="56dp"
         android:layout_gravity="start|center_vertical"
         android:alpha="0.9"

@@ -413,7 +413,7 @@
     <string name="settings_top_bar_background_alpha_value">%1$d%%</string>
     <string name="settings_top_bar_background_hint">默认无背景色，背景透明度默认 25%；选择颜色后可拖动透明度调整。</string>
     <string name="settings_about">关于</string>
-    <string name="settings_version_edition">版本 %1$s · 普通版</string>
+    <string name="settings_version_edition">版本 %1$s </string>
     <string name="settings_test_server">测试服务器</string>
     <string name="settings_test_server_summary">仅调试版本可用，设置后重启 APP 生效</string>
     <string name="settings_test_server_empty">未设置（使用正式服务器）</string>
