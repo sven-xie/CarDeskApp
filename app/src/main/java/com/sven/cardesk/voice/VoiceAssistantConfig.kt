@@ -23,6 +23,13 @@ object VoiceAssistantConfig {
     const val COMMAND_START_MUTE_MS = 10_000
     const val COMMAND_END_MUTE_MS = 1000
 
+    /** 手机尾号页由接单助手自动触发时，允许司机等待更久再报四位尾号。 */
+    const val PHONE_TAIL_START_MUTE_MS = 60_000
+
+    /** 尾号页总识别窗口：没有拿到四位有效数字就持续重试，直到 60 秒结束。 */
+    const val PHONE_TAIL_TOTAL_TIMEOUT_MS = 60_000L
+    const val PHONE_TAIL_RETRY_DELAY_MS = 300L
+
     /** 指令识别的兜底超时，避免 SDK 不回调时一直占用麦克风。 */
     const val COMMAND_WATCHDOG_MS = 25_000L
 

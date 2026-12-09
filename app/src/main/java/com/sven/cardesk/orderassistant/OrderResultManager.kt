@@ -13,8 +13,8 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.OrderAssistantNewOrderWarnEvent
 import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.voice.VoiceAssistantService
 import org.greenrobot.eventbus.EventBus
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -71,19 +71,69 @@ internal class OrderResultManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeTripPackage = AtomicReference<String?>(null)
 
-    /** 每个窗口 + APP 分别保存学习到的“打乘客电话”位置。 */
-    private data class CallButtonKey(
-        val window: OrderAssistantWindow,
-        val packageName: String
-    )
+    /** 按钮坐标按“包名 + 窗口宽高比 + 动作”持久化到 SharedPreferences。 */
+    private var pageCoordinateCache: OrderPageCoordinateCache? = null
 
-    private data class CachedCallButton(
-        val x: Float,
-        val y: Float,
-        val cachedAt: Long
-    )
+    private fun coordinateCache(): OrderPageCoordinateCache? {
+        pageCoordinateCache?.let { return it }
+        val context = host.assistantContext ?: return null
+        return OrderPageCoordinateCache(context).also { pageCoordinateCache = it }
+    }
 
-    private val callButtonCache = ConcurrentHashMap<CallButtonKey, CachedCallButton>()
+    private fun saveCoordinate(
+        action: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        x: Float,
+        y: Float
+    ) {
+        val ratio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        synchronized(state) {
+            if (state.coordinateRatioKey != ratio) {
+                state.coordinateRatioKey = ratio
+            }
+        }
+        coordinateCache()?.save(
+            action,
+            state.packageName,
+            window.orderWidth,
+            window.orderHeight,
+            x,
+            y
+        )
+    }
+
+    private fun getCoordinate(
+        action: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState
+    ): OrderPageCoordinateCache.PagePoint? {
+        val ratio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        synchronized(state) {
+            if (state.coordinateRatioKey.isEmpty()) {
+                state.coordinateRatioKey = ratio
+            }
+        }
+        return coordinateCache()?.get(
+            action,
+            state.packageName,
+            window.orderWidth,
+            window.orderHeight
+        )
+    }
+
+    private fun removeCoordinate(
+        action: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState
+    ) {
+        coordinateCache()?.remove(
+            action,
+            state.packageName,
+            window.orderWidth,
+            window.orderHeight
+        )
+    }
 
     /** 串行查询顶层 Activity；避免在主线程 / OCR 线程阻塞 Binder。 */
     private val dialCheckExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -106,10 +156,12 @@ internal class OrderResultManager(
         activeTripPackage.compareAndSet(packageName, null)
     }
 
-    /** 窗口从窗口板移除时调用：该窗口的所有 APP 打电话位置都失效。 */
-    fun onWindowDestroyed(window: OrderAssistantWindow) {
-        callButtonCache.keys.removeIf { it.window === window }
-    }
+    /**
+     * 窗口从窗口板移除时调用。
+     *
+     * 按钮坐标按“包名 + 宽高比”持久化，窗口暂时移除不清除；只有宽高比变化时才清除。
+     */
+    fun onWindowDestroyed(window: OrderAssistantWindow) = Unit
 
     /**
      * 窗口尺寸变化后重置该窗口的订单状态。
@@ -121,7 +173,14 @@ internal class OrderResultManager(
         AppLog.logI(
             "OrderResultManager 窗口尺寸变化，重置订单状态 pkg=${window.orderPackageName}"
         )
+        // 缓存绑定“包名 + 宽高比”：宽高比真正变化时清除旧坐标，重新学习。
+        val newRatio = OrderPageCoordinateCache.ratioKey(window.orderWidth, window.orderHeight)
+        val oldRatio = synchronized(state) { state.coordinateRatioKey }
+        if (oldRatio.isNotEmpty() && oldRatio != newRatio) {
+            coordinateCache()?.clear(state.packageName, oldRatio)
+        }
         synchronized(state) {
+            state.coordinateRatioKey = newRatio
             state.type = OrderTypes.TYPE_NONE
             state.fromType = OrderTypes.FROM_BOTTOM
             state.mainText = ""
@@ -140,8 +199,12 @@ internal class OrderResultManager(
             // 窗口尺寸变化后旧坐标不再可靠，重新学习“打乘客电话”位置。
             state.dialLearnTouchAt = 0L
             state.dialCallRequestAt = 0L
+            state.phoneTailListeningAt = 0L
+            state.lastTripPageStateHash = -1f
+            state.lastTripPageStateAt = 0L
+            state.endPageDetectedAt = 0L
+            state.endPageResumeRect = Rect()
         }
-        callButtonCache.keys.removeIf { it.window === window }
         updateStatusBar(window, state)
     }
 
@@ -158,6 +221,10 @@ internal class OrderResultManager(
             synchronized(state) {
                 state.dialCallRequestAt = 0L
                 state.dialLearnTouchAt = 0L
+                state.phoneTailListeningAt = 0L
+                state.lastTripPageStateHash = -1f
+                state.lastTripPageStateAt = 0L
+                state.endPageDetectedAt = 0L
             }
         }
     }
@@ -204,6 +271,10 @@ internal class OrderResultManager(
         return when {
             isVoicePhoneTail -> dealWithVoicePhoneTailOcr(
                 window, state, groups, width, height, entry.phoneDigits
+            )
+
+            OrderTypes.isTripPageState(entry.fromType) -> dealWithTripPageStateOcr(
+                packageName, window, state, groups, width, height
             )
 
             OrderTypes.isAgainCheck(entry.fromType) -> dealWithAgainCheckOcr(
@@ -324,6 +395,120 @@ internal class OrderResultManager(
     }
 
     /**
+     * 行程中底部变化后的整页状态巡检。
+     *
+     * 行程开始 / 到达终点后，平台可能跳到手机尾号页或结束订单 / 继续接单页。
+     * 这里既用整页 OCR 更新底部订单状态，也识别两类可以自动化的页面：
+     * - 手机尾号页 + 数字键盘：立即触发语音识别，等待司机报出四位尾号；
+     * - 结束订单页：缓存“继续听单 / 继续接单 / 继续出车”等按钮坐标。
+     */
+    private fun dealWithTripPageStateOcr(
+        packageName: String,
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        groups: List<OrderTextGroup>,
+        width: Int,
+        height: Int
+    ): Boolean {
+        var handled = false
+        val expect = synchronized(state) { activeExpect(state) }
+        val result = OrderTextRules.classify(
+            packageName,
+            groups,
+            width,
+            height,
+            width,
+            height,
+            expect,
+            OrderTypes.FROM_TRIP_PAGE_STATE
+        )
+        if (result != null) {
+            handleClassification(window, state, result)
+            handled = true
+        }
+
+        // 系统拨号器也有数字键盘和“电话 / 号码”等文字，不能把它当成尾号页。
+        val onDialerPage = OrderAccessibilityService.instance
+            ?.isDialerPage(window.orderDisplayId) == true
+
+        // 自动巡检比语音显式报数更保守：必须有明确“尾号 / 手机号”，
+        // 且至少识别到 4 个真实数字按键，才认为页面是尾号输入页。
+        val prompt = OrderTextRules.classifyPhoneTailPrompt(
+            groups,
+            requireTailKeyword = true
+        )
+        val keypad = OrderTextRules.locateNumericKeypad(
+            groups,
+            width,
+            height,
+            minDetectedKeys = 4
+        )
+        if (prompt != null && !keypad.isNullOrEmpty() && !onDialerPage) {
+            triggerPhoneTailVoice(window, state, prompt, keypad)
+            handled = true
+        }
+
+        if (result == null) {
+            // 结束订单页面：缓存“继续听单 / 继续接单 / 继续出车 / 开始听单”等按钮，
+            // 语音“结束行程”可直接点击，无需每次重新 OCR。
+            val resume = OrderTextRules.classifyResumeListen(groups, width, height)
+            if (resume != null) {
+                synchronized(state) {
+                    state.endPageDetectedAt = SystemClock.uptimeMillis()
+                    state.endPageResumeRect = Rect(resume.rect)
+                }
+                saveCoordinate(
+                    OrderPageCoordinateCache.ACTION_RESUME_LISTEN,
+                    window,
+                    state,
+                    resume.rect.centerX().toFloat(),
+                    resume.rect.centerY().toFloat()
+                )
+                window.showOrderAssistantTip("接单助手 · 识别到结束订单页面", false)
+                AppLog.logI(
+                    "OrderAssistant 识别到结束订单页面 pkg=${window.orderPackageName} " +
+                            "text=${resume.text} rect=${resume.rect}"
+                )
+                handled = true
+            }
+        }
+        return handled
+    }
+
+    /**
+     * 手机尾号页命中后直达语音助手，不再要求用户先说唤醒词。
+     * 尾号页和键盘坐标同时缓存，语音识别期间页面即使变化也能使用缓存按键位置。
+     */
+    private fun triggerPhoneTailVoice(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        prompt: PhoneTailPrompt,
+        keypad: Map<Char, Rect>
+    ) {
+        val now = SystemClock.uptimeMillis()
+        val lastAt = synchronized(state) { state.phoneTailListeningAt }
+        if (now - lastAt < PHONE_TAIL_TRIGGER_COOLDOWN_MS) return
+        val context = host.assistantContext ?: return
+        if (host.assistantPreferences?.voiceAssistantEnabled != true) {
+            window.showOrderAssistantTip("接单助手 · 识别到手机尾号页，请开启语音助手", true)
+            return
+        }
+        synchronized(state) {
+            state.phoneTailListeningAt = now
+            state.numericKeypadCache = keypad.toMap()
+            state.numericKeypadFront = prompt.direction == PhoneTailDirection.FRONT
+        }
+        MyMediaTTSHelper.stopNewOrderAlarm()
+        val label = if (prompt.direction == PhoneTailDirection.FRONT) "前" else "后"
+        window.showOrderAssistantTip("接单助手 · 请说手机尾号${label}两位", true)
+        AppLog.logI(
+            "OrderAssistant 识别到手机尾号页，触发语音识别 " +
+                    "pkg=${window.orderPackageName} prompt=${prompt.text} direction=${prompt.direction}"
+        )
+        VoiceAssistantService.startPhoneTailListening(context)
+    }
+
+    /**
      * 语音“打乘客电话”。
      *
      * 点击学习到的位置后延迟 2 秒读取当前最上层 Activity：只有确认是拨号 /
@@ -334,7 +519,11 @@ internal class OrderResultManager(
         val window = activeTripWindow() ?: return "当前没有正在行程中的订单"
         val state = host.stateOf(window) ?: return "当前没有正在行程中的订单"
         val type = synchronized(state) { state.type }
-        val cached = callButtonCache[CallButtonKey(window, state.packageName)]
+        val cached = getCoordinate(
+            OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+            window,
+            state
+        )
         if (type != OrderTypes.TYPE_START_NEW_ORDER &&
             type != OrderTypes.TYPE_ARRIVE_END
         ) {
@@ -350,8 +539,8 @@ internal class OrderResultManager(
         val context = host.assistantContext ?: return "桌面未就绪，请先打开车小伴"
         val widthPx = window.orderWidth.toFloat().coerceAtLeast(1f)
         val heightPx = window.orderHeight.toFloat().coerceAtLeast(1f)
-        val clickX = cached.x.coerceIn(1f, widthPx - 1f)
-        val clickY = cached.y.coerceIn(1f, heightPx - 1f)
+        val clickX = (cached.xRatio * widthPx).coerceIn(1f, widthPx - 1f)
+        val clickY = (cached.yRatio * heightPx).coerceIn(1f, heightPx - 1f)
         val displayId = window.orderDisplayId
         val requestToken = SystemClock.uptimeMillis()
         synchronized(state) {
@@ -361,7 +550,7 @@ internal class OrderResultManager(
         window.showOrderAssistantTip("接单助手 · 正在拨打乘客电话", true)
         AppLog.logI(
             "OrderAssistant 语音打乘客电话 pkg=${window.orderPackageName} " +
-                    "x=$clickX y=$clickY cachedAt=${cached.cachedAt} type=$type"
+                    "x=$clickX y=$clickY xRatio=${cached.xRatio} yRatio=${cached.yRatio} type=$type"
         )
         dialCheckExecutor.execute {
             // 用户可能已经手动打开了拨号页，此时不要再点缓存位置。
@@ -383,8 +572,10 @@ internal class OrderResultManager(
                                 if (OrderPhonePageDetector.isPhoneActivity(topAfter)) {
                                     triggerDialCall(window, state, topAfter)
                                 } else {
-                                    callButtonCache.remove(
-                                        CallButtonKey(window, state.packageName)
+                                    removeCoordinate(
+                                        OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+                                        window,
+                                        state
                                     )
                                     window.showOrderAssistantTip(
                                         "接单助手 · 未跳转到电话页面，已清除打电话位置",
@@ -442,8 +633,13 @@ internal class OrderResultManager(
                     if (!host.isAssistantActive() || host.stateOf(window) !== state) return@post
                     if (synchronized(state) { state.dialLearnTouchAt } != now) return@post
                     if (OrderPhonePageDetector.isPhoneActivity(topActivity)) {
-                        callButtonCache[CallButtonKey(window, state.packageName)] =
-                            CachedCallButton(x, y, System.currentTimeMillis())
+                        saveCoordinate(
+                            OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+                            window,
+                            state,
+                            x,
+                            y
+                        )
                         window.showOrderAssistantTip(
                             "接单助手 · 已记录打乘客电话位置",
                             false
@@ -453,9 +649,18 @@ internal class OrderResultManager(
                                     "x=$x y=$y top=$topActivity"
                         )
                     } else {
-                        val removed = callButtonCache.remove(
-                            CallButtonKey(window, state.packageName)
+                        val removed = getCoordinate(
+                            OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+                            window,
+                            state
                         ) != null
+                        if (removed) {
+                            removeCoordinate(
+                                OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+                                window,
+                                state
+                            )
+                        }
                         if (removed) {
                             window.showOrderAssistantTip(
                                 "接单助手 · 未跳转到电话页面，已清除打电话位置",
@@ -519,8 +724,13 @@ internal class OrderResultManager(
         }
         if (learnX < 0f || learnY < 0f) return
         val packageName = state.packageName
-        callButtonCache[CallButtonKey(window, packageName)] =
-            CachedCallButton(learnX, learnY, System.currentTimeMillis())
+        saveCoordinate(
+            OrderPageCoordinateCache.ACTION_CALL_BUTTON,
+            window,
+            state,
+            learnX,
+            learnY
+        )
         window.showOrderAssistantTip("接单助手 · 已记录打乘客电话位置", false)
         AppLog.logI(
             "OrderAssistant 前台变化确认电话页面，学习打电话位置 " +
@@ -605,6 +815,17 @@ internal class OrderResultManager(
             "OrderAssistant OCR resumeListen pkg=${window.orderPackageName} " +
                     "text=${result.text} rect=${result.rect}"
         )
+        synchronized(state) {
+            state.endPageDetectedAt = SystemClock.uptimeMillis()
+            state.endPageResumeRect = Rect(result.rect)
+        }
+        saveCoordinate(
+            OrderPageCoordinateCache.ACTION_RESUME_LISTEN,
+            window,
+            state,
+            result.rect.centerX().toFloat(),
+            result.rect.centerY().toFloat()
+        )
         window.showOrderAssistantTip("接单助手 · 正在恢复听单", true)
         clickPoint(
             window,
@@ -645,6 +866,9 @@ internal class OrderResultManager(
             return false
         }
         if (result == null) {
+            // 底部没有识别到订单状态，且当前仍处于行程中：页面可能已经跳到
+            // 手机尾号 / 结束订单等页面，再发起一次整页状态识别。
+            maybeScheduleTripPageState(window, state, hashResult)
             // 特别处理滴滴约车是新订单弹窗的样式，可以在底部状态变化之前；快速收车
             return maybeHandleDidiIncomingOrder(
                 window,
@@ -678,6 +902,42 @@ internal class OrderResultManager(
         }
         handleClassification(window, state, result)
         return true
+    }
+
+    /**
+     * 底部 OCR 返回 type=-1 且仍在行程中时，按底部 hash 去重后发起整页状态巡检。
+     * 底部重试使用同一 hash，不会每隔 500ms 重复整页 OCR。
+     */
+    private fun maybeScheduleTripPageState(
+        window: OrderAssistantWindow,
+        state: OrderWindowState,
+        hashResult: OrderOcrHelper.RoiHashResult
+    ) {
+        val type = synchronized(state) { state.type }
+        if (type != OrderTypes.TYPE_START_NEW_ORDER &&
+            type != OrderTypes.TYPE_ARRIVE_END
+        ) {
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val shouldScan = synchronized(state) {
+            val changed = state.lastTripPageStateHash < 0f ||
+                    abs(state.lastTripPageStateHash - hashResult.hash) > 0f
+            val expired = now - state.lastTripPageStateAt >= TRIP_PAGE_STATE_MIN_INTERVAL_MS
+            if (changed || expired) {
+                state.lastTripPageStateHash = hashResult.hash
+                state.lastTripPageStateAt = now
+                true
+            } else {
+                false
+            }
+        }
+        if (!shouldScan) return
+        AppLog.logI(
+            "OrderAssistant 底部 type=-1，发起整页状态巡检 " +
+                    "pkg=${window.orderPackageName} hash=${hashResult.hash}"
+        )
+        host.enqueueOcrEvent(window, state, OrderTypes.FROM_TRIP_PAGE_STATE)
     }
 
     /**
@@ -797,6 +1057,11 @@ internal class OrderResultManager(
                 OrderTypes.TYPE_ARRIVE_END -> {
                     state.pendingEndType = OrderTypes.TYPE_NONE
                     state.pendingEndAt = 0L
+                    // 只有状态真正切换到行程中时，之前的结束订单页缓存才失效。
+                    if (typeChanged) {
+                        state.endPageDetectedAt = 0L
+                        state.endPageResumeRect = Rect()
+                    }
                     val previousActive = activeTripPackage.get()
                     activeTripPackage.set(packageName)
                     if (previousActive != packageName) {
@@ -929,9 +1194,41 @@ internal class OrderResultManager(
     fun endTripAndResumeListening(): Int {
         if (!host.isAssistantActive()) return 0
         var count = 0
+        val now = SystemClock.uptimeMillis()
         for (window in host.driverWindows()) {
             if (host.isDisabled(window)) continue
             val state = host.stateOf(window) ?: continue
+            val endPageAt = synchronized(state) { state.endPageDetectedAt }
+            if (endPageAt > 0L && now - endPageAt <= END_PAGE_CACHE_VALID_MS) {
+                val point = getCoordinate(
+                    OrderPageCoordinateCache.ACTION_RESUME_LISTEN,
+                    window,
+                    state
+                )
+                if (point != null) {
+                    val widthPx = window.orderWidth.toFloat().coerceAtLeast(1f)
+                    val heightPx = window.orderHeight.toFloat().coerceAtLeast(1f)
+                    window.orderTap(
+                        (point.xRatio * widthPx).coerceIn(1f, widthPx - 1f),
+                        (point.yRatio * heightPx).coerceIn(1f, heightPx - 1f)
+                    )
+                    synchronized(state) { state.endPageDetectedAt = 0L }
+                    window.showOrderAssistantTip("接单助手 · 正在恢复听单", true)
+                    AppLog.logI(
+                        "OrderAssistant 结束订单页直接点击恢复听单 " +
+                                "pkg=${window.orderPackageName} xRatio=${point.xRatio} " +
+                                "yRatio=${point.yRatio}"
+                    )
+                    host.enqueueOcrEvent(
+                        window,
+                        state,
+                        OrderTypes.FROM_BOTTOM,
+                        delayMs = 800L
+                    )
+                    count++
+                    continue
+                }
+            }
             val type = synchronized(state) { state.type }
             if (type != OrderTypes.TYPE_START_NEW_ORDER &&
                 type != OrderTypes.TYPE_ARRIVE_END
@@ -1284,6 +1581,15 @@ internal class OrderResultManager(
 
         /** 语音尾号输入时，两次按键之间的间隔。 */
         private const val VOICE_PHONE_KEY_DELAY_MS = 350L
+
+        /** 结束订单页识别结果的有效期；期间“结束行程”可直接点击继续听单按钮。 */
+        private const val END_PAGE_CACHE_VALID_MS = 15_000L
+
+        /** 同一底部 hash 不重复整页巡检；超时后允许再看一次。 */
+        private const val TRIP_PAGE_STATE_MIN_INTERVAL_MS = 3_000L
+
+        /** 同一手机尾号页短时间内只触发一次语音识别，避免 OCR 抖动反复开麦。 */
+        private const val PHONE_TAIL_TRIGGER_COOLDOWN_MS = 15_000L
 
         /** 语音结束行程后检查“继续接单 / 继续听单”按钮的时间点。 */
         val RESUME_LISTEN_DELAYS_MS = longArrayOf(1_200L, 2_600L, 4_200L, 6_000L)

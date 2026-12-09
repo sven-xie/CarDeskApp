@@ -51,7 +51,7 @@ object OrderTextRules {
     /** 手机尾号页关键字。规则库沿用 MyRobotOrderRuleBean 中 type=1 的配置。 */
     private const val PHONE_RULE_TYPE = 1
     private val phoneRuleTexts by lazy { ruleKeywords(PHONE_RULE_TYPE) }
-    private val phoneKeywordTexts = listOf("手机", "尾号", "电话")
+    private val phoneKeywordTexts = listOf("手机号", "手机尾号", "电话号码")
 
     /** 仅保留中文，与原实现的关键字处理函数一致。 */
     private fun chineseOnly(text: String): String =
@@ -82,7 +82,8 @@ object OrderTextRules {
         "结來" to "结束",
         "目动" to "自动",
         "日动" to "自动",
-        "白动" to "自动"
+        "白动" to "自动",
+        "输人" to "输入"
     )
 
     private val singleTypoMap = linkedMapOf(
@@ -431,12 +432,27 @@ object OrderTextRules {
     }
 
     /**
+     * 自动巡检时的强关键字：必须明确出现“尾号 / 手机号”，
+     * 避免行程页上的“联系乘客 / 电话”按钮被误判成尾号输入页。
+     */
+    private fun isStrongPhoneTailText(text: String): Boolean {
+        val raw = chineseOnly(text)
+        return raw.contains("手机尾号") || raw.contains("手机号")
+    }
+
+    /**
      * 识别手机尾号提示页：查找“手机 / 尾号”等关键字，并判断需要输入前两位还是后两位。
      *
      * 大多数平台使用“手机号后四位”，因此找不到明确的“前 / 后”时默认取后两位。
      */
-    fun classifyPhoneTailPrompt(groups: List<OrderTextGroup>): PhoneTailPrompt? {
-        val promptGroups = groups.filter { isPhonePromptText(it.text) }
+    fun classifyPhoneTailPrompt(
+        groups: List<OrderTextGroup>,
+        requireTailKeyword: Boolean = false
+    ): PhoneTailPrompt? {
+        val promptGroups = groups.filter { group ->
+            isPhonePromptText(group.text) &&
+                    (!requireTailKeyword || isStrongPhoneTailText(group.text))
+        }
         if (promptGroups.isEmpty()) return null
         val promptText = promptGroups.joinToString(" ") { it.text }
         val direction = detectPhoneDirection(promptText) ?: run {
@@ -471,7 +487,8 @@ object OrderTextRules {
     fun locateNumericKeypad(
         groups: List<OrderTextGroup>,
         width: Int,
-        height: Int
+        height: Int,
+        minDetectedKeys: Int = 1
     ): Map<Char, Rect>? {
         if (width <= 0 || height <= 0) return null
         data class Candidate(val digit: Char, val rect: Rect)
@@ -512,6 +529,9 @@ object OrderTextRules {
             }
         }
         if (best.isEmpty()) return null
+        // 自动巡检时要求至少识别到多个真实按键，避免页面上的价格 / 时间等零散数字
+        // 被推算成一个并不存在的数字键盘。
+        if (best.size < minDetectedKeys.coerceAtLeast(1)) return null
 
         val known = best.values.toList()
         val avgWidth = known.map { it.rect.width() }.average().toFloat()
@@ -549,6 +569,7 @@ object OrderTextRules {
             val sorted = values.sorted()
             return sorted[sorted.size / 2]
         }
+
         val originX = median(known.map {
             it.rect.centerX() - columnOf(it.digit) * finalColumnPitch
         })

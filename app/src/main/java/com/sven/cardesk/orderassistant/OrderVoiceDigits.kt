@@ -51,4 +51,20 @@ object OrderVoiceDigits {
         if (runs.sumOf { it.length } != 4) return null
         return runs.lastOrNull { it.length == 4 }
     }
+
+    /**
+     * 手机尾号页专用提取：允许用户说“后四位 1234 / 尾号 1234”，
+     * 只要句子里存在连续四位数字就取最后一组，不再要求全句数字恰好四位。
+     */
+    fun extractTailDigits(text: String): String? {
+        if (text.isBlank()) return null
+        val normalized = buildString(text.length) {
+            for (ch in text) {
+                append(chineseDigits[ch] ?: ch)
+            }
+        }
+        val compact = normalized.replace(Regex("(?<=\\d)\\s+(?=\\d)"), "")
+        val runs = Regex("\\d+").findAll(compact).map { it.value }.toList()
+        return runs.lastOrNull { it.length == 4 }
+    }
 }

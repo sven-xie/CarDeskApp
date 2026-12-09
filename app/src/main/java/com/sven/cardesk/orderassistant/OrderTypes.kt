@@ -34,6 +34,9 @@ object OrderTypes {
     /** 语音报出连续四位数字后，整页识别手机尾号输入页与数字键盘。 */
     const val FROM_VOICE_PHONE_TAIL = 7
 
+    /** 行程中底部 type=-1 后的整页状态巡检：手机尾号页、继续接单页等。 */
+    const val FROM_TRIP_PAGE_STATE = 8
+
     const val PACKAGE_UCAR = "com.szzc.ucar.ptdriver"
     const val PACKAGE_DIDI = "com.sdu.didi.gsui"
     const val PACKAGE_WANSHUN = "com.wsecar.wsjcsj"
@@ -135,6 +138,9 @@ object OrderTypes {
 
     fun isVoicePhoneTail(fromType: Int): Boolean =
         fromType % 10 == FROM_VOICE_PHONE_TAIL
+
+    fun isTripPageState(fromType: Int): Boolean =
+        fromType % 10 == FROM_TRIP_PAGE_STATE
 
     fun typeTitle(type: Int): String = when (type) {
         TYPE_ARRIVE_END -> "到达终点"
@@ -259,7 +265,8 @@ data class OcrEventEntry(
         get() = OrderTypes.isCaptureWhole(fromType) ||
                 OrderTypes.isAgainCheck(fromType) ||
                 OrderTypes.isResumeListen(fromType) ||
-                OrderTypes.isVoicePhoneTail(fromType)
+                OrderTypes.isVoicePhoneTail(fromType) ||
+                OrderTypes.isTripPageState(fromType)
 }
 
 data class OrderWindowState(
@@ -317,6 +324,16 @@ data class OrderWindowState(
     var dialLearnTouchAt: Long = 0L,
     /** 语音“打乘客电话”请求序号，防止旧检查覆盖新请求。 */
     var dialCallRequestAt: Long = 0L,
+    /** 已触发手机尾号语音识别的防重时间，避免同一页面连续触发 ASR。 */
+    var phoneTailListeningAt: Long = 0L,
+    /** 当前窗口宽高比键；变化时清除该宽高比下持久化的按钮坐标。 */
+    var coordinateRatioKey: String = "",
+    /** 底部 OCR 返回 type=-1 后触发整页巡检的去重 hash / 时间。 */
+    var lastTripPageStateHash: Float = -1f,
+    var lastTripPageStateAt: Long = 0L,
+    /** 结束订单页面识别时间；期间“结束行程”指令可直接点击继续听单按钮。 */
+    var endPageDetectedAt: Long = 0L,
+    var endPageResumeRect: Rect = Rect(),
 ) : BaseBean() {
     init {
         isDriverApp = OrderTypes.isDriverApp(packageName)

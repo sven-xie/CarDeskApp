@@ -31,6 +31,7 @@ import com.sven.cardesk.core.transport.TransportArrivalDialog
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.orderassistant.MyMediaTTSHelper
+import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.ui.MainActivity
 import com.sven.cardesk.voice.tts.SystemTtsSupport
 import com.sven.cardesk.voice.tts.TtsPackagePrompter
@@ -107,6 +108,17 @@ class VoiceAssistantService : Service() {
     /** “我在”播报卡住时的兜底，避免服务一直停在 WAKING。 */
     private var wakeTtsWatchdog: Runnable? = null
 
+    /** 接单助手识别到手机尾号页后直接开启的连续识别，不经过唤醒词。 */
+    private var phoneTailCommandMode = false
+
+    /** 尾号页连续识别截止时间（elapsedRealtime）；到点仍未拿到四位数字就结束。 */
+    private var phoneTailDeadlineAt = 0L
+
+    private fun resetPhoneTailMode() {
+        phoneTailCommandMode = false
+        phoneTailDeadlineAt = 0L
+    }
+
     /** 设备没有可用 TTS 引擎时只提示一次。 */
     private var ttsMissingNotified = false
     private var ttsPackageToastNotified = false
@@ -117,6 +129,13 @@ class VoiceAssistantService : Service() {
 
     private val commandSessionConfig = VoiceAsrConfig(
         startMuteMs = VoiceAssistantConfig.COMMAND_START_MUTE_MS,
+        endMuteMs = VoiceAssistantConfig.COMMAND_END_MUTE_MS,
+        punctuation = true
+    )
+
+    /** 手机尾号页自动触发时等待更久，给司机留出安全停车、看手机的时间。 */
+    private val phoneTailSessionConfig = VoiceAsrConfig(
+        startMuteMs = VoiceAssistantConfig.PHONE_TAIL_START_MUTE_MS,
         endMuteMs = VoiceAssistantConfig.COMMAND_END_MUTE_MS,
         punctuation = true
     )
@@ -157,6 +176,10 @@ class VoiceAssistantService : Service() {
             tts.init()
             return START_STICKY
         }
+        if (intent?.action == ACTION_PHONE_TAIL) {
+            startPhoneTailCommand()
+            return START_STICKY
+        }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
             AppLog.logW("VoiceAssistantService 未启用或缺少麦克风权限，停止服务")
             stopSelf()
@@ -183,6 +206,7 @@ class VoiceAssistantService : Service() {
             stopSelf()
             return
         }
+        resetPhoneTailMode()
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         startRunnable = null
         aiJob?.cancel()
@@ -206,6 +230,7 @@ class VoiceAssistantService : Service() {
 
     override fun onDestroy() {
         AppLog.logI("VoiceAssistantService 销毁")
+        resetPhoneTailMode()
         VoiceAssistantBus.removeMicBusyListener(micBusyListener)
         mainHandler.removeCallbacksAndMessages(null)
         aiJob?.cancel()
@@ -340,6 +365,54 @@ class VoiceAssistantService : Service() {
         }, 500)
     }
 
+    /**
+     * 接单助手识别到手机尾号输入页后直接开始一次指令识别。
+     *
+     * 与正常唤醒的区别：
+     * - 不播放“我在”，改为提示司机报出尾号；
+     * - 识别结果不进入快捷指令 / 大模型，直接交给接单助手点击数字键盘输入尾号；
+     * - 结束后照常恢复本地唤醒。
+     */
+    private fun startPhoneTailCommand() {
+        if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) return
+        if (!canListen()) return
+        if (state == State.WAKING || state == State.COMMAND) return
+        AppLog.logI("VoiceAssistantService 接单助手请求手机尾号识别")
+        startRunnable?.let { mainHandler.removeCallbacks(it) }
+        startRunnable = null
+        aiJob?.cancel()
+        aiJob = null
+        commandEngine.stop()
+        cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        restoreLocalAudioAfterAsr()
+        resultRunnable?.let { mainHandler.removeCallbacks(it) }
+        resultRunnable = null
+        tts.stop()
+        cancelWakeTtsWatchdog()
+        stopInterruptWake()
+        SherpaKwsEngine.stop()
+        island.showReplying()
+        audioFocus.request()
+        phoneTailCommandMode = true
+        phoneTailDeadlineAt = SystemClock.elapsedRealtime() +
+                VoiceAssistantConfig.PHONE_TAIL_TOTAL_TIMEOUT_MS
+        state = State.WAKING
+        val prompt = VOICE_TAIL_PROMPT
+        rememberSpoken(prompt)
+        startWakeTtsWatchdog()
+        tts.speak(prompt) {
+            cancelWakeTtsWatchdog()
+            if (state == State.WAKING && phoneTailCommandMode) {
+                mainHandler.postDelayed({
+                    if (state == State.WAKING && phoneTailCommandMode) {
+                        startCommand()
+                    }
+                }, WAKE_TTS_TAIL_MS)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 在线指令识别
 
     private fun startCommand() {
@@ -356,26 +429,37 @@ class VoiceAssistantService : Service() {
         // 视频 / 音乐继续播放，但识别期间把本机媒体音量静音，避免平板自己的声音进入 ASR。
         // 识别结束后由 restoreLocalAudioAfterAsr() 恢复原音量。
         muteLocalAudioForAsr()
+        val tailMode = phoneTailCommandMode
         state = State.COMMAND
         // 若 TTS / 等待期间焦点被其他应用抢走，这里重新争取一次。
         audioFocus.request()
         island.showListening()
-        commandEngine.start(commandSessionConfig, commandListener)
-        scheduleCommandWatchdog()
+        commandEngine.start(
+            if (tailMode) phoneTailSessionConfig else commandSessionConfig,
+            commandListener
+        )
+        val watchdogMs = if (tailMode) {
+            (phoneTailDeadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(5_000L)
+        } else {
+            VoiceAssistantConfig.COMMAND_WATCHDOG_MS
+        }
+        scheduleCommandWatchdog(watchdogMs)
         scheduleCommandAudioGuard()
     }
 
-    private fun scheduleCommandWatchdog() {
+    private fun scheduleCommandWatchdog(
+        timeoutMs: Long = VoiceAssistantConfig.COMMAND_WATCHDOG_MS
+    ) {
         cancelCommandWatchdog()
         val runnable = Runnable {
             commandWatchdog = null
             if (state != State.COMMAND) return@Runnable
-            AppLog.logI("VoiceAssistantService 指令识别超时")
+            AppLog.logI("VoiceAssistantService 指令识别超时 timeoutMs=$timeoutMs")
             commandEngine.stop()
             showCommandOutcome(null)
         }
         commandWatchdog = runnable
-        mainHandler.postDelayed(runnable, VoiceAssistantConfig.COMMAND_WATCHDOG_MS)
+        mainHandler.postDelayed(runnable, timeoutMs)
     }
 
     private fun cancelCommandWatchdog() {
@@ -437,7 +521,10 @@ class VoiceAssistantService : Service() {
         override fun onError(code: Int, message: String) {
             if (state != State.COMMAND) return
             AppLog.logW("VoiceAssistantService 指令识别失败 code=$code message=$message")
-            if (code == VoiceAsrErrors.ERROR_NO_UNDERSTAND) {
+            if (phoneTailCommandMode) {
+                // 尾号页识别失败也继续重试，直到 60 秒窗口结束。
+                showCommandOutcome(null)
+            } else if (code == VoiceAsrErrors.ERROR_NO_UNDERSTAND) {
                 showCommandOutcome(null)
             } else {
                 cancelCommandWatchdog()
@@ -477,6 +564,10 @@ class VoiceAssistantService : Service() {
         val commandText = TraditionalChineseConverter
             .toSimplified(this, text.orEmpty())
             .trim()
+        if (phoneTailCommandMode) {
+            handlePhoneTailOutcome(commandText)
+            return
+        }
         // 过滤语音助手自己播报被麦克风回收后形成的识别结果（例如“我在”）。
         if (commandText.isNotBlank() && isSelfEcho(commandText)) {
             AppLog.logI("VoiceAssistantService 忽略自身播报回声：$commandText")
@@ -509,6 +600,62 @@ class VoiceAssistantService : Service() {
             return
         }
         startAiTalk(commandText)
+    }
+
+    /**
+     * 尾号页单次识别结果处理：
+     * - 结果里能提取到四位有效数字：立即停止识别并交给接单助手点击键盘；
+     * - 没听清 / 空白 / 提示音回声：在 60 秒窗口内继续重新开麦识别。
+     */
+    private fun handlePhoneTailOutcome(commandText: String) {
+        if (commandText.isNotBlank()) {
+            val handled = OrderAssistantEngine.handleVoicePhoneTailDigits(commandText)
+            if (handled) {
+                finishPhoneTailCommand("正在输入手机尾号")
+                return
+            }
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now >= phoneTailDeadlineAt) {
+            finishPhoneTailCommand("没有识别到手机尾号，请手动输入")
+            return
+        }
+        AppLog.logI(
+            "VoiceAssistantService 尾号识别继续重试 text=$commandText " +
+                    "remainMs=${phoneTailDeadlineAt - now}"
+        )
+        retryPhoneTailCommand()
+    }
+
+    private fun retryPhoneTailCommand() {
+        if (!phoneTailCommandMode) return
+        if (SystemClock.elapsedRealtime() >= phoneTailDeadlineAt) {
+            finishPhoneTailCommand("没有识别到手机尾号，请手动输入")
+            return
+        }
+        if (!canListen()) {
+            mainHandler.postDelayed({ retryPhoneTailCommand() }, PHONE_TAIL_RETRY_POLL_MS)
+            return
+        }
+        state = State.WAKING
+        island.showReplying()
+        mainHandler.postDelayed({
+            if (!phoneTailCommandMode || state != State.WAKING) return@postDelayed
+            if (SystemClock.elapsedRealtime() >= phoneTailDeadlineAt) {
+                finishPhoneTailCommand("没有识别到手机尾号，请手动输入")
+                return@postDelayed
+            }
+            startCommand()
+        }, VoiceAssistantConfig.PHONE_TAIL_RETRY_DELAY_MS)
+    }
+
+    private fun finishPhoneTailCommand(reply: String) {
+        phoneTailCommandMode = false
+        phoneTailDeadlineAt = 0L
+        state = State.THINKING
+        island.showThinking()
+        scheduleInterruptWake(0L)
+        onQuickCommandResult(VoiceQuickCommandResult(reply))
     }
 
     private fun onQuickCommandResult(result: VoiceQuickCommandResult) {
@@ -681,6 +828,7 @@ class VoiceAssistantService : Service() {
     private fun interruptAndRestart() {
         if (state != State.THINKING && state != State.RESULT) return
         AppLog.logI("VoiceAssistantService 思考/播报中再次唤醒，废弃当前轮次")
+        resetPhoneTailMode()
         aiJob?.cancel()
         aiJob = null
         commandEngine.stop()
@@ -703,6 +851,7 @@ class VoiceAssistantService : Service() {
      */
     private fun cancelCurrentRound() {
         AppLog.logI("VoiceAssistantService 点击灵动岛，取消当前轮次")
+        resetPhoneTailMode()
         startRunnable?.let { mainHandler.removeCallbacks(it) }
         startRunnable = null
         cancelCommandWatchdog()
@@ -772,6 +921,7 @@ class VoiceAssistantService : Service() {
     private fun onExternalMicChanged(busy: Boolean) {
         if (busy) {
             suspendedByExternalMic = true
+            resetPhoneTailMode()
             when (state) {
                 State.WAKE, State.WAKING, State.COMMAND -> {
                     AppLog.logI("VoiceAssistantService 接单助手占用麦克风，暂停语音助手")
@@ -1019,6 +1169,13 @@ class VoiceAssistantService : Service() {
         private const val WAKE_ERROR_HOLD_MS = 3_500L
         private const val ACTION_RELOAD = "com.sven.cardesk.voice.RELOAD_CONFIG"
         private const val ACTION_TTS_CHANGED = "com.sven.cardesk.voice.TTS_CHANGED"
+        private const val ACTION_PHONE_TAIL = "com.sven.cardesk.voice.PHONE_TAIL"
+
+        /** 接单助手命中手机尾号页时直接开麦前的提示音。 */
+        private const val VOICE_TAIL_PROMPT = "手机尾号"
+
+        /** 尾号识别重试期间，麦克风被占用 / 通话中时的检查间隔。 */
+        private const val PHONE_TAIL_RETRY_POLL_MS = 500L
 
         /** 在权限和开关允许时启动语音助手服务。 */
         fun start(context: Context) {
@@ -1051,6 +1208,27 @@ class VoiceAssistantService : Service() {
                 )
             }.onFailure {
                 AppLog.logW("VoiceAssistantService 重载配置失败：${it.message}")
+            }
+        }
+
+        /**
+         * 接单助手识别到手机尾号输入页后，请求语音助手直接开启一次尾号识别。
+         * 语音助手未启用 / 没有麦克风权限时静默跳过，由接单助手提示用户。
+         */
+        fun startPhoneTailListening(context: Context) {
+            val prefs = DesktopPreferences(context)
+            if (!prefs.voiceAssistantEnabled || !hasMicPermission(context)) {
+                AppLog.logW("VoiceAssistantService 手机尾号识别跳过：未启用或缺少麦克风权限")
+                return
+            }
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceAssistantService::class.java)
+                        .setAction(ACTION_PHONE_TAIL)
+                )
+            }.onFailure {
+                AppLog.logW("VoiceAssistantService 启动手机尾号识别失败：${it.message}")
             }
         }
 

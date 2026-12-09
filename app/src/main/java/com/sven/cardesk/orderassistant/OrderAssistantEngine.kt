@@ -270,6 +270,22 @@ object OrderAssistantEngine : OrderAssistantHost {
     fun handleVoicePhoneDigits(text: String): Boolean {
         if (!isAssistantActive()) return false
         val digits = OrderVoiceDigits.extractFourDigits(text) ?: return false
+        return startPhoneTailInput(digits)
+    }
+
+    /**
+     * 手机尾号页由接单助手主动触发语音后调用。
+     *
+     * 与普通语音指令相比允许“后四位 1234 / 尾号 1234”这类数字总数超过四位的说法，
+     * 只取最后一组连续四位数字。
+     */
+    fun handleVoicePhoneTailDigits(text: String): Boolean {
+        if (!isAssistantActive()) return false
+        val digits = OrderVoiceDigits.extractTailDigits(text) ?: return false
+        return startPhoneTailInput(digits)
+    }
+
+    private fun startPhoneTailInput(digits: String): Boolean {
         val window = resultManager.activeTripWindow() ?: return false
         val state = stateOf(window) ?: return false
         AppLog.logI(
@@ -919,8 +935,12 @@ object OrderAssistantEngine : OrderAssistantHost {
         // 记录本次实际截图的 hash：type=-1 的下一次重试判定依赖它判断画面是否变化。
         synchronized(state) { state.lastRoiHash = curRoiHash }
         val isVoicePhoneTail = OrderTypes.isVoicePhoneTail(entry.fromType)
-        if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
-        if (!isVoicePhoneTail &&
+        // 尾号页 / 行程页巡检必须拿整页 OCR：
+        // 数字键盘、继续接单按钮可能不在无障碍树中，也必须在同一个 hash 下重复识别。
+        val forceWholePageOcr = isVoicePhoneTail ||
+                OrderTypes.isTripPageState(entry.fromType)
+        if (!forceWholePageOcr && synchronized(state) { state.type } != recheckKeepType) return
+        if (!forceWholePageOcr &&
             recheckKeepType != OrderTypes.TYPE_LISTENING &&
             !OrderTypes.isResumeListen(entry.fromType)
         ) {
@@ -937,8 +957,9 @@ object OrderAssistantEngine : OrderAssistantHost {
 
         // 2. 无障碍优先：节点文字直接交给原有 OCR 处理链路。
         //    节点 rect 使用虚拟屏像素坐标，与 OCR 映射后的整帧坐标一致。
-        //    尾号输入页必须走整页 OCR：数字键盘可能不在无障碍树中，且需要 OCR 的按键坐标。
-        val accessibilityGroups = if (isVoicePhoneTail) {
+        //    尾号输入页 / 行程页巡检必须走整页 OCR：
+        //    数字键盘、继续接单按钮可能不在无障碍树中，且需要 OCR 坐标。
+        val accessibilityGroups = if (forceWholePageOcr) {
             emptyList()
         } else {
             OrderAccessibilityService.instance
@@ -1008,7 +1029,11 @@ object OrderAssistantEngine : OrderAssistantHost {
             }
             val groups = ocrResult ?: emptyList()
 
-            if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
+            if (!forceWholePageOcr &&
+                synchronized(state) { state.type } != recheckKeepType
+            ) {
+                return
+            }
 
             // 把 OCR 坐标从裁剪后的位图映射回整帧像素空间，保证点击坐标仍然有效。
             // 计算出OCR 的文本的占据整个窗口的Rect的坐标
@@ -1017,7 +1042,11 @@ object OrderAssistantEngine : OrderAssistantHost {
             if (!running || !isAssistantEnabled()) return
             if (synchronized(stateLock) { states[window] !== state }) return
             if (entry.layoutGeneration != synchronized(state) { state.layoutGeneration }) return
-            if (!isVoicePhoneTail && synchronized(state) { state.type } != recheckKeepType) return
+            if (!forceWholePageOcr &&
+                synchronized(state) { state.type } != recheckKeepType
+            ) {
+                return
+            }
 
             AppLog.logI("OrderAssistantEngine OCR result mapped=$mapped")
             // 4. 按 type 分别处理识别结果（参考 PhoneRobotOrderHelper.dealWithOcrText）。
