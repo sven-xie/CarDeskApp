@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.68（后台接单规则与包名列表接入）
+> - 文档版本：v2.69（欢迎语仅在手机尾号页返回行程后播放）
+>
+> **v2.69 变更记录**：优化上车欢迎语触发条件。① 只有整页 OCR 真正识别到手机尾号输入页（命中手机号 / 尾号提示）时才置 `welcomePending`；自动触发尾号语音、手动报四位尾号都会标记，单纯使用上次缓存键盘坐标不标记。② 只有底部 OCR 重新识别回 `TYPE_START_NEW_ORDER` / `TYPE_ARRIVE_END`（`fromType = FROM_BOTTOM`）时才消费 `welcomePending` 并保留原有 25 秒延迟播报欢迎语；整页尾号页巡检本身不会提前触发。③ 行程结束 / 收车状态继续清除 `welcomePending`，避免跨订单误播。验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.68 变更记录**：`my_car_config` 解析出的 `robotOrderRules` / `driverApps` 正式接入接单助手。① `MemberConfig` 新增 `robotOrderRules: List<MyRobotOrderRuleBean>?` 与 `robotPackageNameList: List<String>?`，Gson 直接解析后台配置。② `MemberRepository.loadConfigByKey("my_car_config")` 解析成功后调用 `OrderTextRules.updateRulesByConfig(robotOrderRules, robotPackageNameList)`，网络配置与本地缓存配置都会应用。③ `OrderTextRules.updateRulesByConfig` 沿用原有可变规则表写法：先用 `MyRobotOrderRuleBean.getInitDataList()` 重置内置规则，再按 type 追加后台 `robotOrderRules` 并去重；`driverApps` 保存到公开的 `robotPackageList`。④ `OrderTypes.isDriverApp()` 在原有内置包名之外增加 `OrderTextRules.robotPackageList.contains(packageName)`，后台下发的新接单 App 包名立即参与接单助手窗口判断。⑤ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

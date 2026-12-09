@@ -372,7 +372,11 @@ internal class OrderResultManager(
                 return true
             }
         }
-        synchronized(state) { state.welcomePending = true }
+        // 只有真正识别到手机尾号输入页（prompt 命中）才标记待播欢迎语；
+        // 单纯使用缓存的键盘坐标不触发欢迎语。
+        if (prompt != null) {
+            synchronized(state) { state.welcomePending = true }
+        }
         AppLog.logI(
             "OrderAssistantEngine 语音尾号命中 pkg=${window.orderPackageName} " +
                     "prompt=${prompt?.text} front=$front " +
@@ -504,6 +508,8 @@ internal class OrderResultManager(
             state.phoneTailListeningAt = now
             state.numericKeypadCache = keypad.toMap()
             state.numericKeypadFront = prompt.direction == PhoneTailDirection.FRONT
+            // 已经识别到手机尾号输入页：等页面重新回到行程中状态后再播欢迎语。
+            state.welcomePending = true
         }
         MyMediaTTSHelper.stopNewOrderAlarm()
         val label = if (prompt.direction == PhoneTailDirection.FRONT) "前" else "后"
@@ -1071,18 +1077,21 @@ internal class OrderResultManager(
                     }
                     val previousActive = activeTripPackage.get()
                     activeTripPackage.set(packageName)
-                    if (previousActive != packageName) {
-                        if (previousActive == null) {
-                            newOrder = true
-                            shouldStopOthers = true
-                        }
-                        if (state.welcomePending) {
-                            state.welcomePending = false
-                            welcomeText = host.assistantPreferences?.orderAssistantWelcomeText
-                        }
-                    } else if (state.welcomePending) {
+                    if (previousActive != packageName && previousActive == null) {
+                        newOrder = true
+                        shouldStopOthers = true
+                    }
+                    // 欢迎语只由“识别到手机尾号输入页”触发，并且必须等底部 OCR
+                    // 重新识别回行程中状态后才播；整页尾号页巡检本身不触发。
+                    if (state.welcomePending &&
+                        result.fromType == OrderTypes.FROM_BOTTOM
+                    ) {
                         state.welcomePending = false
                         welcomeText = host.assistantPreferences?.orderAssistantWelcomeText
+                        AppLog.logI(
+                            "OrderAssistant 尾号页返回行程，准备播报欢迎语 " +
+                                    "pkg=$packageName type=${result.type}"
+                        )
                     }
                 }
 
