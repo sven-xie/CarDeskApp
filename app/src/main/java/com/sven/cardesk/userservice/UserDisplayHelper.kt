@@ -3,6 +3,8 @@ package com.sven.cardesk.userservice
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager as AndroidDisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.Handler
@@ -20,12 +22,22 @@ object UserDisplayHelper {
     /** WindowManager.DISPLAY_IME_POLICY_LOCAL：输入法显示在虚拟屏自己上面。 */
     private const val DISPLAY_IME_POLICY_LOCAL = 0
 
+    /** android.view.Display.FLAG_TRUSTED（隐藏常量，数值固定为 1 << 7）。 */
+    private const val DISPLAY_FLAG_TRUSTED = 1 shl 7
+
+    /** android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED。 */
+    private const val VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 shl 10
+
+    /** 创建成功的虚拟屏是否带 trusted flag；用于建屏后立即设置 IME 策略。 */
+    private val trustedDisplayIds = HashSet<Int>()
+
     private val displays = HashMap<Int, VirtualDisplay>()
 
     fun releaseAllDisplays() {
         val list = synchronized(displays) {
             displays.values.toList().also { displays.clear() }
         }
+        synchronized(trustedDisplayIds) { trustedDisplayIds.clear() }
         list.forEach { runCatching { it.release() } }
     }
 
@@ -57,6 +69,7 @@ object UserDisplayHelper {
 
     fun releaseVirtualDisplay(displayId: Int) {
         UserMyLogUtils.logI("MyUserService releaseVirtualDisplay displayId=$displayId")
+        synchronized(trustedDisplayIds) { trustedDisplayIds.remove(displayId) }
         val display = synchronized(displays) { displays.remove(displayId) } ?: return
         runCatching { display.release() }
             .onFailure {
@@ -78,56 +91,67 @@ object UserDisplayHelper {
         surface: Surface
     ): Int {
         context ?: return -1
-        val effectiveFlags = defaultDisplayFlags()
-        UserMyLogUtils.logI(
-            TAG,
-            "MyUserService createVirtualDisplayWithFlags uid=${Process.myUid()} " +
-                    "flags=0x${effectiveFlags.toString(16)}"
+        val preferredFlags = defaultDisplayFlags(context)
+        var effectiveFlags = preferredFlags
+        var display = createVirtualDisplayWithFlags(
+            context, name, width, height, dpi, surface, effectiveFlags
         )
-        val display = runCatching {
-            DisplayManager.getInstance().createNewVirtualDisplay(
-                context, name,
-                width,
-                height,
-                dpi,
-                surface,
-                effectiveFlags
+        if (display == null && preferredFlags != DisplayFlagHelper.getDisplayFlag()) {
+            // 部分 ROM 上 shell 虽然声明了 ADD_TRUSTED_DISPLAY，实际并未授予；
+            // 第一次带 trusted 创建会 SecurityException，这里降级为基础 flags，
+            // 至少保证窗口能打开，IME 由 APP 侧悬浮输入框兜底。
+            effectiveFlags = DisplayFlagHelper.getDisplayFlag()
+            UserMyLogUtils.logI(
+                TAG,
+                "createVirtualDisplayWithFlags retry without privileged flags " +
+                        "uid=${Process.myUid()} flags=0x${effectiveFlags.toString(16)}"
+            )
+            display = createVirtualDisplayWithFlags(
+                context, name, width, height, dpi, surface, effectiveFlags
             )
         }
-            .onFailure {
-                UserMyLogUtils.logI(
-                    "MyUserService createVirtualDisplayWithFlags error $it",
-                    it
-                )
-            }.getOrDefault(null)
 
         if (display != null) {
             val displayId = display.display.displayId
             synchronized(displays) {
                 displays[displayId] = display
             }
+            synchronized(trustedDisplayIds) {
+                if ((effectiveFlags and VIRTUAL_DISPLAY_FLAG_TRUSTED) != 0) {
+                    trustedDisplayIds.add(displayId)
+                } else {
+                    trustedDisplayIds.remove(displayId)
+                }
+            }
             UserMyLogUtils.logI(
                 "createVirtualDisplayWithFlags111 name=$name ${width}x$height dpi=$dpi displayId=$displayId" +
-                        "flags=0x${effectiveFlags.toString(16)}"
+                        " uid=${Process.myUid()} flags=0x${effectiveFlags.toString(16)}"
             )
-            applyImePolicyLocal(displayId)
+            applyImePolicyLocal(context, displayId)
             return displayId
         }
-        return createVirtualDisplayInternal(
-            context,
-            name,
-            width,
-            height,
-            dpi,
-            surface,
-            effectiveFlags
-        )
+        UserMyLogUtils.logI(TAG, "MyUserService createVirtualDisplay failed name=$name")
+        return -1
     }
 
-
-    private fun defaultDisplayFlags(): Int {
-        return if (canUsePrivilegedDisplayFlags()) {
-            DisplayFlagHelper.getDisplayFlagForRoot()
+    /**
+     * 选择虚拟屏 flags。
+     *
+     * <p>trusted 虚拟屏需要 {@code ADD_TRUSTED_DISPLAY}：root / system 一定可以；
+     * adb shell 只有部分 ROM 授予（AOSP Shell 有，华为等 ROM 是 signature-only）。
+     * 无权限时不能请求 TRUSTED，否则 DisplayManagerService 会直接抛 SecurityException。</p>
+     */
+    private fun defaultDisplayFlags(context: Context): Int {
+        if (canUsePrivilegedDisplayFlags()) {
+            return DisplayFlagHelper.getDisplayFlagForRoot()
+        }
+        val trusted = context.checkPermission(
+            "android.permission.ADD_TRUSTED_DISPLAY",
+            Process.myPid(),
+            Process.myUid()
+        ) == PackageManager.PERMISSION_GRANTED
+        return if (trusted) {
+            DisplayFlagHelper.getDisplayFlagForTrusted()
         } else {
             DisplayFlagHelper.getDisplayFlag()
         }
@@ -139,7 +163,7 @@ object UserDisplayHelper {
         return uid == 0 || uid == 1000
     }
 
-    private fun createVirtualDisplayInternal(
+    private fun createVirtualDisplayWithFlags(
         context: Context,
         name: String,
         width: Int,
@@ -147,24 +171,29 @@ object UserDisplayHelper {
         dpi: Int,
         surface: Surface,
         flags: Int
-    ): Int {
+    ): VirtualDisplay? {
+        val display = runCatching {
+            DisplayManager.getInstance().createNewVirtualDisplay(
+                context, name,
+                width,
+                height,
+                dpi,
+                surface,
+                flags
+            )
+        }
+            .onFailure {
+                UserMyLogUtils.logI(
+                    "MyUserService createVirtualDisplayWithFlags error $it",
+                    it
+                )
+            }.getOrDefault(null)
+        if (display != null) return display
         UserMyLogUtils.logI(
             "createVirtualDisplay name=$name ${width}x$height dpi=$dpi " +
                     "flags=0x${flags.toString(16)}"
         )
-        val display = createSystemVirtualDisplay(context, name, width, height, dpi, surface, flags)
-        if (display == null) {
-            UserMyLogUtils.logI(TAG, "MyUserService createVirtualDisplay failed name=$name")
-            return -1
-        }
-        synchronized(displays) {
-            displays[display.display.displayId] = display
-        }
-        UserMyLogUtils.logI(
-            "MyUserService createVirtualDisplay success displayId=${display.display.displayId}"
-        )
-        applyImePolicyLocal(display.display.displayId)
-        return display.display.displayId
+        return createSystemVirtualDisplay(context, name, width, height, dpi, surface, flags)
     }
 
     /**
@@ -178,8 +207,20 @@ object UserDisplayHelper {
      *
      * 幂等：建屏后、启动应用后都会调用一次，并读回策略写日志，便于真机确认是否生效。
      */
-    fun applyImePolicyLocal(displayId: Int) {
+    fun applyImePolicyLocal(context: Context, displayId: Int) {
         if (displayId <= 0) return
+        if (!isTrustedDisplay(context, displayId)) {
+            // Android 12+ 的 WindowManagerService 只允许 trusted virtual display
+            // 设置 DISPLAY_IME_POLICY_LOCAL。adb shell（uid=2000）在多数非 AOSP
+            // ROM 上没有 ADD_TRUSTED_DISPLAY，系统键盘不会显示在窗口里；由 APP
+            // 侧 WindowImeInputOverlay 在主屏显示悬浮输入条并把文字注入窗口。
+            UserMyLogUtils.logI(
+                TAG,
+                "applyImePolicyLocal skipped displayId=$displayId: untrusted virtual display " +
+                        "uid=${Process.myUid()}（系统输入法不能进入虚拟屏，改用悬浮输入框）"
+            )
+            return
+        }
         runCatching {
             val windowManager = windowManagerService() ?: run {
                 UserMyLogUtils.logI(TAG, "applyImePolicyLocal IWindowManager unavailable displayId=$displayId")
@@ -246,6 +287,23 @@ object UserDisplayHelper {
     }.getOrElse {
         UserMyLogUtils.logI(TAG, "DISPLAY_IME_POLICY_LOCAL unavailable, fallback 0: $it")
         DISPLAY_IME_POLICY_LOCAL
+    }
+
+    /**
+     * 判断虚拟屏是否 trusted。
+     *
+     * <p>优先使用建屏时记录的结果（带 TRUSTED 创建成功即代表 DMS 已授予 trusted），
+     * 避免 DisplayManager 缓存尚未刷新时误判；没有记录时再读 DisplayInfo.flags。</p>
+     */
+    private fun isTrustedDisplay(context: Context, displayId: Int): Boolean {
+        val recorded = synchronized(trustedDisplayIds) { trustedDisplayIds.contains(displayId) }
+        if (recorded) return true
+        return runCatching {
+            val displayManager = context.getSystemService(Context.DISPLAY_SERVICE)
+                as? AndroidDisplayManager ?: return@runCatching false
+            val display = displayManager.getDisplay(displayId) ?: return@runCatching false
+            (display.flags and DISPLAY_FLAG_TRUSTED) != 0
+        }.getOrDefault(false)
     }
 
     private fun unwrapReflectCause(throwable: Throwable): Throwable {
@@ -370,7 +428,7 @@ object UserDisplayHelper {
                 }.getOrNull()
                 if (result != null && result >= 0) {
                     // 应用启动后再确保一次 IME 策略：部分 ROM 会在新任务创建后重置该屏的 IME 策略。
-                    applyImePolicyLocal(displayId)
+                    applyImePolicyLocal(context, displayId)
                     return true
                 }
             }

@@ -22,6 +22,7 @@ import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.widget.WindowHeightPopup
+import com.sven.cardesk.widget.WindowImeInputOverlay
 import com.sven.cardesk.widget.WindowLayoutSpec
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -661,6 +662,23 @@ class WindowUiManager(
             ).toString()
         }.getOrNull()
         val actions = listOf(
+            WindowAction(
+                label = activity.getString(R.string.window_ime_input),
+                iconRes = R.drawable.ic_keyboard,
+                iconColorRes = R.color.accent_cyan
+            ) {
+                val displayId = window.appWindowHost.orderDisplayId
+                if (displayId <= 0) {
+                    ToastUtils.show(activity, activity.getString(R.string.window_start_failed))
+                } else {
+                    // 弹窗关闭后再显示悬浮输入条，避免两个 Window 同时抢焦点。
+                    activity.window.decorView.postDelayed({
+                        WindowImeInputOverlay.showManual(
+                            activity, displayId, window.appWindowHost.currentPackageName.orEmpty()
+                        )
+                    }, 180L)
+                }
+            },
             WindowAction(
                 label = activity.getString(R.string.window_height_title),
                 iconRes = R.drawable.ic_window_height,

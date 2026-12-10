@@ -27,6 +27,7 @@ import com.sven.cardesk.superserver.ShizukuApiHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.widget.OrderWindowRenderer
 import com.sven.cardesk.widget.WindowGlRenderer
+import com.sven.cardesk.widget.WindowImeInputOverlay
 import com.sven.cardesk.widget.WindowRenderMapping
 import java.util.concurrent.Executors
 import kotlin.math.min
@@ -943,6 +944,7 @@ class WindowDisplayController(
         frameSeenSinceReset = false
         cancelOrientationCheck()
         updateSurfaceBufferSize()
+        WindowImeInputOverlay.onDisplayReleased(releaseDisplayId)
         callbacks.onDisplayReleased(releaseDisplayId)
         AppLog.logI("AppWindowHostView 释放虚拟屏 displayId=$releaseDisplayId")
     }

@@ -6,12 +6,15 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.SparseArray
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.BaseBean
+import com.sven.cardesk.widget.WindowImeInputOverlay
 
 /**
  * 接单助手与语音“键盘输入”共用的无障碍服务。
@@ -28,6 +31,19 @@ class OrderAccessibilityService : AccessibilityService() {
     /** 用户最后一次聚焦 / 切换窗口所在的显示，用于语音键盘输入选中正确窗口。 */
     @Volatile
     private var lastActiveDisplayId = -1
+
+    /** 悬浮输入条触发检查的节流时间，避免光标 / 文本事件高频弹出。 */
+    private var lastImeOverlayCheckAt = 0L
+
+    /** FALLBACK IME 检测的节流时间。 */
+    private var lastFallbackImeCheckAt = 0L
+
+    /** 已经因 FALLBACK 键盘弹出过输入条的 display，键盘收起前不重复弹出。 */
+    private var fallbackOverlayShownForDisplay = -1
+
+    /** 已启用输入法包名缓存（30 秒），避免每个焦点事件查询 InputMethodManager。 */
+    private var imePackagesCache: Set<String> = emptySet()
+    private var imePackagesCachedAt = 0L
 
     @Volatile
     var lastActivePackageName = ""
@@ -52,6 +68,11 @@ class OrderAccessibilityService : AccessibilityService() {
         // 语音“键盘输入”需要知道用户最后交互的是哪个显示器：多个虚拟屏同时
         // 保留输入焦点时，仅按 IME / layer 排序会把文字写进之前用过的窗口。
         trackLastActiveDisplay(event)
+        // adb shell 非 root 时虚拟屏不是 trusted，系统键盘不会进入窗口；
+        // 输入框获得焦点后弹出主屏悬浮输入条（CarPhoneExtention 同款兜底）。
+        maybeShowWindowImeOverlay(event)
+        // 系统把键盘回退到主屏（FALLBACK_DISPLAY）时，同样切换成悬浮输入条。
+        maybeShowOverlayForFallbackIme(event)
     }
 
     private fun trackLastActiveDisplay(event: AccessibilityEvent) {
@@ -71,6 +92,9 @@ class OrderAccessibilityService : AccessibilityService() {
         ) {
             return
         }
+        // 输入法窗口的事件不能改写 lastActiveDisplayId：FALLBACK 模式下键盘
+        // 出现在主屏（displayId=0），会把用户真正操作的虚拟屏覆盖掉。
+        if (isImeWindowEvent(packageName)) return
         val displayId = resolveEventDisplayId(event) ?: return
         val previous = lastActiveDisplayId
         val previousPackageName = lastActivePackageName
@@ -85,13 +109,197 @@ class OrderAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * 判断事件是否来自输入法窗口。
+     *
+     * <p>输入法窗口的 packageName 一定是已启用的输入法包；这里按包名判断，
+     * 避免在每个焦点事件里遍历所有 display 的窗口树（主线程开销很大）。</p>
+     */
+    private fun isImeWindowEvent(packageName: String): Boolean {
+        if (packageName.isEmpty()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - imePackagesCachedAt > 30_000L || imePackagesCache.isEmpty()) {
+            imePackagesCache = runCatching {
+                val imm = getSystemService(InputMethodManager::class.java)
+                    ?: return@runCatching emptySet<String>()
+                imm.enabledInputMethodList.map { it.packageName }.toSet()
+            }.getOrDefault(emptySet())
+            imePackagesCachedAt = now
+        }
+        return packageName in imePackagesCache
+    }
+
+    /**
+     * 系统键盘已经按 FALLBACK_DISPLAY 显示在主屏、而用户最后操作的是虚拟屏时，
+     * 说明输入框在虚拟屏里但键盘进不去。此时切换到主屏悬浮输入条。
+     *
+     * <p>trigger 条件：IME 窗口在 display 0 + lastActiveDisplayId 是 untrusted
+     * 虚拟屏 + 输入条未显示。避免与 trusted 虚拟屏（键盘会进入窗口自己）冲突。</p>
+     */
+    private fun maybeShowOverlayForFallbackIme(event: AccessibilityEvent) {
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> Unit
+
+            else -> return
+        }
+        val displayId = lastActiveDisplayId
+        if (displayId <= 0) return
+        if (WindowImeInputOverlay.isShowingFor(displayId)) return
+        if (WindowImeInputOverlay.isRecentlyDismissed()) return
+        if (!WindowImeInputOverlay.shouldUseOverlay(this, displayId)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFallbackImeCheckAt < 500) return
+        lastFallbackImeCheckAt = now
+        val imeOnDefault = displaysWithIme()?.contains(0) == true
+        if (!imeOnDefault) {
+            // 键盘已经收起：允许下一次输入重新弹出。
+            fallbackOverlayShownForDisplay = -1
+            return
+        }
+        // 同一次键盘显示周期只自动弹一次；用户关闭输入条后键盘若仍显示，
+        // 不再强制弹回来（重新点击输入框会走 TYPE_VIEW_FOCUSED 分支）。
+        if (fallbackOverlayShownForDisplay == displayId) return
+        handler.postDelayed({
+            if (WindowImeInputOverlay.isShowingFor(displayId)) return@postDelayed
+            if (!WindowImeInputOverlay.shouldUseOverlay(this, displayId)) return@postDelayed
+            fallbackOverlayShownForDisplay = displayId
+            AppLog.logI(
+                "OrderAccessibilityService 系统键盘回退到主屏，切换悬浮输入条 " +
+                        "displayId=$displayId pkg=$lastActivePackageName"
+            )
+            WindowImeInputOverlay.onEditableFocused(
+                this, displayId, lastActivePackageName
+            )
+        }, 250L)
+    }
+
+    /**
+     * 虚拟屏输入框获得焦点后，判断是否需要弹出主屏悬浮输入条。
+     *
+     * <p>只在 untrusted 虚拟屏上触发：root / system 创建的 trusted 虚拟屏可以正常
+     * 设置 DISPLAY_IME_POLICY_LOCAL，系统输入法会直接跟随窗口。</p>
+     */
+    private fun maybeShowWindowImeOverlay(event: AccessibilityEvent) {
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> Unit
+
+            else -> return
+        }
+        val packageName = event.packageName?.toString().orEmpty()
+        if (packageName.isEmpty() ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.sven.cardesk" ||
+            packageName == "android"
+        ) {
+            return
+        }
+        if (lastActiveDisplayId <= 0) return
+        if (WindowImeInputOverlay.isShowingFor(lastActiveDisplayId)) return
+        // 输入框文本变化 / 光标移动会高频触发事件，400ms 内只检查一次。
+        val now = SystemClock.uptimeMillis()
+        if (now - lastImeOverlayCheckAt < 400) return
+        lastImeOverlayCheckAt = now
+        // trackLastActiveDisplay() 刚更新过，直接用它的结果，避免重复遍历窗口树。
+        val displayId = lastActiveDisplayId
+        val sourceNode = runCatching { event.source }.getOrNull()
+        val sourceEditable = runCatching {
+            sourceNode?.isEditable == true
+        }.getOrDefault(false)
+        runCatching { sourceNode?.recycle() }
+        // WebView / Flutter 的焦点事件 source 可能只是容器，延迟到焦点稳定后再
+        // 通过无障碍树确认；真正的普通 EditText 立即触发。
+        handler.postDelayed({
+            if (WindowImeInputOverlay.isShowingFor(displayId)) return@postDelayed
+            if (!WindowImeInputOverlay.shouldUseOverlay(this, displayId)) return@postDelayed
+            if (sourceEditable || hasFocusedEditableInput(displayId)) {
+                AppLog.logI(
+                    "OrderAccessibilityService 虚拟屏输入框获得焦点，弹出悬浮输入条 " +
+                            "displayId=$displayId pkg=$packageName sourceEditable=$sourceEditable"
+                )
+                WindowImeInputOverlay.onEditableFocused(this, displayId, packageName)
+            }
+        }, if (sourceEditable) 0L else 150L)
+    }
+
+    /** 严格检查指定显示器的当前焦点是否落在可编辑节点上。 */
+    private fun hasFocusedEditableInput(displayId: Int): Boolean {
+        val windows = windowsOnAllDisplays().toWindowList(displayId)
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .sortedByDescending { it.layer }
+        for (window in windows) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val focused = runCatching {
+                root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            }.getOrNull()
+            val editable = focused != null && runCatching { focused.isEditable }.getOrDefault(false)
+            runCatching { focused?.recycle() }
+            runCatching { root.recycle() }
+            if (editable) return true
+        }
+        return false
+    }
+
+    /**
+     * 用户在窗口里点击后调用（虚拟屏像素坐标）。
+     *
+     * <p>部分 App（例如滴滴登录页）点击输入框不会发 TYPE_VIEW_FOCUSED，只靠无障碍
+     * 事件会漏掉。这里在点击位置做一次严格判定：当前焦点节点可编辑且包含点击点，
+     * 才弹出悬浮输入条，避免普通按钮点击误触发。</p>
+     */
+    fun handleWindowTapped(displayId: Int, x: Float, y: Float) {
+        if (displayId <= 0) return
+        handler.postDelayed({
+            if (WindowImeInputOverlay.isShowingFor(displayId)) return@postDelayed
+            if (!WindowImeInputOverlay.shouldUseOverlay(this, displayId)) return@postDelayed
+            if (hasEditableAt(displayId, x, y)) {
+                AppLog.logI(
+                    "OrderAccessibilityService 点击虚拟屏输入框，弹出悬浮输入条 " +
+                            "displayId=$displayId pkg=$lastActivePackageName " +
+                            "x=${x.toInt()} y=${y.toInt()}"
+                )
+                WindowImeInputOverlay.onEditableFocused(
+                    this, displayId, lastActivePackageName
+                )
+            }
+        }, 220L)
+    }
+
+    /** 指定坐标是否落在当前获得输入焦点的可编辑节点内。 */
+    private fun hasEditableAt(displayId: Int, x: Float, y: Float): Boolean {
+        val windows = windowsOnAllDisplays().toWindowList(displayId)
+            .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .sortedByDescending { it.layer }
+        for (window in windows) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val focused = runCatching {
+                root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            }.getOrNull()
+            val editable = focused != null &&
+                    runCatching { focused.isEditable }.getOrDefault(false)
+            if (editable) {
+                val rect = Rect()
+                runCatching { focused?.getBoundsInScreen(rect) }
+                runCatching { focused?.recycle() }
+                runCatching { root.recycle() }
+                if (rect.contains(x.toInt(), y.toInt())) return true
+            } else {
+                runCatching { focused?.recycle() }
+                runCatching { root.recycle() }
+            }
+        }
+        return false
+    }
+
+    /**
      * 把无障碍事件映射到 displayId。
      *
      * Android 11+ 直接使用 [AccessibilityEvent.getDisplayId]；低版本按
      * windowId 在 windowsOnAllDisplays() 中反查，最后按包名回退到顶层窗口。
      */
     private fun resolveEventDisplayId(event: AccessibilityEvent): Int? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { event.displayId }.getOrNull()?.let { displayId ->
                 if (displayId >= 0) return displayId
             }
@@ -627,6 +835,11 @@ class OrderAccessibilityService : AccessibilityService() {
          * @return true / false；无障碍服务未连接时返回 null（调用方自行决定降级策略）。
          */
         fun isImeVisible(displayId: Int): Boolean? = instance?.hasImeWindow(displayId)
+
+        /** 窗口点击回调；无障碍服务未连接时忽略。 */
+        fun onWindowTapped(displayId: Int, x: Float, y: Float) {
+            instance?.handleWindowTapped(displayId, x, y)
+        }
 
         /**
          * 当前正在显示输入法键盘的显示器集合；无障碍服务未连接时返回 null。

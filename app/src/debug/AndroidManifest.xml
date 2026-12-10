@@ -44,5 +44,14 @@
                 <action android:name="com.sven.cardesk.DEBUG_CLICK_DIAL_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.sven.cardesk.debug.WindowImeDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_IME_OVERLAY" />
+                <action android:name="com.sven.cardesk.DEBUG_IME_OVERLAY_CLOSE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

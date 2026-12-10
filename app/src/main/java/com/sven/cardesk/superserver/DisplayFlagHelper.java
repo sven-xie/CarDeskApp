@@ -11,7 +11,6 @@ public class DisplayFlagHelper {
     private static final int VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH = 1 << 6;
     private static final int VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT = 1 << 7;
     private static final int VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
-    private static final int VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9;
     private static final int VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10;
     private static final int VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP = 1 << 11;
     private static final int VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED = 1 << 12;
@@ -23,22 +22,47 @@ public class DisplayFlagHelper {
 
     private DisplayFlagHelper() { /* no-op */ }
 
-
+    /**
+     * 基础 flags：不包含任何需要系统权限的 trusted / secure 位。
+     *
+     * <p>Adb shell（uid=2000）在部分 ROM（例如华为 Android 12）上没有
+     * {@code ADD_TRUSTED_DISPLAY} 权限，带 TRUSTED 创建会直接 SecurityException，
+     * 因此默认降级路径只能使用这一组。</p>
+     */
     public static int getDisplayFlag() {
-        int flags = VIRTUAL_DISPLAY_FLAG_PUBLIC
-                | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
-                | VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT;
+        return baseFlags();
+    }
 
-        flags |= VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL;
-//            if (true) {
-//                flags |= VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
-//            }
-        if (Build.VERSION.SDK_INT >= 33) {
+    /**
+     * shell 进程确认持有 {@code ADD_TRUSTED_DISPLAY} 时使用。
+     *
+     * <p>只加 trusted 与同 display group 所需的最小特权位；ALWAYS_UNLOCKED /
+     * OWN_FOCUS 等其余标志仍只给 root，避免 shell 缺权限时创建失败。</p>
+     */
+    public static int getDisplayFlagForTrusted() {
+        int flags = baseFlags();
+        if (Build.VERSION.SDK_INT >= 31) {
             flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
-                    | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
-                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
-                    | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
+                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP;
+            if (Build.VERSION.SDK_INT >= 33) {
+                flags |= VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
+            }
+        }
+        return flags;
+    }
+
+    public static int getDisplayFlagForRoot() {
+        int flags = baseFlags() | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE;
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12 起 trusted virtual display 才能设置 DISPLAY_IME_POLICY_LOCAL。
+            // 旧代码从 33 才开始加 TRUSTED，导致 Android 12 / 12L 上即使 root
+            // 创建出来的虚拟屏也是 untrusted，窗口内系统键盘永远不显示。
+            flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
+                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP;
+            if (Build.VERSION.SDK_INT >= 33) {
+                flags |= VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+                        | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
+            }
             if (Build.VERSION.SDK_INT >= 34) {
                 flags |= VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
                         | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
@@ -47,29 +71,11 @@ public class DisplayFlagHelper {
         return flags;
     }
 
-
-    public static int getDisplayFlagForRoot() {
-
-        int flags = VIRTUAL_DISPLAY_FLAG_PUBLIC
+    private static int baseFlags() {
+        return VIRTUAL_DISPLAY_FLAG_PUBLIC
                 | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
                 | VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
-                | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE;
-
-        flags |= VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL;
-//            if (true) {
-//                flags |= VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
-//            }
-        if (Build.VERSION.SDK_INT >= 33) {
-            flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
-                    | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
-                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
-                    | VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
-            if (Build.VERSION.SDK_INT >= 34) {
-                flags |= VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
-                        | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
-            }
-        }
-        return flags;
+                | VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL;
     }
 }

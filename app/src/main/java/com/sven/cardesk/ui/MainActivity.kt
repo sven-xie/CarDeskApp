@@ -58,6 +58,7 @@ import com.sven.cardesk.ui.settings.AppearanceQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.voice.VoiceAssistantService
+import com.sven.cardesk.widget.WindowImeInputOverlay
 import com.sven.cardesk.voice.VoiceQuickCommandUiBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -278,6 +279,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     override fun onPause() {
         super.onPause()
+        WindowImeInputOverlay.dismissNow()
         if (!privacyReady) return
         actionBarUi.dockLogoCenterOnScreen()?.let {
             AppFloatingBubble.updateAnchor(it.x, it.y)

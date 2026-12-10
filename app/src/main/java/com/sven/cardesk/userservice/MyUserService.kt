@@ -40,7 +40,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 14
+        const val SERVICE_IMPL_VERSION = 15
 
         const val TASK_QUERY_MAX = 30
 

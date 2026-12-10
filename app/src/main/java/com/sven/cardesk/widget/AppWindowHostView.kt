@@ -15,6 +15,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ViewAppWindowContentBinding
 import com.sven.cardesk.order.RemoteAdbManager
 import com.sven.cardesk.orderassistant.OcrFrame
+import com.sven.cardesk.orderassistant.OrderAccessibilityService
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderAssistantWindow
 import com.sven.cardesk.orderassistant.OrderOcrHelper
@@ -172,6 +173,9 @@ class AppWindowHostView @JvmOverloads constructor(
         // 自动注入的 orderTap / orderSwipe 不会触发。
         inputHelper.onUserTap = { x, y ->
             OrderAssistantEngine.onUserTap(this@AppWindowHostView, x, y)
+            // 非 root 的 untrusted 虚拟屏系统键盘进不来：点击输入框后弹出
+            // 主屏悬浮输入条（按点击点严格判断是否落在焦点输入框内）。
+            OrderAccessibilityService.onWindowTapped(orderDisplayId, x, y)
         }
 
         // 触摸注入被系统连续丢弃（典型场景：双指手势的 UP 被丢弃后该
