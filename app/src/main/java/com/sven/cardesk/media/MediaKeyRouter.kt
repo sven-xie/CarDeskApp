@@ -9,6 +9,7 @@ import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.utils.Utils
 import com.sven.cardesk.voice.VoiceAssistantService
+import org.json.JSONObject
 
 /**
  * 方向盘上下一曲按键控制器。
@@ -18,8 +19,8 @@ import com.sven.cardesk.voice.VoiceAssistantService
  * `MediaSessionManager#setOnMediaKeyListener`。
  *
  * 本类只负责：
- * - 启动 / 停止 UserService 媒体键监听；
- * - 把语音助手 / 接单助手开关同步给 UserService；
+ * - 通过 [syncUserServiceConfig] 启动 / 停止 UserService 媒体键监听；
+ * - 通过同一个方法同步语音助手 / 接单助手等参数；
  * - 接收 UserService 判定的双击动作并执行。
  */
 object MediaKeyRouter {
@@ -30,36 +31,49 @@ object MediaKeyRouter {
     const val REMOTE_ACTION_VOICE_WAKE = "voice_wake"
     const val REMOTE_ACTION_CONFIRM_ORDER = "confirm_order"
 
+    /** APP -> UserService 统一参数 JSON 的字段名。 */
+    private const val CONFIG_MEDIA_KEY_ROUTING = "mediaKeyRoutingEnabled"
+    private const val CONFIG_VOICE_ASSISTANT = "voiceAssistantEnabled"
+    private const val CONFIG_ORDER_ASSISTANT = "orderAssistantEnabled"
+
     private val handler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var started = false
 
-    /** 用于取消“绑定 UserService 期间被 stop”的竞态。 */
-    private var routingGeneration = 0
+    /** 用于取消“绑定 UserService 期间被 stop / 参数再次变化”的旧结果。 */
+    private var configGeneration = 0
 
     private var appContext: Context? = null
     private var preferences: DesktopPreferences? = null
 
     /** 权限通过后由 MainActivity 启动；重复调用安全。 */
     fun start(context: Context) {
-        if (started) {
-            // 设置页可能刚修改过语音助手 / 接单助手开关，重新同步给 UserService。
-            refreshUserServiceFeatures()
-            return
-        }
-        started = true
         appContext = context.applicationContext
         preferences = DesktopPreferences(context.applicationContext)
-        AppLog.logI("$TAG 启动，统一由 UserService(root/shell) 注册全局媒体键监听")
-        enableUserServiceRouting()
+        if (!started) {
+            started = true
+            AppLog.logI("$TAG 启动，统一由 UserService(root/shell) 注册全局媒体键监听")
+        } else {
+            // 设置页可能刚修改过语音助手 / 接单助手开关。
+            AppLog.logI("$TAG 同步最新配置到 UserService")
+        }
+        syncUserServiceConfig(enable = true)
+    }
+
+    /**
+     * APP 侧参数变化时调用，复用 [start] 的统一同步逻辑。
+     *
+     * 以后新增需要同步给 UserService 的参数时，也统一调用本方法。
+     */
+    fun syncConfig(context: Context) {
+        start(context)
     }
 
     fun stop() {
         if (!started) return
         started = false
-        routingGeneration++
-        disableUserServiceRouting()
+        syncUserServiceConfig(enable = false)
         AppLog.logI("$TAG 停止")
     }
 
@@ -86,69 +100,57 @@ object MediaKeyRouter {
         }
     }
 
-    private fun enableUserServiceRouting() {
+    /**
+     * APP -> UserService 的唯一参数同步入口。
+     *
+     * 以后新增需要同步给 UserService 的参数时，只需要扩展 [buildConfigJson]，
+     * 所有调用方继续复用本方法，不再新增 AIDL 接口。
+     */
+    private fun syncUserServiceConfig(enable: Boolean) {
         val context = appContext ?: return
-        val currentGeneration = ++routingGeneration
+        val currentGeneration = ++configGeneration
         Thread({
-            val service = UserServiceClient.bind(context)
+            val service = UserServiceClient.get()
+                ?: if (enable) UserServiceClient.bind(context) else null
+            if (currentGeneration != configGeneration || started != enable) {
+                return@Thread
+            }
             if (service == null) {
-                AppLog.logW("$TAG UserService 不可用，媒体键监听未启用")
-                resetAfterFailure(currentGeneration)
+                if (enable) {
+                    AppLog.logW("$TAG UserService 不可用，媒体键监听未启用")
+                    resetAfterFailure(currentGeneration)
+                }
                 return@Thread
             }
-            if (currentGeneration != routingGeneration || !started) {
-                runCatching { service.setMediaKeyRoutingEnabled(false, false, false) }
-                return@Thread
+            val json = buildConfigJson(enable)
+            val applied = runCatching { service.updateAppConfig(json) }
+                .onFailure {
+                    AppLog.logW("$TAG 同步 UserService 参数失败：${it.message}")
+                }
+                .getOrDefault(false)
+            if (enable) {
+                if (applied) {
+                    AppLog.logI("$TAG 已同步 UserService 媒体键配置：$json")
+                } else {
+                    AppLog.logW("$TAG UserService 未应用媒体键配置：$json")
+                    resetAfterFailure(currentGeneration)
+                }
             }
-            val voiceEnabled = preferences?.voiceAssistantEnabled == true
-            val orderEnabled = OrderAssistantEngine.isAssistantEnabled()
-            val enabled = runCatching {
-                service.setMediaKeyRoutingEnabled(true, voiceEnabled, orderEnabled)
-            }.onFailure {
-                AppLog.logW("$TAG 请求 UserService 监听媒体键失败：${it.message}")
-            }.getOrDefault(false)
-            if (enabled) {
-                AppLog.logI("$TAG 已由 UserService(root/shell) 注册全局媒体键监听")
-            } else {
-                AppLog.logW("$TAG UserService 注册全局媒体键监听失败")
-                resetAfterFailure(currentGeneration)
-            }
-        }, "MediaKeyRouterBind").apply {
+        }, "MediaKeyRouterConfig").apply {
             isDaemon = true
             start()
         }
     }
 
-    private fun disableUserServiceRouting() {
-        val service = UserServiceClient.get() ?: return
-        Thread({
-            runCatching { service.setMediaKeyRoutingEnabled(false, false, false) }
-                .onFailure { AppLog.logW("$TAG 关闭 UserService 媒体键监听失败：${it.message}") }
-        }, "MediaKeyRouterUnbind").apply {
-            isDaemon = true
-            start()
-        }
-    }
-
-    /** 语音助手 / 接单助手开关变化后，把最新状态同步给 UserService。 */
-    private fun refreshUserServiceFeatures() {
-        val service = UserServiceClient.get() ?: return
-        val voiceEnabled = preferences?.voiceAssistantEnabled == true
-        val orderEnabled = OrderAssistantEngine.isAssistantEnabled()
-        Thread({
-            runCatching {
-                service.setMediaKeyRoutingEnabled(true, voiceEnabled, orderEnabled)
-            }.onFailure {
-                AppLog.logW("$TAG 更新 UserService 媒体键开关失败：${it.message}")
-            }
-        }, "MediaKeyRouterFeatures").apply {
-            isDaemon = true
-            start()
-        }
-    }
+    /** 统一参数 JSON；后续新增同步参数直接在这里追加字段。 */
+    private fun buildConfigJson(enable: Boolean): String = JSONObject().apply {
+        put(CONFIG_MEDIA_KEY_ROUTING, enable)
+        put(CONFIG_VOICE_ASSISTANT, preferences?.voiceAssistantEnabled == true)
+        put(CONFIG_ORDER_ASSISTANT, OrderAssistantEngine.isAssistantEnabled())
+    }.toString()
 
     private fun resetAfterFailure(generation: Int) {
-        if (generation == routingGeneration) {
+        if (generation == configGeneration) {
             started = false
         }
     }

@@ -4,12 +4,11 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
-import android.media.AudioManager
 import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
-import android.os.SystemClock
 import android.view.KeyEvent
 import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.media.MediaKeyRouter
@@ -34,15 +33,16 @@ class UserMediaKeyRouter(
     private companion object {
         const val TAG = "UserMediaKeyRouter"
 
-        /** 单击转发后忽略媒体键的时间，防止注入事件被自身再次接管。 */
-        const val FORWARD_IGNORE_MS = 300L
-
         /** 系统隐藏 SystemApi 权限，公开 SDK 中没有对应常量。 */
         const val SET_MEDIA_KEY_LISTENER = "android.permission.SET_MEDIA_KEY_LISTENER"
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val audioManager = context?.getSystemService(AudioManager::class.java)
+    /**
+     * 媒体键回调与双击延迟不能放在 MySuperServer 主线程：
+     * 主线程还要处理窗口 / Binder / 日志，繁忙时会把 400ms 的双击窗口拖到数秒。
+     */
+    private val callbackThread = HandlerThread("UserMediaKeyRouter").apply { start() }
+    private val handler = Handler(callbackThread.looper)
     private val bluetoothManager = context?.getSystemService(BluetoothManager::class.java)
 
     private var mediaSessionManager: MediaSessionManager? = null
@@ -62,9 +62,6 @@ class UserMediaKeyRouter(
     )
 
     private var mediaKeyListener: Any? = null
-    private var injectedKeyCode = 0
-    private var injectedDownTime = -1L
-    private var ignoreKeyUntil = 0L
     private var started = false
 
     fun updateEnabled(voiceEnabled: Boolean, orderAssistantEnabled: Boolean) {
@@ -127,7 +124,10 @@ class UserMediaKeyRouter(
     }
 
     fun stop() {
-        if (!started) return
+        if (!started) {
+            runCatching { callbackThread.quitSafely() }
+            return
+        }
         started = false
         tapDelegate.reset()
         val listener = mediaKeyListener
@@ -150,6 +150,7 @@ class UserMediaKeyRouter(
                 "$TAG unregister failed: ${cause.javaClass.simpleName}: ${cause.message}"
             )
         }
+        runCatching { callbackThread.quitSafely() }
         UserMyLogUtils.logI(TAG, "stopped")
     }
 
@@ -191,8 +192,6 @@ class UserMediaKeyRouter(
     }
 
     private fun handleMediaKey(event: KeyEvent): Boolean {
-        if (isSelfInjected(event)) return false
-        if (SystemClock.uptimeMillis() < ignoreKeyUntil) return false
         val handled = tapDelegate.handle(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             UserMyLogUtils.logI(
@@ -230,33 +229,36 @@ class UserMediaKeyRouter(
     }
 
     private fun dispatchMediaKey(keyCode: Int) {
-        val manager = audioManager ?: return
         UserMyLogUtils.logI(TAG, "single tap forward key=$keyCode")
-        val now = SystemClock.uptimeMillis()
-        injectedKeyCode = keyCode
-        injectedDownTime = now
-        ignoreKeyUntil = now + FORWARD_IGNORE_MS
-        runCatching {
-            manager.dispatchMediaKeyEvent(
-                KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
-            )
-            manager.dispatchMediaKeyEvent(
-                KeyEvent(now, now + 1, KeyEvent.ACTION_UP, keyCode, 0)
-            )
-        }.onFailure {
-            injectedKeyCode = 0
-            injectedDownTime = -1L
-            UserMyLogUtils.logW("$TAG dispatch media key failed: ${it.message}")
+        // 直接控制当前媒体会话。不再使用 AudioManager.dispatchMediaKeyEvent：
+        // MySuperServer 的 shell 上下文下其内部 mContext 为空，会触发空指针。
+        if (!forwardToActiveMediaSession(keyCode)) {
+            UserMyLogUtils.logW("$TAG no active media session for key=$keyCode")
         }
     }
 
-    private fun isSelfInjected(event: KeyEvent): Boolean {
-        if (event.keyCode != injectedKeyCode || event.downTime != injectedDownTime) return false
-        if (event.action == KeyEvent.ACTION_UP) {
-            injectedKeyCode = 0
-            injectedDownTime = -1L
+    private fun forwardToActiveMediaSession(keyCode: Int): Boolean {
+        val manager = mediaSessionManager ?: return false
+        val controllers = runCatching { manager.getActiveSessions(null) }.getOrElse {
+            UserMyLogUtils.logW("$TAG getActiveSessions failed: ${it.message}")
+            return false
         }
-        return true
+        val target = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull {
+            it.playbackState != null || it.metadata != null
+        } ?: return false
+        return runCatching {
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                target.transportControls.skipToNext()
+            } else {
+                target.transportControls.skipToPrevious()
+            }
+            UserMyLogUtils.logI(TAG, "forward key=$keyCode to ${target.packageName}")
+            true
+        }.onFailure {
+            UserMyLogUtils.logW("$TAG forward to media session failed: ${it.message}")
+        }.getOrDefault(false)
     }
 
     @SuppressLint("MissingPermission")

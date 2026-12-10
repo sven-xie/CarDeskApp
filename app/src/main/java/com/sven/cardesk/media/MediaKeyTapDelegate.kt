@@ -120,9 +120,9 @@ class MediaKeyTapDelegate(
 
     companion object {
         /** 判定“短时间连续点击”的窗口；也是单击转发的延迟时间。 */
-        const val DOUBLE_TAP_WINDOW_MS = 4400L
+        const val DOUBLE_TAP_WINDOW_MS = 500L
 
         /** 双击动作触发后吞掉后续多余按键的时间，避免连按三次重复触发。 */
-        private const val ACTION_LOCK_MS = 4600L
+        private const val ACTION_LOCK_MS = 600L
     }
 }

@@ -18,6 +18,7 @@ import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.scrcpy.ActivityManager
 import com.sven.cardesk.userservice.scrcpy.DisplayManager
+import org.json.JSONObject
 import rikka.hidden.compat.ActivityManagerApis
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -45,6 +46,11 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
         /** CarPhoneExtention 的字符 / 数字输入分支（shell `input text`）。 */
         const val KEYCODE_INPUT_TEXT = -2
+
+        /** APP -> UserService 统一参数 JSON 的字段名。 */
+        const val CONFIG_MEDIA_KEY_ROUTING = "mediaKeyRoutingEnabled"
+        const val CONFIG_VOICE_ASSISTANT = "voiceAssistantEnabled"
+        const val CONFIG_ORDER_ASSISTANT = "orderAssistantEnabled"
     }
 
     /**
@@ -71,6 +77,14 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     /** 方向盘媒体键监听；由 APP 启动 / 停止。 */
     private var mediaKeyRouter: UserMediaKeyRouter? = null
+
+    /**
+     * APP 最近一次同步过来的参数。
+     *
+     * 后续新增需要 UserService 侧读取的配置，直接在这里扩展 JSON 字段即可。
+     */
+    @Volatile
+    private var appConfig: JSONObject = JSONObject()
 
     /** 目标 APP 所在 user（多用户设备上 shell 进程默认在 user 0）。 */
     @Volatile
@@ -118,18 +132,18 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     override fun getUid(): Int = Process.myUid()
 
-    override fun setMediaKeyRoutingEnabled(
-        enabled: Boolean,
-        voiceEnabled: Boolean,
-        orderAssistantEnabled: Boolean
-    ): Boolean {
-        UserMyLogUtils.logI(
-            TAG,
-            "setMediaKeyRoutingEnabled=$enabled voice=$voiceEnabled " +
-                    "order=$orderAssistantEnabled uid=${Process.myUid()}"
-        )
-        return if (enabled) {
-            startMediaKeyRouting(voiceEnabled, orderAssistantEnabled)
+    override fun updateAppConfig(json: String?): Boolean {
+        UserMyLogUtils.logI(TAG, "updateAppConfig=$json uid=${Process.myUid()}")
+        val config = runCatching { JSONObject(json.orEmpty()) }.getOrElse {
+            UserMyLogUtils.logW("$TAG updateAppConfig parse failed: ${it.message}")
+            return false
+        }
+        appConfig = config
+        val routingEnabled = config.optBoolean(CONFIG_MEDIA_KEY_ROUTING, false)
+        val voiceEnabled = config.optBoolean(CONFIG_VOICE_ASSISTANT, true)
+        val orderEnabled = config.optBoolean(CONFIG_ORDER_ASSISTANT, true)
+        return if (routingEnabled) {
+            startMediaKeyRouting(voiceEnabled, orderEnabled)
         } else {
             stopMediaKeyRouting()
             true

@@ -458,8 +458,6 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     /** 权限门禁通过后才允许启动接单、语音、媒体和定时检测等常驻能力。 */
     private fun startFunctionalModules() {
         OrderAssistantEngine.start(this)
-        // 方向盘上下一曲按键：双击下一曲唤醒语音、双击上一曲确认订单，单击正常切歌。
-        MediaKeyRouter.start(this)
         // 语音助手为会员专属功能时，非会员不自动启动。
         if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(this)) {
             preferences.voiceAssistantEnabled = false
@@ -473,6 +471,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         ) {
             VoiceAssistantService.start(this)
         }
+        // 方向盘上下一曲按键：双击下一曲唤醒语音、双击上一曲确认订单，单击正常切歌。
+        // 放在会员校验 / 语音助手启动之后，确保首次同步给 UserService 的开关是最终状态。
+        MediaKeyRouter.start(this)
         actionBarUi.start()
         monitorManager.start()
     }

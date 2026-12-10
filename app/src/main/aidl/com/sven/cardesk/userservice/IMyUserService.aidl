@@ -101,15 +101,17 @@ interface IMyUserService {
     boolean keyboardInput(in String text, in int keyCode, in int displayId) = 17;
 
     /**
-     * 在 MySuperServer 的 root / shell 进程中注册 / 注销全局媒体键监听。
+     * APP 进程 -> UserService 的统一参数同步通道。
      *
-     * 普通安装的 APP 没有 SET_MEDIA_KEY_LISTENER 签名权限，但 shell(2000)
-     * 与 root(0) 有这个权限，因此由 UserService 代为监听方向盘上下一曲。
+     * 当前 JSON 字段：
+     * - mediaKeyRoutingEnabled：是否启用方向盘媒体键监听
+     * - voiceAssistantEnabled：双击下一曲时是否触发语音识别
+     * - orderAssistantEnabled：双击上一曲时是否自动确认订单
      *
-     * @return 是否成功注册 / 注销。
+     * 后续新增需要同步到 UserService 的参数，直接扩展 JSON 字段并复用本方法，
+     * 不再新增 AIDL 接口。
+     *
+     * @return 参数是否已应用。
      */
-    boolean setMediaKeyRoutingEnabled(
-            boolean enabled,
-            boolean voiceEnabled,
-            boolean orderAssistantEnabled) = 18;
+    boolean updateAppConfig(in String json) = 18;
 }

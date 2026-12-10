@@ -17,6 +17,7 @@ import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.member.MemberPurchaseActivity
 import com.sven.cardesk.member.MemberRepository
 import com.sven.cardesk.member.MemberStore
+import com.sven.cardesk.media.MediaKeyRouter
 import com.sven.cardesk.utils.ToastUtils
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
 import com.sven.cardesk.voice.VoiceAssistantConfig
@@ -55,15 +56,18 @@ class VoiceAssistantSettingsHelper(
                 bindingProvider()?.voiceAssistantSwitch?.isChecked = false
                 updateOptionsEnabled()
                 showMemberRequired()
+                MediaKeyRouter.syncConfig(activity)
                 return@registerForActivityResult
             }
             VoiceAssistantService.start(activity)
             TtsPackagePrompter.promptIfNeeded(activity)
+            MediaKeyRouter.syncConfig(activity)
         } else {
             preferences.voiceAssistantEnabled = false
             bindingProvider()?.voiceAssistantSwitch?.isChecked = false
             toast(activity.getString(R.string.settings_voice_assistant_mic_missing))
             updateOptionsEnabled()
+            MediaKeyRouter.syncConfig(activity)
         }
     }
 
@@ -100,6 +104,7 @@ class VoiceAssistantSettingsHelper(
                 VoiceAssistantService.stop(activity)
             }
             updateOptionsEnabled()
+            MediaKeyRouter.syncConfig(activity)
         }
         binding.voiceAssistantWakeWordEdit.setOnClickListener { editWakeWord() }
         // 总开关关闭时整块设置区变灰且不可操作，点击时统一提示先打开总开关。
@@ -120,6 +125,7 @@ class VoiceAssistantSettingsHelper(
         if (preferences.voiceAssistantEnabled && !MemberAccess.canUseVoiceAssistant(activity)) {
             preferences.voiceAssistantEnabled = false
             VoiceAssistantService.stop(activity)
+            MediaKeyRouter.syncConfig(activity)
         }
         binding.voiceAssistantSwitch.isChecked = preferences.voiceAssistantEnabled
         updateWakeWordUi()
@@ -141,6 +147,7 @@ class VoiceAssistantSettingsHelper(
                 VoiceAssistantService.stop(activity)
                 bindingProvider()?.voiceAssistantSwitch?.isChecked = false
                 updateOptionsEnabled()
+                MediaKeyRouter.syncConfig(activity)
             }
         }
     }

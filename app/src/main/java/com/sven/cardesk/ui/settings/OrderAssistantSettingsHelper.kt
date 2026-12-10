@@ -12,6 +12,7 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionOrderAssistantBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
+import com.sven.cardesk.media.MediaKeyRouter
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.orderassistant.OrderTypes
@@ -72,6 +73,7 @@ class OrderAssistantSettingsHelper(
                 toast(activity.getString(R.string.order_assistant_disabled_toast))
             }
             OrderAssistantEngine.refreshConfig()
+            MediaKeyRouter.syncConfig(activity)
             updateUi()
             binding.root.postDelayed({ updateUi() }, SWITCH_REFRESH_DELAY_MS)
         }

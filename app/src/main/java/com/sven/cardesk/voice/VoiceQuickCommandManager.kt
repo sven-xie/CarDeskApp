@@ -19,6 +19,7 @@ import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.transport.TransportArrivalData
 import com.sven.cardesk.core.transport.TransportArrivalRepository
 import com.sven.cardesk.data.DesktopPreferences
+import com.sven.cardesk.media.MediaKeyRouter
 import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
@@ -333,6 +334,7 @@ class VoiceQuickCommandManager(
                 } else {
                     OrderAssistantEngine.onAssistantDisabled()
                 }
+                MediaKeyRouter.syncConfig(context)
                 VoiceQuickCommandResult(
                     if (on) "接单助手已开启" else "接单助手已关闭"
                 )
@@ -343,6 +345,7 @@ class VoiceQuickCommandManager(
                     return VoiceQuickCommandResult(MemberAccess.MEMBER_REQUIRED_MESSAGE)
                 }
                 preferences.voiceAssistantEnabled = on
+                MediaKeyRouter.syncConfig(context)
                 if (on) {
                     VoiceAssistantService.start(context)
                     VoiceQuickCommandResult("语音助手已开启")

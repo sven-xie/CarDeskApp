@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.73（方向盘媒体键统一由 UserService 监听）
+> - 文档版本：v2.74（UserService 参数统一同步 / 媒体键转发修复）
+>
+> **v2.74 变更记录**：① 修复单击方向盘按键时 `UserMediaKeyRouter dispatch media key failed`（AudioManager 在 shell 上下文内部 `mContext` 为空导致 NPE）：单击转发改为通过 `MediaSessionManager#getActiveSessions(null)` 选择正在播放的 `MediaController`，直接调用 `transportControls.skipToNext()/skipToPrevious()`；没有可用媒体会话时只记录日志，不再调用 `AudioManager.dispatchMediaKeyEvent`。② APP -> UserService 参数改为统一通道：`IMyUserService` 用 `updateAppConfig(String json)`（事务码 18）替代 `setMediaKeyRoutingEnabled(...)`；JSON 当前包含 `mediaKeyRoutingEnabled` / `voiceAssistantEnabled` / `orderAssistantEnabled`，`MyUserService` 保存最近一次 `appConfig`，后续需要同步新参数时只扩展 JSON 字段并复用该接口。③ `MediaKeyRouter` 所有启停与开关变化统一调用 `syncUserServiceConfig(enable)`：启动、停止、设置页返回后都由同一个方法构建 JSON 并同步到 UserService，`buildConfigJson()` 是唯一的字段扩展点。新增公开 `syncConfig(context)` 供设置页 / 语音快捷指令复用；`VoiceAssistantSettingsHelper`（总开关、麦克风授权、会员校验）、`OrderAssistantSettingsHelper`（接单助手总开关）、`VoiceQuickCommandManager`（语音开关接单 / 语音助手）均已接入。`MainActivity.startFunctionalModules()` 中 `MediaKeyRouter.start()` 调整到会员校验与语音助手启停之后，保证首次同步的是最终开关状态。④ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；T70Pro 真机验证 UserService 注册成功并收到媒体键。
 >
 > **v2.73 变更记录**：方向盘媒体键监听去掉 APP 进程通道，统一由 UserService 的 root/shell 进程负责。① `MediaKeyRouter` 删除 APP 进程 `MediaSessionManager#setOnMediaKeyListener` 注册、蓝牙广播监听、单击转发与双击判定，只保留：启动 / 停止 UserService 媒体键监听、同步语音助手 / 接单助手开关、接收 UserService 双击动作回调。② `MediaKeyTapDelegate` 只由 `UserMediaKeyRouter` 使用；单击转发、蓝牙连接判断、double tap 均在 MySuperServer 进程完成。③ 删除 APP Manifest 的 `SET_MEDIA_KEY_LISTENER`、`system/privapp-permissions-mycardesk.xml` 白名单项，以及 `HiddenApiAccess` 中的 `android/media/session` 豁免。④ 保留 `IMyUserService#setMediaKeyRoutingEnabled(enabled, voiceEnabled, orderAssistantEnabled)` 与 `media_key_action` 回调链路。⑤ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；T70Pro 真机确认 `UserMediaKeyRouter registered uid=0` 且能收到 `media key code=87/88`。
 >
