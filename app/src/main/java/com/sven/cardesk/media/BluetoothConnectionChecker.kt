@@ -6,11 +6,9 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 
 /**
- * 车机 / 平板蓝牙连接检测。
+ * 车机 / 平板蓝牙连接检测，仅用于 APP 启动时的连接引导（MainActivity）。
  *
- * 同时用于：
- * - APP 启动时的连接引导（MainActivity）；
- * - MySuperServer 进程中的方向盘媒体键接管判断（UserMediaKeyRouter）。
+ * MySuperServer 的媒体键监听不检查蓝牙连接，收到按键即按单击 / 双击处理。
  */
 object BluetoothConnectionChecker {
 
@@ -36,29 +34,6 @@ object BluetoothConnectionChecker {
                 isAclConnected(device)
             }
         }.getOrDefault(false)
-    }
-
-    /**
-     * MySuperServer 是 app_process，没有执行 ActivityThread#initializeMainlineModules()，
-     * BluetoothAdapter 会因 BluetoothServiceManager 为空而拒绝工作。
-     * 普通 APP 进程已经由 ActivityThread 初始化过，不需要调用本方法。
-     *
-     * 该方法只应在隐藏 API 已豁免的进程（MySuperServer root/shell）中调用。
-     */
-    fun ensureInitialized() {
-        runCatching {
-            val initializer = Class.forName("android.bluetooth.BluetoothFrameworkInitializer")
-            val getter = initializer.getMethod("getBluetoothServiceManager")
-            if (getter.invoke(null) != null) return
-            // Android 14/16 的 Manager 实际在 android.os.BluetoothServiceManager，
-            // 部分版本在 android.bluetooth；直接取 setter 的参数类型最稳妥。
-            val setter = initializer.methods.firstOrNull {
-                it.name == "setBluetoothServiceManager" && it.parameterTypes.size == 1
-            } ?: return
-            val managerClass = setter.parameterTypes[0]
-            val serviceManager = managerClass.getConstructor().newInstance()
-            setter.invoke(null, serviceManager)
-        }
     }
 
     private fun hasConnectedProfile(manager: BluetoothManager): Boolean =

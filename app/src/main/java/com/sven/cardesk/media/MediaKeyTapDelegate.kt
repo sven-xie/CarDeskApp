@@ -11,17 +11,15 @@ import com.sven.cardesk.userservice.UserMyLogUtils
  * 运行在 MySuperServer 的 root / shell 进程中，由
  * [com.sven.cardesk.userservice.UserMediaKeyRouter] 使用。
  *
+ * 不检查蓝牙连接状态：监听端收到按键即按单击 / 双击处理。
  * 单击动作延迟到双击窗口结束后再执行；双击则立即触发并取消单击。
  */
 class MediaKeyTapDelegate(
     private val handler: Handler,
-    private val isBluetoothConnected: () -> Boolean,
     private val isKeyEnabled: (Int) -> Boolean,
     private val onSingleTap: (Int) -> Unit,
     private val onDoubleTap: (Int) -> Unit
 ) {
-
-    private val consumedKeys = mutableSetOf<Int>()
 
     private var pendingSingleKey = 0
     private var pendingSingleAction: Runnable? = null
@@ -54,7 +52,6 @@ class MediaKeyTapDelegate(
 
     fun reset() {
         cancelPendingSingle()
-        consumedKeys.clear()
         lastTapKey = 0
         lastTapAt = 0L
         tapCount = 0

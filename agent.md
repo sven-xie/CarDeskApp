@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.75（启动蓝牙连接引导）
+> - 文档版本：v2.76（MySuperServer 不再检查蓝牙连接）
+>
+> **v2.76 变更记录**：① `MediaKeyTapDelegate` 移除 `isBluetoothConnected` 参数和判断，MySuperServer 进程收到方向盘上下一曲即按单击 / 双击处理，不再依赖蓝牙连接状态。② `UserMediaKeyRouter` 删除 `queryBluetoothConnected`、蓝牙 Manager 字段、蓝牙 import 和注册日志中的 `bluetooth=`；root/shell 进程不再查询蓝牙。③ `BluetoothConnectionChecker` 仅保留给 APP 启动引导使用，删除仅供 MySuperServer 使用的 `ensureInitialized()`，并更新注释说明媒体键监听不检查蓝牙。④ APP 进程启动引导保持不变：未连接时仍弹窗引导去蓝牙设置，但按键功能本身不再等待 / 依赖该检测。⑤ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；T70Pro 在未连接蓝牙时通过 adb 注入媒体键，单击日志 `single tap forward key=87` / `forward key=87 to com.netease.cloudmusic`，双击日志 `notify app media key action=voice_wake` 且 APP 正常触发语音识别。
 >
 > **v2.75 变更记录**：① 新增 `media/BluetoothConnectionChecker`：APP 与 MySuperServer 共用蓝牙连接判断，除 A2DP / HEADSET / HID_HOST / A2DP_SINK 外，再用已配对设备的 `BluetoothDevice#isConnected()` 兜底覆盖 HID / SPP 车机。② MySuperServer 是 app_process，没有执行 `ActivityThread#initializeMainlineModules()`，`UserMediaKeyRouter` 注册前调用 `BluetoothConnectionChecker.ensureInitialized()` 通过反射补设 `BluetoothFrameworkInitializer` 的 `BluetoothServiceManager`，修复 `BluetoothAdapter: BluetoothServiceManager is null`。③ `MediaKeyTapDelegate` 恢复蓝牙连接判断：未连接时媒体键直接放行，连接后才接管上下一曲，并恢复按下 / 抬起消费锁与重复键处理。④ `MainActivity` 每次启动在权限通过后检查一次蓝牙：未连接时弹窗“蓝牙未连接”，说明双击下一曲 / 上一曲功能，提供“去连接”跳转 `Settings.ACTION_BLUETOOTH_SETTINGS` 与“稍后”；从蓝牙设置返回且已连接时 Toast 提示；语音助手 / 接单助手都关闭时不弹窗。⑤ 新增对应字符串。⑥ 验证：`:app:compileDebugKotlin`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；T70Pro 真机确认启动弹窗展示、`UserMediaKeyRouter registered uid=0 bluetooth=false`、未连接时 `media key code=87 consumed=false`，且 `BluetoothServiceManager is null` 日志消失。
 >

@@ -1,8 +1,5 @@
 package com.sven.cardesk.userservice
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -24,6 +21,7 @@ import java.lang.reflect.Proxy
  * - root 进程默认拥有全部权限。
  *
  * 双击动作通过 IMyAppService 通知 APP 进程，单击则从本进程转发给系统音乐。
+ * 本进程不检查蓝牙连接状态；蓝牙连接引导由 APP 进程负责。
  */
 class UserMediaKeyRouter(
     private val context: Context?,
@@ -43,7 +41,6 @@ class UserMediaKeyRouter(
      */
     private val callbackThread = HandlerThread("UserMediaKeyRouter").apply { start() }
     private val handler = Handler(callbackThread.looper)
-    private val bluetoothManager = context?.getSystemService(BluetoothManager::class.java)
 
     private var mediaSessionManager: MediaSessionManager? = null
 
@@ -55,7 +52,6 @@ class UserMediaKeyRouter(
 
     private val tapDelegate = MediaKeyTapDelegate(
         handler = handler,
-        isBluetoothConnected = ::queryBluetoothConnected,
         isKeyEnabled = ::isKeyEnabled,
         onSingleTap = ::dispatchMediaKey,
         onDoubleTap = ::notifyAppDoubleTap
@@ -117,8 +113,7 @@ class UserMediaKeyRouter(
         started = true
         UserMyLogUtils.logI(
             TAG,
-            "registered uid=${android.os.Process.myUid()} " +
-                    "bluetooth=${queryBluetoothConnected()}"
+            "registered uid=${android.os.Process.myUid()}"
         )
         return true
     }
@@ -261,24 +256,4 @@ class UserMediaKeyRouter(
         }.getOrDefault(false)
     }
 
-    @SuppressLint("MissingPermission")
-    private fun queryBluetoothConnected(): Boolean {
-        val manager = bluetoothManager ?: return false
-        // root / shell 进程直接查询；个别 ROM 权限异常时按未连接处理，避免打断按键流程。
-        return runCatching {
-            val adapter = manager.adapter ?: return@runCatching false
-            if (!adapter.isEnabled) return@runCatching false
-            val profiles = intArrayOf(
-                BluetoothProfile.HEADSET,
-                BluetoothProfile.A2DP,
-                4,  // BluetoothProfile.HID_HOST
-                11  // BluetoothProfile.A2DP_SINK
-            )
-            profiles.any { profile ->
-                runCatching {
-                    manager.getConnectedDevices(profile).orEmpty().isNotEmpty()
-                }.getOrDefault(false)
-            }
-        }.getOrDefault(false)
-    }
 }
