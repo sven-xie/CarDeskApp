@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Display
 import android.view.KeyEvent
 import android.view.View
@@ -19,6 +20,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.sven.cardesk.R
 import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.background.DesktopBackgroundController
 import com.sven.cardesk.core.eyecare.EyeCareController
@@ -31,6 +33,8 @@ import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.data.AppRepository
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.ActivityMainBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.media.MediaKeyRouter
 import com.sven.cardesk.member.MemberAccess
 import com.sven.cardesk.member.MemberRepository
@@ -52,6 +56,7 @@ import com.sven.cardesk.ui.settings.OrderAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.VoiceAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.AppearanceQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
+import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.voice.VoiceAssistantService
 import com.sven.cardesk.voice.VoiceQuickCommandUiBridge
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +95,10 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     /** 上次护眼遮罩透明度，避免定时任务重复设置 View。 */
     private var lastEyeCareAlpha = -1f
+
+    /** 本次启动是否已经做过蓝牙连接引导。 */
+    private var bluetoothGuideChecked = false
+    private var bluetoothGuideWasDisconnected = false
 
     private val eyeCareListener: () -> Unit = { refreshEyeCareOverlay() }
 
@@ -474,8 +483,63 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         // 方向盘上下一曲按键：双击下一曲唤醒语音、双击上一曲确认订单，单击正常切歌。
         // 放在会员校验 / 语音助手启动之后，确保首次同步给 UserService 的开关是最终状态。
         MediaKeyRouter.start(this)
+        checkBluetoothForMediaKeys()
         actionBarUi.start()
         monitorManager.start()
+    }
+
+    /**
+     * 每次启动 APP 检查一次车机蓝牙连接。
+     *
+     * 未连接时引导用户前往蓝牙设置；从设置返回后再次检查，连接成功时给一次提示。
+     * 当前启动已经提示过就不再重复弹窗。
+     */
+    private fun checkBluetoothForMediaKeys() {
+        val connected = MediaKeyRouter.isBluetoothConnected(this)
+        if (connected) {
+            AppLog.logI("MainActivity 蓝牙已连接，方向盘媒体键双击功能可用")
+            if (bluetoothGuideWasDisconnected) {
+                ToastUtils.show(
+                    this,
+                    getString(R.string.media_key_bluetooth_connected_toast)
+                )
+            }
+            bluetoothGuideChecked = true
+            bluetoothGuideWasDisconnected = false
+            return
+        }
+
+        // 两个媒体键快捷功能都关闭时不做蓝牙引导。
+        if (!preferences.voiceAssistantEnabled &&
+            !OrderAssistantEngine.isAssistantEnabled()
+        ) {
+            return
+        }
+
+        if (!bluetoothGuideChecked) {
+            bluetoothGuideChecked = true
+            bluetoothGuideWasDisconnected = true
+            AppLog.logI("MainActivity 蓝牙未连接，弹窗引导用户连接车机与平板")
+            AppDialogManager.showConfirm(
+                this,
+                AppDialogConfig(
+                    title = getString(R.string.media_key_bluetooth_guide_title),
+                    message = getString(R.string.media_key_bluetooth_guide_message),
+                    cancelText = getString(R.string.media_key_bluetooth_guide_cancel),
+                    confirmText = getString(R.string.media_key_bluetooth_guide_confirm)
+                ),
+                onConfirm = { openBluetoothSettings() }
+            )
+        }
+    }
+
+    private fun openBluetoothSettings() {
+        AppLog.logI("MainActivity 引导用户前往蓝牙设置连接车机")
+        runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onFailure {
+                AppLog.logW("MainActivity 打开蓝牙设置失败：${it.message}")
+                ToastUtils.show(this, getString(R.string.dock_toggle_failed))
+            }
     }
 
     // ------------------------------------------------------------ 语音快捷指令桥

@@ -651,4 +651,10 @@
     <string name="voice_assistant_error_config">华为语音配置错误：appId / API Key 与包名不匹配，请检查 agconnect-services.json</string>
     <string name="voice_assistant_error_unknown">语音识别失败，请稍后再试</string>
     <string name="voice_assistant_error_ai">AI 服务暂不可用，请稍后再试</string>
+
+    <string name="media_key_bluetooth_guide_title">蓝牙未连接</string>
+    <string name="media_key_bluetooth_guide_message">请先连接车机与平板的蓝牙。连接后：双击方向盘“下一曲”触发语音识别，双击“上一曲”自动确认行程。</string>
+    <string name="media_key_bluetooth_guide_confirm">去连接</string>
+    <string name="media_key_bluetooth_guide_cancel">稍后</string>
+    <string name="media_key_bluetooth_connected_toast">蓝牙已连接，双击方向盘按键即可使用</string>
 </resources>

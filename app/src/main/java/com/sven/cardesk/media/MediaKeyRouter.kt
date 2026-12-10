@@ -70,6 +70,10 @@ object MediaKeyRouter {
         start(context)
     }
 
+    /** 当前是否已连接蓝牙车机 / 方向盘（APP 启动引导与媒体键判断共用）。 */
+    fun isBluetoothConnected(context: Context): Boolean =
+        BluetoothConnectionChecker.isConnected(context)
+
     fun stop() {
         if (!started) return
         started = false
