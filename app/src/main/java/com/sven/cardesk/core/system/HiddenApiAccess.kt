@@ -40,8 +40,7 @@ object HiddenApiAccess {
                     "Landroid/content/AttributionSource;",
                     "Landroid/content/AttributionSource$",
                     "Landroid/service/notification/",
-                    "Landroid/app/TaskInfo;",
-                    "Landroid/media/session/"
+                    "Landroid/app/TaskInfo;"
                 )
             )
             AppLog.logI("HiddenApiAccess 已申请隐藏 API 豁免")

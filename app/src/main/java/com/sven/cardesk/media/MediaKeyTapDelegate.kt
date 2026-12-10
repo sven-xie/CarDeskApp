@@ -3,13 +3,13 @@ package com.sven.cardesk.media
 import android.os.Handler
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.sven.cardesk.userservice.UserMyLogUtils
 
 /**
  * 方向盘上下一曲“单击 / 双击”判定。
  *
- * 同一套逻辑同时运行在两个位置：
- * - APP 主进程（platform 签名安装、持有 SET_MEDIA_KEY_LISTENER 时）；
- * - MySuperServer 的 root / shell 进程（UserService 注册全局媒体键监听时）。
+ * 运行在 MySuperServer 的 root / shell 进程中，由
+ * [com.sven.cardesk.userservice.UserMediaKeyRouter] 使用。
  *
  * 单击动作延迟到双击窗口结束后再执行；双击则立即触发并取消单击。
  */
@@ -40,19 +40,15 @@ class MediaKeyTapDelegate(
         ) {
             return false
         }
-        // 已经消费过按下事件的按键，抬起事件必须继续消费，保持监听契约。
-        if (event.action == KeyEvent.ACTION_UP) {
-            return consumedKeys.remove(event.keyCode)
-        }
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        if (event.repeatCount > 0) return consumedKeys.contains(event.keyCode)
+        UserMyLogUtils.logI(
+            "MediaKeyTapDelegate handle key code=${event.keyCode} action=${event.action}"
+        )
 
-        // 只在蓝牙连接时接管方向盘按键；未连接时保持系统默认切歌。
-        if (!isBluetoothConnected()) return false
         if (!isKeyEnabled(event.keyCode)) return false
 
-        consumedKeys.add(event.keyCode)
-        onKeyTap(event.keyCode)
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            onKeyTap(event.keyCode)
+        }
         return true
     }
 
@@ -67,6 +63,7 @@ class MediaKeyTapDelegate(
 
     private fun onKeyTap(keyCode: Int) {
         val now = SystemClock.uptimeMillis()
+        UserMyLogUtils.logI("MediaKeyTapDelegate onKeyTap keyCode=$keyCode")
         if (now < actionLockedUntil) return
         if (lastTapKey == keyCode && now - lastTapAt <= DOUBLE_TAP_WINDOW_MS) {
             tapCount++
@@ -123,9 +120,9 @@ class MediaKeyTapDelegate(
 
     companion object {
         /** 判定“短时间连续点击”的窗口；也是单击转发的延迟时间。 */
-        const val DOUBLE_TAP_WINDOW_MS = 400L
+        const val DOUBLE_TAP_WINDOW_MS = 4400L
 
         /** 双击动作触发后吞掉后续多余按键的时间，避免连按三次重复触发。 */
-        private const val ACTION_LOCK_MS = 600L
+        private const val ACTION_LOCK_MS = 4600L
     }
 }

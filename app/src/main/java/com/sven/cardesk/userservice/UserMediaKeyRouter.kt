@@ -1,5 +1,6 @@
 package com.sven.cardesk.userservice
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
@@ -258,6 +259,7 @@ class UserMediaKeyRouter(
         return true
     }
 
+    @SuppressLint("MissingPermission")
     private fun queryBluetoothConnected(): Boolean {
         val manager = bluetoothManager ?: return false
         // root / shell 进程直接查询；个别 ROM 权限异常时按未连接处理，避免打断按键流程。
