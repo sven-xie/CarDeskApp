@@ -28,6 +28,7 @@ import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.location.CityResolver
 import com.sven.cardesk.core.location.LocationProvider
 import com.sven.cardesk.core.location.MySpeedMonitor
 import com.sven.cardesk.core.log.AppLog
@@ -748,6 +749,9 @@ class DesktopMonitorManager(
         LocationProvider.getLastKnown(appContext)?.let { currentCoordinates = it }
         val latitude = currentCoordinates.latitude
         val longitude = currentCoordinates.longitude
+        // 天气刷新时顺带预取城市：定位反查通常比天气慢，提前缓存后语音查询
+        // “航班 / 列车”时就不用再等反查（部分设备系统 Geocoder 会卡满 15 秒）。
+        ioScope.launch { CityResolver.prefetch(appContext) }
         ioScope.launch {
             val weather = WeatherRepository.fetchCurrent(appContext, latitude, longitude)
             workerHandler.post {

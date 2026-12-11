@@ -61,6 +61,7 @@
                 <action android:name="com.sven.cardesk.DEBUG_VOICE_ASR" />
                 <action android:name="com.sven.cardesk.DEBUG_VOICE_PLAY" />
                 <action android:name="com.sven.cardesk.DEBUG_VOICE_STOP" />
+                <action android:name="com.sven.cardesk.DEBUG_CITY" />
             </intent-filter>
         </receiver>
     </application>

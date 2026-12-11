@@ -7,8 +7,13 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.core.content.ContextCompat
+import com.sven.cardesk.core.location.CityResolver
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.voice.VoiceAssistantService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 仅 debug 包：不带唤醒词、不用真人说话，直接驱动一轮在线语音识别。
@@ -34,6 +39,8 @@ class VoiceAsrDebugReceiver : BroadcastReceiver() {
                 stopPlayback()
                 VoiceAssistantService.debugStop(context)
             }
+
+            ACTION_CITY -> resolveCity(context)
 
             else -> Unit
         }
@@ -87,6 +94,22 @@ class VoiceAsrDebugReceiver : BroadcastReceiver() {
         }.onFailure { AppLog.logW("VoiceAsrDebugReceiver 播放失败：${it.message}") }
     }
 
+    private fun resolveCity(context: Context) {
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val startedAt = System.currentTimeMillis()
+                val city = CityResolver.resolveCity(context)
+                AppLog.logI(
+                    "VoiceAsrDebugReceiver 反查城市结果=$city " +
+                            "cost=${System.currentTimeMillis() - startedAt}ms"
+                )
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
     private fun stopPlayback() {
         playerRef?.let {
             runCatching { it.stop() }
@@ -99,6 +122,7 @@ class VoiceAsrDebugReceiver : BroadcastReceiver() {
         const val ACTION_ASR = "com.sven.cardesk.DEBUG_VOICE_ASR"
         const val ACTION_PLAY = "com.sven.cardesk.DEBUG_VOICE_PLAY"
         const val ACTION_STOP = "com.sven.cardesk.DEBUG_VOICE_STOP"
+        const val ACTION_CITY = "com.sven.cardesk.DEBUG_CITY"
 
         const val DEBUG_PREFS = "cardesk_debug"
 
