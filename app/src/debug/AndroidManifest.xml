@@ -53,5 +53,15 @@
                 <action android:name="com.sven.cardesk.DEBUG_IME_OVERLAY_CLOSE" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.sven.cardesk.debug.VoiceAsrDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sven.cardesk.DEBUG_VOICE_ASR" />
+                <action android:name="com.sven.cardesk.DEBUG_VOICE_PLAY" />
+                <action android:name="com.sven.cardesk.DEBUG_VOICE_STOP" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

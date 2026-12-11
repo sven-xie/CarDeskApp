@@ -23,6 +23,7 @@ import com.k2fsa.sherpa.asr.VoiceAsrErrors
 import com.k2fsa.sherpa.asr.VoiceAsrListener
 import com.k2fsa.sherpa.asr.VoiceAsrStates
 import com.k2fsa.sherpa.kws.SherpaKwsEngine
+import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.ai.AiTalkRepository
 import com.sven.cardesk.core.log.AppLog
@@ -182,6 +183,16 @@ class VoiceAssistantService : Service() {
         }
         if (intent?.action == ACTION_MEDIA_KEY_WAKE) {
             startMediaKeyWakeCommand()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_DEBUG_ASR) {
+            debugStartCommand()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_DEBUG_STOP) {
+            if (state == State.COMMAND || state == State.WAKING) {
+                cancelCurrentRound()
+            }
             return START_STICKY
         }
         if (!preferences.voiceAssistantEnabled || !hasMicPermission(this)) {
@@ -401,6 +412,35 @@ class VoiceAssistantService : Service() {
     }
 
     /**
+     * 仅 debug：由广播直接开一轮指令识别（不说话也能用外部音源复现）。
+     */
+    private fun debugStartCommand() {
+        if (!BuildConfig.DEBUG) return
+        AppLog.logI("VoiceAssistantService 调试：直接开始指令识别")
+        if (state == State.WAKING || state == State.COMMAND) {
+            AppLog.logI("VoiceAssistantService 调试：当前已在识别中，忽略")
+            return
+        }
+        startRunnable?.let { mainHandler.removeCallbacks(it) }
+        startRunnable = null
+        aiJob?.cancel()
+        aiJob = null
+        commandEngine.stop()
+        cancelCommandWatchdog()
+        cancelCommandAudioGuard()
+        restoreLocalAudioAfterAsr()
+        resultRunnable?.let { mainHandler.removeCallbacks(it) }
+        resultRunnable = null
+        tts.stop()
+        cancelWakeTtsWatchdog()
+        stopInterruptWake()
+        SherpaKwsEngine.stop()
+        resetPhoneTailMode()
+        state = State.WAKING
+        startCommand()
+    }
+
+    /**
      * 接单助手识别到手机尾号输入页后直接开始一次指令识别。
      *
      * 与正常唤醒的区别：
@@ -550,6 +590,7 @@ class VoiceAssistantService : Service() {
 
         override fun onResult(text: String) {
             if (state != State.COMMAND) return
+            AppLog.logI("VoiceAssistantService 识别结果：$text")
             showCommandOutcome(text)
         }
 
@@ -1005,6 +1046,14 @@ class VoiceAssistantService : Service() {
      * 这样华为在线 ASR 不会把平板自己的声音识别成指令，识别结束后立即恢复原音量。
      */
     private fun muteLocalAudioForAsr() {
+        // 仅 debug：验证“识别期间调整音量”是否影响录音，开启时完全不动音量。
+        if (BuildConfig.DEBUG &&
+            getSharedPreferences(DEBUG_PREFS, MODE_PRIVATE)
+                .getBoolean(DEBUG_NO_MUTE_KEY, false)
+        ) {
+            AppLog.logI("VoiceAssistantService 调试：跳过识别期间静音")
+            return
+        }
         if (mutedStreamVolumes != null) return
         val manager = getSystemService(AudioManager::class.java) ?: return
         val saved = mutableMapOf<Int, Int>()
@@ -1207,6 +1256,18 @@ class VoiceAssistantService : Service() {
         private const val ACTION_PHONE_TAIL = "com.sven.cardesk.voice.PHONE_TAIL"
         private const val ACTION_MEDIA_KEY_WAKE = "com.sven.cardesk.voice.MEDIA_KEY_WAKE"
 
+        /** 仅 debug：调试广播直接开一轮指令识别，不需要先说唤醒词。 */
+        const val ACTION_DEBUG_ASR = "com.sven.cardesk.voice.DEBUG_ASR"
+
+        /** 仅 debug：结束当前识别轮次。 */
+        const val ACTION_DEBUG_STOP = "com.sven.cardesk.voice.DEBUG_STOP"
+
+        /** 仅 debug：为 true 时识别期间不调整本机音量，用于验证音量操作与录音的关系。 */
+        const val DEBUG_NO_MUTE_KEY = "voice_no_mute"
+
+        /** 仅 debug：调试开关使用的 SharedPreferences 文件名。 */
+        const val DEBUG_PREFS = "cardesk_debug"
+
         /** 接单助手命中手机尾号页时直接开麦前的提示音。 */
         private const val VOICE_TAIL_PROMPT = "手机尾号"
 
@@ -1286,6 +1347,18 @@ class VoiceAssistantService : Service() {
                 )
             }.onFailure {
                 AppLog.logW("VoiceAssistantService 启动方向盘语音识别失败：${it.message}")
+            }
+        }
+
+        /** 仅 debug：结束当前识别轮次。 */
+        fun debugStop(context: Context) {
+            if (!BuildConfig.DEBUG) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceAssistantService::class.java)
+                        .setAction(ACTION_DEBUG_STOP)
+                )
             }
         }
 

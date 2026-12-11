@@ -110,7 +110,10 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                     data: ByteArray?,
                     energy: Float,
                     bundle: Bundle?
-                ) = Unit
+                ) {
+//                    // 仅 debug 包落盘：这是 SDK 准备上传给云端的原始 PCM。
+//                    AsrAudioDump.write(data, energy)
+                }
 
                 override fun onRecognizingResults(results: Bundle?) {
                     if (!isCurrent(id)) return
@@ -126,6 +129,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                     val text = results?.getString(MLAsrRecognizer.RESULTS_RECOGNIZED)
                         ?.takeIf { it.isNotBlank() }
                         ?: results?.getString(MLAsrRecognizer.RESULTS_RECOGNIZING).orEmpty()
+//                    AsrAudioDump.stop()
                     mainHandler.post {
                         if (!isCurrent(id)) return@post
                         active = false
@@ -137,6 +141,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                 override fun onError(error: Int, errorMessage: String?) {
                     if (!isCurrent(id)) return
                     val message = errorMessage.orEmpty()
+//                    AsrAudioDump.stop()
                     mainHandler.post {
                         if (!isCurrent(id)) return@post
                         active = false
@@ -161,6 +166,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                 putExtra(MLAsrConstants.VAD_END_MUTE_DURATION, config.endMuteMs)
                 putExtra(MLAsrConstants.PUNCTUATION_ENABLE, config.punctuation)
             }
+//            AsrAudioDump.start(appContext)
             val started = runCatching { created.startRecognizing(intent) }
                 .onFailure {
                     AppLog.logW("HuaweiAsrEngine 启动识别失败：${it.message}")
@@ -225,6 +231,7 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
         sessionId++
         active = false
         needsRelease = false
+//        AsrAudioDump.stop()
         val old = recognizer
         recognizer = null
         if (old == null) return

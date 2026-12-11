@@ -266,9 +266,27 @@ dependencies {
     // 直接替换为 null），运行时就会拿到空的系统服务。
     compileOnly("com.github.sven-xie.HiddenApi:stub:sven1109")
     // 华为 HMS ML Kit 在线语音识别（参考 CarPhoneExtention 的接入方式）
+    //
+    // 注意：官方 ml-computer-voice-asr-sdk 3.15.1.301 / 3.18.6.304 的
+    // AudioBlockSplit 存在丢音缺陷：当录音块长度不能整除 6400 字节（200ms 上传块）时，
+    // 每个周期只保留最后 1280 字节，约 5/6 的音频被丢弃。部分平板
+    // AudioRecord.getMinBufferSize() 返回 2560（80ms），就会命中该缺陷，
+    // 表现为：麦克风正常、音频也“上传”了，但云端永远返回不了识别结果。
+    // 这里改用修复后的 sdk aar（仅替换 AudioBlockSplit 实现，其余与 3.15.1.301 一致）。
     implementation("com.huawei.hms:ml-computer-voice-asr:3.15.1.301") {
         exclude(group = "com.huawei.hms", module = "network-embedded")
+        exclude(group = "com.huawei.hms", module = "ml-computer-voice-asr-sdk")
     }
+    implementation(files("libs/ml-computer-voice-asr-sdk-3.15.1.301-patched.aar"))
+    // 上面用本地 patched aar 替换了 ml-computer-voice-asr-sdk，这里补回它原本声明的传递依赖。
+    implementation("com.huawei.agconnect:agconnect-core:1.9.1.301")
+    implementation("com.huawei.hmf:tasks:1.5.2.300")
+    implementation("com.huawei.hms:ml-computer-grs-inner:3.13.1.302")
+    implementation("com.huawei.hms:ml-computer-ha-inner:3.13.1.302")
+    implementation("com.huawei.hms:ml-computer-agc-inner:3.13.1.302")
+    implementation("com.huawei.hms:ml-computer-net:3.13.1.302")
+    implementation("com.huawei.hms:network-grs:6.0.11.300")
+    implementation("com.huawei.android.hms:security-ssl:1.2.0.309")
     implementation("com.huawei.hms:network-embedded:8.0.1.316")
     // 本地离线唤醒词识别（sherpa-ncnn 流式中文模型，参考 CarPhoneExtention 的 sherpa 模块）
     implementation(project(":sherpa"))
