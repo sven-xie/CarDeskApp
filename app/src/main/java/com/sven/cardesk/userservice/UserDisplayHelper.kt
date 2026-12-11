@@ -143,9 +143,16 @@ object UserDisplayHelper {
      * 无权限时不能请求 TRUSTED，否则 DisplayManagerService 会直接抛 SecurityException。</p>
      */
     private fun defaultDisplayFlags(context: Context): Int {
-        // 系统签名 / priv-app：APP 进程内运行 MyUserService，同样使用
-        // SECURE + TRUSTED 的 root flags。
-        if (canUsePrivilegedDisplayFlags() || SystemPrivilege.isEnabled(context)) {
+        // 系统签名 / priv-app：APP 进程内运行 MyUserService。按实际授予的
+        // 权限组合 flags，普通安装（不在 priv-app）缺权限时自动降级。
+        if (SystemPrivilege.isEnabled(context)) {
+            return DisplayFlagHelper.getDisplayFlagForSystem(
+                SystemPrivilege.canCreateSecureDisplay(context),
+                SystemPrivilege.canCreateTrustedDisplay(context),
+                SystemPrivilege.canUseAlwaysUnlockedDisplay(context)
+            )
+        }
+        if (canUsePrivilegedDisplayFlags()) {
             return DisplayFlagHelper.getDisplayFlagForRoot()
         }
         val trusted = context.checkPermission(

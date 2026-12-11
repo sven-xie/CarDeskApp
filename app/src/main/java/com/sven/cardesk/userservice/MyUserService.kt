@@ -126,8 +126,18 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
                     "is MyAppService=${appService is IMyAppService}"
         )
         if (appService != null) {
-            // 这里可以获取到 上下文context 这个是SuperServer中创建UserService的时候会传入shellContext；
-            UserProcessLifeChecker.init(appService)
+            // 系统签名普通安装可能没有 SET_ACTIVITY_WATCHER；没有时跳过
+            // 进程监听，窗口显示 / 触摸不受影响。
+            val canWatch = context == null ||
+                    !SystemPrivilege.isOwnProcess(context) ||
+                    SystemPrivilege.canWatchActivities(context)
+            if (canWatch) {
+                UserProcessLifeChecker.init(appService)
+            } else {
+                UserMyLogUtils.logW(
+                    "$TAG 缺少 SET_ACTIVITY_WATCHER，跳过窗口进程监听"
+                )
+            }
         }
         // 无障碍窗口树由 APP 进程内的 OrderAccessibilityService 注册提供；
         // superServer 是独立进程，在这里初始化 UiAutomation 对 APP 无意义，
@@ -156,6 +166,15 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     @Synchronized
     private fun startMediaKeyRouting(voiceEnabled: Boolean, orderEnabled: Boolean): Boolean {
+        if (context != null && SystemPrivilege.isEnabled(context) &&
+            !SystemPrivilege.canUseMediaKeys(context)
+        ) {
+            UserMyLogUtils.logW(
+                TAG + " 缺少 SET_MEDIA_KEY_LISTENER / MEDIA_CONTENT_CONTROL，" +
+                        "APP 进程内媒体键不可用"
+            )
+            return false
+        }
         val router = mediaKeyRouter ?: UserMediaKeyRouter(
             context = context,
             appBinderProvider = { appBinder }
@@ -228,10 +247,21 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             "MyUserService startActivity displayId=$displayId intent=${intent.component?.packageName}"
         )
         if (context != null && SystemPrivilege.isEnabled(context)) {
-            // 系统签名模式：优先直接在 APP 进程用 ActivityOptions 启动；
-            // 失败时继续走原来的 startActivityAsUser 逻辑兜底。
-            if (InProcessSystem.startActivity(context, intent, displayId)) return true
-            UserMyLogUtils.logW("$TAG 进程内 startActivity 失败，回退 startActivityAsUser")
+            // 系统签名模式：具备后台启动权限时优先用 ActivityOptions；
+            // 失败 / 缺权限时继续走原来的 startActivityAsUser 逻辑兜底。
+            val resumed = runCatching {
+                com.sven.cardesk.utils.LifecycleUtils.getResumedActivity()
+            }.getOrNull()
+            if ((SystemPrivilege.canStartActivity(context) || resumed != null) &&
+                InProcessSystem.startActivity(context, intent, displayId)
+            ) {
+                return true
+            }
+            UserMyLogUtils.logW(
+                "$TAG 进程内 startActivity 不可用（permission=" +
+                        "${SystemPrivilege.canStartActivity(context)} resumed=$resumed），" +
+                        "回退 startActivityAsUser"
+            )
         }
         val isSuccess = UserDisplayHelper.startActivity(context, intent, displayId)
 
@@ -285,7 +315,9 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             "MyUserService keyboardInput enqueue content=$content " +
                     "keyCode=$keyCode displayId=$displayId"
         )
-        if (context != null && SystemPrivilege.isEnabled(context)) {
+        if (context != null && SystemPrivilege.isEnabled(context) &&
+            SystemPrivilege.canInjectInput(context)
+        ) {
             // 系统签名模式没有 shell 的 input 命令权限，改用进程内注入。
             return InProcessInputHelper.keyboardInput(context, content, keyCode, displayId)
         }
@@ -354,10 +386,20 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         userId: Int,
         displayId: Int
     ) {
+        if (context != null && SystemPrivilege.isOwnProcess(context) &&
+            !SystemPrivilege.canWatchActivities(context)
+        ) {
+            return
+        }
         UserProcessLifeChecker.registerWindowApp(context, packageName, userId, displayId)
     }
 
     override fun unregisterWindowApp(displayId: Int) {
+        if (context != null && SystemPrivilege.isOwnProcess(context) &&
+            !SystemPrivilege.canWatchActivities(context)
+        ) {
+            return
+        }
         UserProcessLifeChecker.unregisterWindowApp(displayId)
     }
 

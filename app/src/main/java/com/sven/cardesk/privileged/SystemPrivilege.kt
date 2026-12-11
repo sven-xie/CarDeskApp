@@ -9,23 +9,20 @@ import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AppLog
 
 /**
- * 判断当前 APP 是否具备“系统应用 / 平台签名”能力。
+ * 判断当前 APP 是否可以直接在自身进程内使用系统能力。
  *
- * <p>系统构建（platform 签名 + /system/priv-app）下，APP 直接在自身进程内
- * 持有创建 trusted 虚拟屏、注入输入事件、查询任务栈等系统权限，不再需要
- * MySuperServer / UserService 进程代理。这里集中判断一次并缓存，所有特权
- * 能力按此切换为进程内实现；普通 APK / dev 构建继续走原有 SuperServer 路径。</p>
- *
- * <p>判断条件：</p>
+ * <p>重点兼容“只有系统签名、普通安装（不在 /system/priv-app）”的交付形态：</p>
  * <ul>
- *   <li>平台签名（与 android 包同签名）或安装在 system 分区；</li>
- *   <li>核心系统权限全部已授予：ADD_TRUSTED_DISPLAY、
- *       CAPTURE_SECURE_VIDEO_OUTPUT、INJECT_EVENTS、INTERNAL_SYSTEM_WINDOW、
- *       WRITE_SECURE_SETTINGS。</li>
+ *   <li>平台签名可以授予 manifest 中的 signature / signature|privileged 权限；</li>
+ *   <li>但不同 ROM 的 privapp 白名单、role 权限、厂商定制会略有差异，
+ *       因此不能再要求“所有权限一次性齐全”才启用，而是按能力逐项判断；</li>
+ *   <li>缺少 SECURE / TRUSTED 时仍可创建普通虚拟屏（安全页面黑屏 / 输入法
+ *       走主屏悬浮输入框兜底）；缺少任务栈监听时只影响窗口休眠 / 顶层 Activity
+ *       事件，不影响窗口显示和触摸。</li>
  * </ul>
  *
- * <p>只满足签名但 privapp 白名单没配置时不会切到进程内模式，避免创建虚拟屏 /
- * 注入事件时才抛 SecurityException。</p>
+ * <p>只有真正属于 APP 自身进程时才启用，MySuperServer / app_process 里的
+ * MyUserService 继续走原 shell 路径。</p>
  */
 object SystemPrivilege {
 
@@ -41,6 +38,8 @@ object SystemPrivilege {
         "android.permission.INTERNAL_SYSTEM_WINDOW"
     private const val PERMISSION_WRITE_SECURE_SETTINGS =
         "android.permission.WRITE_SECURE_SETTINGS"
+    private const val PERMISSION_ADD_ALWAYS_UNLOCKED_DISPLAY =
+        "android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY"
     private const val PERMISSION_MANAGE_ACTIVITY_TASKS =
         "android.permission.MANAGE_ACTIVITY_TASKS"
     private const val PERMISSION_SET_ACTIVITY_WATCHER =
@@ -49,70 +48,51 @@ object SystemPrivilege {
         "android.permission.START_ACTIVITIES_FROM_BACKGROUND"
     private const val PERMISSION_REAL_GET_TASKS =
         "android.permission.REAL_GET_TASKS"
+    private const val PERMISSION_GET_TASKS =
+        "android.permission.GET_TASKS"
     private const val PERMISSION_SET_MEDIA_KEY_LISTENER =
         "android.permission.SET_MEDIA_KEY_LISTENER"
     private const val PERMISSION_MEDIA_CONTENT_CONTROL =
         "android.permission.MEDIA_CONTENT_CONTROL"
 
-    /**
-     * 进程内模式必须具备的核心权限。
-     *
-     * 全部具备才切换，任何一项缺失都继续使用原 SuperServer 路径，
-     * 保证系统构建漏配 privapp 白名单时功能仍然完整。
-     */
-    private val CORE_PERMISSIONS = arrayOf(
-        PERMISSION_ADD_TRUSTED_DISPLAY,
-        PERMISSION_CAPTURE_SECURE_VIDEO_OUTPUT,
-        PERMISSION_INJECT_EVENTS,
-        PERMISSION_INTERNAL_SYSTEM_WINDOW,
-        PERMISSION_WRITE_SECURE_SETTINGS,
-        PERMISSION_MANAGE_ACTIVITY_TASKS,
-        PERMISSION_SET_ACTIVITY_WATCHER,
-        PERMISSION_START_ACTIVITIES_FROM_BACKGROUND,
-        PERMISSION_REAL_GET_TASKS,
-        PERMISSION_SET_MEDIA_KEY_LISTENER,
-        PERMISSION_MEDIA_CONTENT_CONTROL
-    )
-
     @Volatile
     private var appContext: Context? = null
 
     @Volatile
-    private var inProcessEnabled = false
-
-    @Volatile
     private var initialized = false
 
-    /** 进程启动时调用一次（MyApplication#onCreate）。 */
+    @Volatile
+    private var ownProcess = false
+
+    /** 进入 APP 进程内 MyUserService 的最小条件：能注入输入事件。 */
+    @Volatile
+    private var inProcessEnabled = false
+
     fun init(context: Context) {
         val application = context.applicationContext
         appContext = application
         initialized = true
-        // 这些类也会被加载到 MySuperServer / app_process 中执行 MyUserService。
-        // 只有真正的 APP 进程（包名、uid 都对应自身）才允许切到进程内模式，
-        // 避免 shell 进程误判成“系统签名 APP”。
-        val isOwnProcess = application.packageName == BuildConfig.APPLICATION_ID &&
+        // 这些类也会被加载到 MySuperServer / app_process 中执行 MyUserService；
+        // 只有真正的 APP 进程（包名、uid 都对应自身）才允许切到进程内模式。
+        ownProcess = application.packageName == BuildConfig.APPLICATION_ID &&
                 Process.myUid() == application.applicationInfo.uid
-        inProcessEnabled = isOwnProcess && detect(application)
-        if (!isOwnProcess) {
+        if (!ownProcess) {
+            inProcessEnabled = false
             AppLog.logI(
                 "$TAG 非 APP 进程（pkg=${application.packageName} uid=${Process.myUid()}），" +
                         "使用原有 SuperServer 路径"
             )
             return
         }
-        AppLog.logI(
-            "$TAG 初始化：inProcess=$inProcessEnabled " +
-                    "platformSigned=${isPlatformSigned(application)} " +
-                    "systemApp=${isSystemApp(application)} " +
-                    "missing=${missingCorePermissions(application).joinToString(",")}"
-        )
+        // 平台签名 + privapp 只是为了便于排查；实际能力以权限授予结果为准。
+        // 只要求 INJECT_EVENTS：没有它窗口里的触摸无法在 APP 进程内注入，
+        // 继续走 SuperServer 更安全；其余能力按需降级。
+        inProcessEnabled = hasPermission(application, PERMISSION_INJECT_EVENTS)
+        AppLog.logI("$TAG ${describe(application)}")
     }
 
-    /** 当前进程是否使用 APP 内系统特权实现（不再依赖 MySuperServer）。 */
     fun isEnabled(): Boolean {
         if (!initialized) {
-            // 未初始化时尝试从全局上下文补一次，兼容极早的调用。
             val context = runCatching { com.sven.cardesk.utils.Utils.getContext() }.getOrNull()
             if (context != null) init(context)
         }
@@ -124,12 +104,10 @@ object SystemPrivilege {
         return inProcessEnabled
     }
 
-    /** 当前是否运行在 APP 自身进程（排除 MySuperServer / app_process）。 */
     fun isOwnProcess(context: Context): Boolean =
         context.applicationContext.packageName == BuildConfig.APPLICATION_ID &&
                 Process.myUid() == context.applicationContext.applicationInfo.uid
 
-    /** 是否平台签名（与 android 包同证书）。 */
     fun isPlatformSigned(context: Context): Boolean = runCatching {
         context.packageManager.checkSignatures(
             context.packageName,
@@ -137,7 +115,6 @@ object SystemPrivilege {
         ) == PackageManager.SIGNATURE_MATCH
     }.getOrDefault(false)
 
-    /** 是否安装在 system 分区（system / system_ext / product / vendor 等）。 */
     fun isSystemApp(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
@@ -145,18 +122,59 @@ object SystemPrivilege {
         ContextCompat.checkSelfPermission(context, permission) ==
                 PackageManager.PERMISSION_GRANTED
 
+    /** 能否在进程内注入触摸 / 按键。 */
+    fun canInjectInput(context: Context): Boolean =
+        hasPermission(context, PERMISSION_INJECT_EVENTS)
+
+    /** 能否创建 trusted 虚拟屏（系统输入法进入窗口）。 */
+    fun canCreateTrustedDisplay(context: Context): Boolean =
+        hasPermission(context, PERMISSION_ADD_TRUSTED_DISPLAY) &&
+                hasPermission(context, PERMISSION_INTERNAL_SYSTEM_WINDOW)
+
+    /** 能否创建 secure 虚拟屏（FLAG_SECURE 页面不黑屏）。 */
+    fun canCreateSecureDisplay(context: Context): Boolean =
+        hasPermission(context, PERMISSION_CAPTURE_SECURE_VIDEO_OUTPUT)
+
+    /** 是否能请求 ALWAYS_UNLOCKED（Android 13+ 的 root flags 包含）。 */
+    fun canUseAlwaysUnlockedDisplay(context: Context): Boolean =
+        hasPermission(context, PERMISSION_ADD_ALWAYS_UNLOCKED_DISPLAY)
+
+    /** 是否能直接通过 ActivityOptions 在其它 display 启动 Activity。 */
+    fun canStartActivity(context: Context): Boolean =
+        hasPermission(context, PERMISSION_START_ACTIVITIES_FROM_BACKGROUND)
+
+    /** 是否支持任务/进程栈监听（窗口休眠、顶层 Activity 事件）。 */
+    fun canWatchActivities(context: Context): Boolean =
+        hasPermission(context, PERMISSION_SET_ACTIVITY_WATCHER)
+
+    /** 是否能查询任务栈（getTopActivity）。 */
+    fun canQueryTasks(context: Context): Boolean =
+        hasPermission(context, PERMISSION_REAL_GET_TASKS) ||
+                hasPermission(context, PERMISSION_GET_TASKS)
+
     fun canWriteSecureSettings(context: Context): Boolean =
         hasPermission(context, PERMISSION_WRITE_SECURE_SETTINGS)
 
-    fun canSetMediaKeyListener(context: Context): Boolean =
-        hasPermission(context, PERMISSION_SET_MEDIA_KEY_LISTENER)
+    /** 是否能在 APP 进程内注册方向盘媒体键。 */
+    fun canUseMediaKeys(context: Context): Boolean =
+        hasPermission(context, PERMISSION_SET_MEDIA_KEY_LISTENER) &&
+                hasPermission(context, PERMISSION_MEDIA_CONTENT_CONTROL)
 
-    private fun detect(context: Context): Boolean {
-        val privilegedInstall = isPlatformSigned(context) || isSystemApp(context)
-        if (!privilegedInstall) return false
-        return missingCorePermissions(context).isEmpty()
+    fun describe(context: Context): String = buildString {
+        append("SystemPrivilege ownProcess=").append(ownProcess)
+        append(" inProcess=").append(inProcessEnabled)
+        append(" platformSigned=").append(isPlatformSigned(context))
+        append(" systemApp=").append(isSystemApp(context))
+        append(" inject=").append(canInjectInput(context))
+        append(" trustedDisplay=").append(canCreateTrustedDisplay(context))
+        append(" secureDisplay=").append(canCreateSecureDisplay(context))
+        append(" alwaysUnlocked=").append(canUseAlwaysUnlockedDisplay(context))
+        append(" startActivity=").append(canStartActivity(context))
+        append(" watchActivities=").append(canWatchActivities(context))
+        append(" queryTasks=").append(canQueryTasks(context))
+        append(" writeSecureSettings=").append(canWriteSecureSettings(context))
+        append(" mediaKeys=").append(canUseMediaKeys(context))
+        append(" activityTasks=")
+        .append(hasPermission(context, PERMISSION_MANAGE_ACTIVITY_TASKS))
     }
-
-    private fun missingCorePermissions(context: Context): List<String> =
-        CORE_PERMISSIONS.filterNot { hasPermission(context, it) }
 }

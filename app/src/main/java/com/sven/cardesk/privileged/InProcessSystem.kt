@@ -26,16 +26,20 @@ object InProcessSystem {
     /** 在指定 display 上启动 Activity。 */
     fun startActivity(context: Context, intent: Intent, displayId: Int): Boolean {
         if (displayId <= 0) return false
-        val activityContext = context
         val runnable = {
             runCatching {
+                // 优先使用当前 RESUMED Activity：没有 START_ACTIVITIES_FROM_BACKGROUND
+                // 权限时，从前台 Activity 启动仍然可用。
+                val target = context as? Activity
+                    ?: com.sven.cardesk.utils.LifecycleUtils.getResumedActivity()
+                    ?: context
                 val options = ActivityOptions.makeBasic()
                     .setLaunchDisplayId(displayId)
                     .toBundle()
-                if (activityContext !is Activity) {
+                if (target !is Activity) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                activityContext.startActivity(intent, options)
+                target.startActivity(intent, options)
                 true
             }.onFailure {
                 AppLog.logW(

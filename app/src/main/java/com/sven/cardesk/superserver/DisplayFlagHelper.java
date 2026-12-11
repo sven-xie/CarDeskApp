@@ -71,6 +71,36 @@ public class DisplayFlagHelper {
         return flags;
     }
 
+    /**
+     * 系统签名但可能缺少部分特权权限时的 flags（普通安装 / 不在 priv-app）。
+     *
+     * @param secure       是否具备 CAPTURE_SECURE_VIDEO_OUTPUT
+     * @param trusted      是否具备 ADD_TRUSTED_DISPLAY + INTERNAL_SYSTEM_WINDOW
+     * @param alwaysUnlocked 是否具备 ADD_ALWAYS_UNLOCKED_DISPLAY
+     */
+    public static int getDisplayFlagForSystem(boolean secure, boolean trusted,
+                                               boolean alwaysUnlocked) {
+        int flags = baseFlags();
+        if (secure) {
+            flags |= DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE;
+        }
+        if (trusted && Build.VERSION.SDK_INT >= 31) {
+            flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED
+                    | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP;
+            if (Build.VERSION.SDK_INT >= 33) {
+                flags |= VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED;
+                if (alwaysUnlocked) {
+                    flags |= VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED;
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                flags |= VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+                        | VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP;
+            }
+        }
+        return flags;
+    }
+
     private static int baseFlags() {
         return VIRTUAL_DISPLAY_FLAG_PUBLIC
                 | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
