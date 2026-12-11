@@ -637,7 +637,8 @@ class WindowDisplayController(
                 Log.w(TAG, "Unable to start GL renderer for display", it)
             }.getOrNull()
             val surface: Surface = glInputSurface ?: displaySurface
-            // 唯一创建入口：superServer 进程中的 UserService。
+            // 统一创建入口：系统签名模式在 APP 进程内创建；其它构建走
+            // superServer 进程中的 UserService。
             var createdDisplayId = -1
             val displayId = runCatching {
                 UserServiceClient.createVirtualDisplay(

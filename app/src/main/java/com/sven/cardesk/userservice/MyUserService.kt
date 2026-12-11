@@ -15,6 +15,10 @@ import android.view.MotionEvent
 import android.view.Surface
 import androidx.annotation.RequiresApi
 import com.sven.cardesk.appservice.IMyAppService
+import com.sven.cardesk.core.system.AppClipboard
+import com.sven.cardesk.privileged.InProcessInputHelper
+import com.sven.cardesk.privileged.InProcessSystem
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.scrcpy.ActivityManager
 import com.sven.cardesk.userservice.scrcpy.DisplayManager
@@ -223,6 +227,12 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         UserMyLogUtils.logI(
             "MyUserService startActivity displayId=$displayId intent=${intent.component?.packageName}"
         )
+        if (context != null && SystemPrivilege.isEnabled(context)) {
+            // 系统签名模式：优先直接在 APP 进程用 ActivityOptions 启动；
+            // 失败时继续走原来的 startActivityAsUser 逻辑兜底。
+            if (InProcessSystem.startActivity(context, intent, displayId)) return true
+            UserMyLogUtils.logW("$TAG 进程内 startActivity 失败，回退 startActivityAsUser")
+        }
         val isSuccess = UserDisplayHelper.startActivity(context, intent, displayId)
 
         UserMyLogUtils.logI(
@@ -248,6 +258,8 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         return try {
             UserTouchHelper.injectInputEvent(event, displayId)
         } finally {
+            // 跨进程时这里是 Parcel 副本；本地调用由 UserServiceClient 先复制，
+            // 两种路径下传入的对象都归 MyUserService 回收。
             event.recycle()
         }
     }
@@ -273,6 +285,10 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             "MyUserService keyboardInput enqueue content=$content " +
                     "keyCode=$keyCode displayId=$displayId"
         )
+        if (context != null && SystemPrivilege.isEnabled(context)) {
+            // 系统签名模式没有 shell 的 input 命令权限，改用进程内注入。
+            return InProcessInputHelper.keyboardInput(context, content, keyCode, displayId)
+        }
         keyboardExecutor.execute {
             try {
                 // `input` 默认注入到主屏；虚拟屏窗口必须显式带 -d，
@@ -357,8 +373,14 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
      * <p>具体实现集中在 [UserClipboardHelper]：IClipboard 反射调用、AIDL 参数
      * 适配、shell / root 的读回策略都在那里维护，本类只负责转发。</p>
      */
-    override fun setClipboardText(text: String): Boolean =
-        UserClipboardHelper.write(context, text, targetUserId)
+    override fun setClipboardText(text: String): Boolean {
+        if (context != null && SystemPrivilege.isEnabled(context)) {
+            // 系统签名模式：APP 进程自身即可写剪贴板，避免 IClipboard 的
+            // callingPackage=com.android.shell 与 APP uid 不匹配。
+            return AppClipboard.writeText(context, text)
+        }
+        return UserClipboardHelper.write(context, text, targetUserId)
+    }
 
     /**
      * 指定 display 当前最上层 Activity，格式 `packageName/className`。

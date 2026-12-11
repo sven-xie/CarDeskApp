@@ -14,6 +14,7 @@
         <permission name="android.permission.ADD_TRUSTED_DISPLAY" />
         <permission name="android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY" />
         <permission name="android.permission.MANAGE_ACTIVITY_TASKS" />
+        <permission name="android.permission.SET_ACTIVITY_WATCHER" />
         <!-- 当虚拟窗口承载 FLAG_SECURE 应用时需要。 -->
         <permission name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT" />
         <permission name="android.permission.CAPTURE_VIDEO_OUTPUT" />
@@ -25,6 +26,8 @@
         <permission name="android.permission.INSTALL_PACKAGES" />
         <!-- 读取并控制 Dock 中展示的媒体会话。 -->
         <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
+        <!-- 系统签名模式在 APP 进程内注册方向盘媒体键监听。 -->
+        <permission name="android.permission.SET_MEDIA_KEY_LISTENER" />
         <!-- 启用媒体会话的通知监听回退方案。 -->
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />

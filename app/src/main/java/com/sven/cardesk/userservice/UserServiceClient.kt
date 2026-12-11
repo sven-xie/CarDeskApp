@@ -2,21 +2,23 @@ package com.sven.cardesk.userservice
 
 import android.content.Context
 import android.content.Intent
-import android.os.Binder
 import android.os.IBinder
 import android.os.Process
 import android.view.Surface
 import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.MySuperServerClient
-import com.sven.cardesk.superserver.MySuperServerClient.getRemoteService
 
 /**
  * APP 侧 UserService 客户端。
  *
- * <p>首次调用时通过 MySuperServer 在 app_process 进程中创建 UserService，
- * 后续复用同一个 Binder。UserService 运行在 shell/root 进程，因此可以直接
- * 创建 VirtualDisplay、启动第三方 Activity、执行 shell 等。</p>
+ * <p>普通 / root 构建：首次调用时通过 MySuperServer 在 app_process 进程中创建
+ * UserService，后续复用同一个 Binder。</p>
+ *
+ * <p>系统签名构建：APP 自身已具备系统权限，直接在 APP 进程实例化
+ * [MyUserService]（本地 Binder），[IMyUserService] 的接口与方法完全复用，
+ * 只是不再经过 MySuperServer 进程。</p>
  */
 object UserServiceClient {
 
@@ -30,6 +32,10 @@ object UserServiceClient {
 
     @Volatile
     private var service: IMyUserService? = null
+
+    /** 系统签名模式下运行在 APP 进程内的本地实现。 */
+    @Volatile
+    private var localService: MyUserService? = null
 
     @Volatile
     private var cachedServiceVersion = 0
@@ -65,6 +71,9 @@ object UserServiceClient {
         context: Context,
         className: String = MyUserService::class.java.name
     ): IMyUserService? {
+        if (SystemPrivilege.isEnabled(context)) {
+            return bindLocal(context)
+        }
         service?.let {
             if (binder?.isBinderAlive == true) {
                 return it
@@ -90,20 +99,33 @@ object UserServiceClient {
         }
     }
 
+    /**
+     * 系统签名模式：直接 new MyUserService，走完全相同的 IMyUserService 方法。
+     * attachAppBinder 仍然传入 MyAppService，媒体键、窗口进程监听等逻辑无需修改。
+     */
+    private fun bindLocal(context: Context): IMyUserService? {
+        service?.let { return it }
+        synchronized(lock) {
+            service?.let { return it }
+            val local = MyUserService(context.applicationContext)
+            runCatching { local.attachAppBinder(MyAppService) }
+                .onFailure {
+                    AppLog.logW("$TAG local MyUserService attachAppBinder failed: ${it.message}")
+                }
+            localService = local
+            binder = local
+            service = local
+            AppLog.logI("$TAG 系统签名模式：已创建 APP 进程内 MyUserService uid=${Process.myUid()}")
+            return local
+        }
+    }
+
     fun get(): IMyUserService? {
+        localService?.let { return it }
         val current = service ?: return null
         return current.takeIf { binder?.isBinderAlive == true }
     }
 
-    /**
-     * UserService 的缓存版本号。
-     *
-     * <p>MySuperServer 是常驻进程，只按 `包名:类名:版本号` 缓存 UserService。
-     * 如果版本号只在代码里写死一个常量，APP 覆盖安装后服务端会继续复用旧
-     * ClassLoader 创建出来的旧实例（旧 AIDL 返回 void、旧注入逻辑），
-     * APP 侧看到的就是“调用返回 false / 触控不生效”。这里把 APK 的
-     * lastUpdateTime 与路径一起混入版本号，保证每次重装都会强制重建。</p>
-     */
     private fun serviceVersion(context: Context): Int {
         val cached = cachedServiceVersion
         if (cached != 0) return cached
@@ -130,13 +152,11 @@ object UserServiceClient {
             .getOrDefault(false)
     }
 
-
     /**
-     * 绑定（如有需要）并通过 superServer 创建 VirtualDisplay。
+     * 绑定（如有需要）并通过 UserService 创建 VirtualDisplay。
      *
-     * @param flags VirtualDisplay flags；root 环境下由 APP 直接传入
-     * [com.sven.cardesk.superserver.DisplayFlagHelper.getDisplayFlagForRoot]。
-     * superServer 会按自身 uid 决定是否接受特权 flag。
+     * 普通 / root 构建在 superServer 进程中创建；系统签名构建在 APP 进程内
+     * 创建，调用方仍然只保存 displayId。
      */
     fun createVirtualDisplay(
         context: Context,
@@ -166,21 +186,28 @@ object UserServiceClient {
             .onFailure { AppLog.logW("$TAG setVirtualDisplaySurface error: ${it.message}") }
     }
 
-//    /** 通过 superServer shell 进程设置 displayId 并注入触摸。 */
-//    fun injectTouch(event: android.view.MotionEvent, displayId: Int): Boolean {
-//        val userService = get() ?: return false
-//        return runCatching {
-//            userService.injectTouch(event, displayId)
-//        }.onFailure {
-//            AppLog.logW("$TAG injectTouch error: ${it.message}")
-//        }.getOrDefault(false)
-//    }
+    /** 在指定 display 注入触摸事件。 */
+    fun injectTouch(event: android.view.MotionEvent, displayId: Int): Boolean {
+        val userService = get() ?: return false
+        // 本地 Binder 直调时 MyUserService 会 recycle 传入对象；先复制一份，
+        // 避免调用方（ShizukuApiHelper）在 finally 再次 recycle 同一个 MotionEvent。
+        val target = if (localService != null) {
+            android.view.MotionEvent.obtain(event)
+        } else {
+            event
+        }
+        return runCatching {
+            userService.injectTouch(target, displayId)
+        }.onFailure {
+            AppLog.logW("$TAG injectTouch error: ${it.message}")
+        }.getOrDefault(false)
+    }
 
     /**
-     * 通过 superServer shell 进程写入系统剪贴板。
+     * 写入系统剪贴板。
      *
-     * shell 进程不受 Android 10+ “后台应用不能访问剪贴板”的前台焦点限制，
-     * 供 Flutter / WebView 输入框的语音粘贴兜底使用。
+     * 系统签名模式下 MyUserService 内部使用 APP 进程 ClipboardManager；普通
+     * 构建仍由 shell/root 进程写入，避免 Android 10+ 后台读取限制。
      */
     fun setClipboardText(context: Context, text: String): Boolean {
         val userService = bind(context) ?: return false
@@ -192,9 +219,7 @@ object UserServiceClient {
     }
 
     /**
-     * 通过 superServer shell 进程执行 adb `input` 命令。
-     *
-     * 命令在 UserService 内单线程串行执行，调用只负责入队。
+     * 键盘输入。命令 / 注入队列仍由 MyUserService 内部处理。
      */
     fun keyboardInput(
         context: Context,
@@ -210,7 +235,7 @@ object UserServiceClient {
         }.getOrDefault(false)
     }
 
-    /** 通过 superServer shell 进程设置 displayId 并注入按键。 */
+    /** 在指定 display 注入按键事件。 */
     fun injectKey(event: android.view.KeyEvent, displayId: Int): Boolean {
         val userService = get() ?: return false
         return runCatching {
@@ -260,8 +285,11 @@ object UserServiceClient {
     fun release(context: Context) {
         synchronized(lock) {
             runCatching { service?.destroy() }
-            MySuperServerClient.destroyUserService(MyUserService::class.java.name)
-            runCatching { binder?.unlinkToDeath(deathRecipient, 0) }
+            localService = null
+            if (!SystemPrivilege.isEnabled(context)) {
+                MySuperServerClient.destroyUserService(MyUserService::class.java.name)
+                runCatching { binder?.unlinkToDeath(deathRecipient, 0) }
+            }
             binder = null
             service = null
         }

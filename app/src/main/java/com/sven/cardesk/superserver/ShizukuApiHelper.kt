@@ -1238,18 +1238,13 @@ object ShizukuApiHelper {
     }
 
     private fun injectTouchEvent(event: MotionEvent, displayId: Int): Boolean {
-        // 关键：APP 进程没有隐藏 API 豁免，不能稳定调用 setDisplayId。
-        // 优先把事件交给 superServer 的 MyUserService，在 shell 进程内设置
-        // displayId 并调用 InputManager.injectInputEvent。
+        // 系统签名模式下 UserServiceClient.get() 返回 APP 进程内 MyUserService；
+        // 普通安装 / root 模式返回 superServer 中的 UserService。注入逻辑相同。
         val userService = UserServiceClient.get()
         if (userService != null) {
-            val result = runCatching { userService.injectTouch(event, displayId) }
-            if (result.isSuccess) {
-                // 服务端返回的是系统真实注入结果；false 表示系统丢弃，
-                // 不能再用 APP 进程兜底重复注入一次。
-                return result.getOrDefault(false)
-            }
-            AppLog.logW("ShizukuApiHelper touch service error displayId=$displayId: ${result.exceptionOrNull()}")
+            // UserServiceClient 负责本地模式 MotionEvent 复制；返回值是系统
+            // 真实注入结果，false 表示系统丢弃，不能再兜底重复注入。
+            return UserServiceClient.injectTouch(event, displayId)
         }
 
         // 兜底：UserService 不可用 / 调用异常时，尝试旧的应用进程直接注入路径。

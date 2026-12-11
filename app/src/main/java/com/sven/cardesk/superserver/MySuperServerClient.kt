@@ -10,6 +10,7 @@ import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.R
 import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.userservice.MyUserService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -90,8 +91,9 @@ object MySuperServerClient {
         }
     }
 
-    /** 是否已经拿到可用的服务端 Binder。 */
+    /** 是否已经拿到可用的服务端 Binder；系统签名模式下进程内即视为就绪。 */
     fun isConnected(): Boolean {
+        if (SystemPrivilege.isEnabled()) return true
         remoteService ?: return false
         val binder = remoteBinder ?: return false
         return binder.isBinderAlive
@@ -147,6 +149,8 @@ object MySuperServerClient {
      * 如果设备上已经有 MySuperServer 进程，则只等待其重新注册 Binder，不会重复启动。
      */
     fun ensureStarted(context: Context, timeoutMs: Long = SERVER_START_TIMEOUT_MS): Boolean {
+        // 系统签名模式：全部特权操作在 APP 进程内完成，不启动 MySuperServer。
+        if (SystemPrivilege.isEnabled(context)) return true
         // 串行化启动尝试，避免 AppInitializer 与业务调用同时判断“未启动”
         // 而重复拉起两个 MySuperServer。
         synchronized(attemptLock) {
@@ -335,6 +339,7 @@ object MySuperServerClient {
      * 已存在服务进程时只等待服务端发送 Binder，不会重复启动。
      */
     fun ensureConnected(timeoutMs: Long = 8_000L): Boolean {
+        if (SystemPrivilege.isEnabled()) return true
         if (isConnected()) {
             return true
         }
@@ -346,6 +351,10 @@ object MySuperServerClient {
     fun startAsync(context: Context) {
         val applicationContext = context.applicationContext
         appContext = applicationContext
+        if (SystemPrivilege.isEnabled(applicationContext)) {
+            AppLog.logI("$TAG 系统签名模式，MySuperServer 不启动")
+            return
+        }
         Thread({
             val connected = runCatching { ensureStarted(applicationContext) }
                 .onFailure { AppLog.logW("$TAG 启动 MySuperServer 失败：${it.message}") }
@@ -362,6 +371,10 @@ object MySuperServerClient {
 
     /** 执行 shell 命令（在 MySuperServer 的 shell/root 身份下）。 */
     fun execShell(command: String): String {
+        if (SystemPrivilege.isEnabled()) {
+            AppLog.logW("$TAG 系统签名模式不执行 shell：$command")
+            return "failed: in-process system mode does not support shell"
+        }
         val service = getRemoteService() ?: return "failed: MySuperServer not connected"
         return runCatching { service.execShell(command) }
             .getOrElse { "failed: ${it.message}" }
@@ -386,6 +399,7 @@ object MySuperServerClient {
         className: String,
         versionCode: Int = 1
     ): IBinder? {
+        if (SystemPrivilege.isEnabled(context)) return null
         if (!ensureStarted(context)) {
             AppLog.logW("$TAG createUserService failed: MySuperServer not connected")
             return null
@@ -405,6 +419,7 @@ object MySuperServerClient {
     }
 
     fun destroyUserService(className: String) {
+        if (SystemPrivilege.isEnabled()) return
         val service = getRemoteService() ?: return
         runCatching { service.destroyUserService(className) }
             .onFailure { AppLog.logW("$TAG destroyUserService error: ${it.message}") }

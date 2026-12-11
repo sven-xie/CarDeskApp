@@ -358,7 +358,8 @@ class AppLaunchCoordinator(
         val generation = launchGeneration
         display.resetFrameSignal()
         launchExecutor.execute {
-            // UserService 运行在 shell/root 进程，可直接在指定 display 上启动 Activity。
+            // 系统签名模式在 APP 进程内直接启动；其它构建交给 UserService
+            // 的 shell/root 进程，在指定 display 上启动 Activity。
             val started = UserServiceClient.startActivity(context, launchIntent, displayId)
             mainHandler.post {
                 if (generation != launchGeneration) return@post

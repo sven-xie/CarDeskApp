@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.Surface
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.DisplayFlagHelper
 import com.sven.cardesk.userservice.scrcpy.DisplayManager
 
@@ -142,7 +143,9 @@ object UserDisplayHelper {
      * 无权限时不能请求 TRUSTED，否则 DisplayManagerService 会直接抛 SecurityException。</p>
      */
     private fun defaultDisplayFlags(context: Context): Int {
-        if (canUsePrivilegedDisplayFlags()) {
+        // 系统签名 / priv-app：APP 进程内运行 MyUserService，同样使用
+        // SECURE + TRUSTED 的 root flags。
+        if (canUsePrivilegedDisplayFlags() || SystemPrivilege.isEnabled(context)) {
             return DisplayFlagHelper.getDisplayFlagForRoot()
         }
         val trusted = context.checkPermission(
