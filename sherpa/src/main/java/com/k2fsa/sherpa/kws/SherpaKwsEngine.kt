@@ -245,7 +245,7 @@ object SherpaKwsEngine {
         // 让“很小声 / 距离较远”的唤醒词也能被模型正常解码；噪声块已经在门控里
         // 被挡掉，放大只作用于判定为人声的音频。
         val levelNormalizer = if (useAec) {
-            WakeLevelNormalizer(targetRms = 0.07f, maxGain = 8.0f)
+            WakeLevelNormalizer(targetRms = 0.07f, maxGain = 10.0f)
         } else {
             WakeLevelNormalizer(targetRms = 0.08f, maxGain = 12.0f)
         }
@@ -278,6 +278,7 @@ object SherpaKwsEngine {
         // 超过缓冲区（约 800ms）就会直接丢音，是“待机后第一次唤醒失败”的典型原因。
         var lastReadAt = SystemClock.elapsedRealtime()
         var maxReadGapMs = 0L
+        var lastLoudLogAt = 0L
 
         /** 打印并清零本段统计；短会话（每次唤醒都会重建）在结束时也会打一条。 */
         fun logStats(reason: String) {
@@ -339,7 +340,16 @@ object SherpaKwsEngine {
                 consecutiveZeroBlocks = 0
             }
             if (now - gateStatsSince >= GATE_LOG_INTERVAL_MS) {
-                logStats("60s")
+                logStats("${GATE_LOG_INTERVAL_MS / 1000}s")
+            }
+            // 明显大于环境噪声的块单独打一条，便于对齐“用户喊了但没唤醒”的时刻。
+            if (rms >= LOUD_BLOCK_RMS && now - lastLoudLogAt >= LOUD_LOG_INTERVAL_MS) {
+                lastLoudLogAt = now
+                Log.i(
+                    TAG,
+                    "KWS 较大音量 rms=${"%.4f".format(rms)} gate=${"%.4f".format(gateLevel)} " +
+                            "floor=${"%.4f".format(noiseFloorRms)} 解码=$decodedChunks"
+                )
             }
             // 麦克风通道失效（连续数字静音）：直接重建采集会话，避免一直“听不到”。
             if (consecutiveZeroBlocks >= ZERO_BLOCK_RESTART_COUNT &&
@@ -609,9 +619,9 @@ object SherpaKwsEngine {
             // 预置文件只放一个不可发音的 <unk> 占位词，避免默认唤醒词和自定义
             // 唤醒词同时生效；不能用 0 字节文件，sherpa-onnx 读取空资产会崩溃。
             keywordsFile = INTERNAL_KEYWORDS_ASSET,
-            // 关键词加权：1.0 为默认值。车机麦克风距离远、媒体播放时 AEC 会削弱人声，
-            // 提高到 2.5 让模型更偏向唤醒词，配合媒体场景低阈值提升唤醒率。
-            keywordsScore = 2.5f,
+            // 关键词加权：1.0 为默认值。车机麦克风距离远、媒体播放时 AEC 只能压掉部分回声，
+            // 提高到 3.0 让模型更偏向唤醒词，配合媒体场景更低的阈值提升唤醒率。
+            keywordsScore = 3.5f,
             keywordsThreshold = threshold,
             numTrailingBlanks = 1
         )
@@ -636,29 +646,32 @@ object SherpaKwsEngine {
     /**
      * 灵敏度 1（稳健）～ 5（灵敏）：threshold 越低越容易触发。
      *
-     * 常规环境：1=0.30 / 2=0.22 / 3=0.16 / 4=0.10 / 5=0.06。
+     * 常规环境：1=0.14 / 2=0.10 / 3=0.06 / 4=0.04 / 5=0.025。
      *
-     * 视频 / 音乐播放时 AEC 会削弱人声，媒体场景需要比常规略低一点补偿：
-     * 1=0.28 / 2=0.20 / 3=0.14 / 4=0.09 / 5=0.05。
+     * 视频 / 音乐播放时 AEC 会削弱人声，媒体场景再低一档：
+     * 1=0.13 / 2=0.09 / 3=0.05 / 4=0.035 / 5=0.02。
+     *
+     * 说明：车机远场输入的信噪比通常只有 3~10dB，原来 0.16 的阈值在实车上
+     * 需要喊三四次才能命中；配合 keywordsScore=3.0 后整体下移一档。
      * 媒体噪声由 AEC 处理，不再把阈值调高（否则媒体播放时很难唤醒）。
      */
     private fun thresholdFor(level: Int, mediaActive: Boolean): Float {
         val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
         return if (!mediaActive) {
             when (safeLevel) {
-                1 -> 0.30f
-                2 -> 0.22f
-                3 -> 0.16f
-                4 -> 0.10f
-                else -> 0.06f
+                1 -> 0.14f
+                2 -> 0.10f
+                3 -> 0.06f
+                4 -> 0.04f
+                else -> 0.025f
             }
         } else {
             when (safeLevel) {
-                1 -> 0.28f
-                2 -> 0.20f
-                3 -> 0.14f
-                4 -> 0.09f
-                else -> 0.05f
+                1 -> 0.13f
+                2 -> 0.09f
+                3 -> 0.05f
+                4 -> 0.035f
+                else -> 0.02f
             }
         }
     }
@@ -747,7 +760,7 @@ object SherpaKwsEngine {
     private const val NOISE_FLOOR_RISE_RATE = 0.02f
     private const val SPEECH_HOLD_MS = 2_500L
     private const val MAX_PREROLL_CHUNKS = 5
-    private const val GATE_LOG_INTERVAL_MS = 60_000L
+    private const val GATE_LOG_INTERVAL_MS = 15_000L
 
     /** 连续数字静音块数（200ms/块）达到该值时重建采集会话。 */
     private const val ZERO_BLOCK_RESTART_COUNT = 25
@@ -760,6 +773,10 @@ object SherpaKwsEngine {
 
     /** 重建前要求最近这段时间没有明显人声，避免掐断正在说的话。 */
     private const val REFRESH_QUIET_WINDOW_MS = 10_000L
+
+    /** 单块 RMS 超过该值视为“明显音量”，单独打日志便于对齐唤醒尝试。 */
+    private const val LOUD_BLOCK_RMS = 0.012f
+    private const val LOUD_LOG_INTERVAL_MS = 500L
 
     /** 录音读取间隔超过该值视为异常（可能已经开始丢音），打日志便于定位。 */
     private const val READ_GAP_WARN_MS = 600L
@@ -774,11 +791,11 @@ object SherpaKwsEngine {
 
     private const val MODEL_DIR = "kws"
     private const val ENCODER_ASSET =
-        "$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+        "$MODEL_DIR/encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx"
     private const val DECODER_ASSET =
-        "$MODEL_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+        "$MODEL_DIR/decoder-epoch-13-avg-2-chunk-16-left-64.onnx"
     private const val JOINER_ASSET =
-        "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+        "$MODEL_DIR/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx"
     private const val TOKENS_ASSET = "$MODEL_DIR/tokens.txt"
     private const val INTERNAL_KEYWORDS_ASSET = "$MODEL_DIR/keywords_internal.txt"
 }
