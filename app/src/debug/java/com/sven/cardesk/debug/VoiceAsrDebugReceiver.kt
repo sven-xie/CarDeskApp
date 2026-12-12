@@ -52,6 +52,10 @@ class VoiceAsrDebugReceiver : BroadcastReceiver() {
             context.getSharedPreferences(DEBUG_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(VoiceAssistantService.DEBUG_NO_MUTE_KEY, noMute == 1)
+                .putLong(
+                    VoiceAssistantService.DEBUG_NO_MUTE_AT_KEY,
+                    android.os.SystemClock.elapsedRealtime()
+                )
                 .apply()
             AppLog.logI("VoiceAsrDebugReceiver 设置识别期间不静音=$noMute")
         }

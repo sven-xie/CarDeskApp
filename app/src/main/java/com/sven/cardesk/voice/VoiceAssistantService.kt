@@ -1049,11 +1049,9 @@ class VoiceAssistantService : Service() {
      */
     private fun muteLocalAudioForAsr() {
         // 仅 debug：验证“识别期间调整音量”是否影响录音，开启时完全不动音量。
-        if (BuildConfig.DEBUG &&
-            getSharedPreferences(DEBUG_PREFS, MODE_PRIVATE)
-                .getBoolean(DEBUG_NO_MUTE_KEY, false)
-        ) {
-            AppLog.logI("VoiceAssistantService 调试：跳过识别期间静音")
+        // 只在 10 分钟内生效，避免调试开关遗留导致正式使用时忘记静音。
+        if (BuildConfig.DEBUG && isDebugNoMuteEnabled()) {
+            AppLog.logW("VoiceAssistantService 调试开关仍开启：识别期间不会静音")
             return
         }
         if (mutedStreamVolumes != null) return
@@ -1071,6 +1069,14 @@ class VoiceAssistantService : Service() {
             VoiceAudioState.asrMuting = true
             AppLog.logI("VoiceAssistantService 识别期间已静音本机音频 streams=$saved")
         }
+    }
+
+    /** 仅 debug：调试开关是否在有效期内（10 分钟）。 */
+    private fun isDebugNoMuteEnabled(): Boolean {
+        val prefs = getSharedPreferences(DEBUG_PREFS, MODE_PRIVATE)
+        if (!prefs.getBoolean(DEBUG_NO_MUTE_KEY, false)) return false
+        val at = prefs.getLong(DEBUG_NO_MUTE_AT_KEY, 0L)
+        return SystemClock.elapsedRealtime() - at <= DEBUG_NO_MUTE_TTL_MS
     }
 
     /** 识别期间防止其它应用把音量重新调高。 */
@@ -1269,6 +1275,10 @@ class VoiceAssistantService : Service() {
 
         /** 仅 debug：调试开关使用的 SharedPreferences 文件名。 */
         const val DEBUG_PREFS = "cardesk_debug"
+
+        /** 仅 debug：不静音开关的写入时间，10 分钟后自动失效。 */
+        const val DEBUG_NO_MUTE_AT_KEY = "voice_no_mute_at"
+        private const val DEBUG_NO_MUTE_TTL_MS = 10 * 60 * 1000L
 
         /** 接单助手命中手机尾号页时直接开麦前的提示音。 */
         private const val VOICE_TAIL_PROMPT = "手机尾号"
