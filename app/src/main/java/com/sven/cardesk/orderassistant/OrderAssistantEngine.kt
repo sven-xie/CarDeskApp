@@ -1030,7 +1030,7 @@ object OrderAssistantEngine : OrderAssistantHost {
             )
             if (handled) {
                 clearOcrErrorState(state)
-            } else if (!isVoicePhoneTail && OrderTypes.isCaptureBottom(entry.fromType)) {
+            } else if (OrderTypes.isCaptureBottom(entry.fromType)) {
                 // 5. 没有识别到 type（type=-1）：记录 errorRioHash，并延迟 500ms 重新截图识别。
                 //    连续两次 errorRioHash 相同时，下一次截图放大区域；
                 //    放大后仍然 type=-1 就不再触发延迟 OCR，等下一次 roiHash 变化。
@@ -1107,6 +1107,7 @@ object OrderAssistantEngine : OrderAssistantHost {
         errorHash: Float,
         wasExpanded: Boolean
     ) {
+        AppLog.logI("OrderAssistantEngine scheduleNoTypeRetryOrStop")
         val stop = synchronized(state) {
             val previous = state.lastOcrErrorRioHash
             val samePicture = previous >= 0f &&
@@ -1138,6 +1139,7 @@ object OrderAssistantEngine : OrderAssistantHost {
 
     /** 重新识别到订单类型后清空 type=-1 的重试状态。 */
     private fun clearOcrErrorState(state: OrderWindowState) {
+        AppLog.logI("OrderAssistantEngine clearOcrErrorState")
         synchronized(state) {
             state.lastOcrErrorRioHash = -1f
             state.ocrErrorExpanded = false

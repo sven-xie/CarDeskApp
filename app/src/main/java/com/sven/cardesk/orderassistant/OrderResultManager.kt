@@ -267,16 +267,14 @@ internal class OrderResultManager(
         width: Int,
         height: Int
     ): Boolean {
-        val isVoicePhoneTail = OrderTypes.isVoicePhoneTail(entry.fromType)
-        if (groups.isEmpty() && !isVoicePhoneTail) return false
-        val packageName = window.orderPackageName ?: return false
+        val packageName = window.orderPackageName ?: "null"
         val recheckKeepType = synchronized(state) { state.type }
         AppLog.logI(
             "OrderAssistantEngine dealWithOcrText pkg=$packageName " +
                     "fromType=${entry.fromType} groups=${groups.size}"
         )
         return when {
-            isVoicePhoneTail -> dealWithVoicePhoneTailOcr(
+            OrderTypes.isVoicePhoneTail(entry.fromType) -> dealWithVoicePhoneTailOcr(
                 window, state, groups, width, height, entry.phoneDigits
             )
 
