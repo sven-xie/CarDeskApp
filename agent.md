@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.79（系统签名 APP 进程内特权模式）
+> - 文档版本：v2.80（窗口选项 / 猜你想要 / 状态栏缩放 / 设置页返回）
+>
+> **v2.80 变更记录**：① 窗口选项菜单去掉“键盘输入”入口，只保留窗口高度与关闭窗口；输入框获得焦点时的 `WindowImeInputOverlay` 自动悬浮输入兜底不变，debug 广播验证入口保留。② “猜你想要”快捷启动 item 收紧：图标尺寸按窗口宽度自适应并限制在 26–50dp，item 宽度改为“图标 + 内边距”，整组应用按固定间距水平居中，不再均分窗口宽度导致图标过大、间距过散。③ 状态栏文字 / 图标缩放比例去掉旧的 0.75 / 0.9 下限，改为跟随高度比例缩放到最低 0.5（20dp 高度），解决状态栏调矮后内部 item 不跟着变小的问题。④ 修复从设置页返回桌面时窗口应用被重新打开一遍：`WindowDisplayController.onSurfaceTextureDestroyed()` 在宿主 View 仍然 attached（设置页等二级页面短暂覆盖）时不再释放虚拟屏，只释放输出 Surface 与 GL 渲染器，返回后由 `handleSurfaceAvailable()` 把新 Surface 重新绑定到原虚拟屏；真正 detach / 退出仍由 `onDetachedFromWindow()` 释放。`WindowUiManager.applyConfiguration()` 只在配置数量与当前窗口数、窗口板容量都不一致时才重建窗口板，避免关闭窗口后 `maxWindowCount` 偏大导致返回桌面时误触发 `configure()` → `clearApp()` → 重新启动全部应用。窗口内接单助手状态条打开设置页时，Activity 上下文不再额外添加 `FLAG_ACTIVITY_NEW_TASK`，避免设置页被当成新任务。⑤ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.79 变更记录**：兼容“只有系统签名、普通安装（不在 /system/priv-app）”的交付形态，同时复用原有 UserService 架构。① `SystemPrivilege` 改为能力判断：只有 APP 自身进程（包名 / uid 匹配，排除 MySuperServer 的 shell context）且持有 `INJECT_EVENTS` 时才启用 APP 进程内 `MyUserService`；平台签名、system app 只用于日志诊断。其余能力逐项判断：`canCreateTrustedDisplay`（ADD_TRUSTED_DISPLAY + INTERNAL_SYSTEM_WINDOW）、`canCreateSecureDisplay`（CAPTURE_SECURE_VIDEO_OUTPUT）、`canUseAlwaysUnlockedDisplay`、`canStartActivity`、`canWatchActivities`、`canQueryTasks`、`canWriteSecureSettings`、`canUseMediaKeys`；启动时日志输出每项 granted 状态，便于现场排查。② `UserServiceClient.bind()` 系统模式直接 `new MyUserService(applicationContext)` 并 `attachAppBinder(MyAppService)`，`IMyUserService` 原接口与 `UserServiceClient` 其余方法完全复用；`prewarm` 提前创建本地服务。③ `UserDisplayHelper` 按能力组合 flags：trusted + secure 齐全用 SECURE+TRUSTED；缺 secure 只创建 trusted 屏（FLAG_SECURE 页面黑屏但窗口可用）；缺 trusted 创建普通屏并自动走 `WindowImeInputOverlay` 主屏悬浮输入框兜底；`ALWAYS_UNLOCKED` 仅在权限存在时添加。④ `MyUserService` 只做进程内适配：`startActivity` 优先使用当前 RESUMED Activity + `ActivityOptions.setLaunchDisplayId`（无 `START_ACTIVITIES_FROM_BACKGROUND` 时前台 Activity 仍可启动），失败回退原 `startActivityAsUser`；`keyboardInput` 在有 `INJECT_EVENTS` 时用 `InProcessInputHelper`（ASCII KeyCharacterMap / 中文剪贴板粘贴），否则保留原 shell 队列；`setClipboardText` 系统模式用 `AppClipboard`；`injectTouch` 跨进程仍 recycle，本地由 `UserServiceClient` 复制 MotionEvent，避免重复回收。⑤ `attachAppBinder` 继续复用 `UserProcessLifeChecker`，但缺少 `SET_ACTIVITY_WATCHER` 时跳过窗口进程监听（不影响窗口显示 / 触摸；接单助手仍有 2 秒 `getTopActivity` 轮询兜底）；`updateAppConfig` 继续复用 `UserMediaKeyRouter`，缺少 `SET_MEDIA_KEY_LISTENER` / `MEDIA_CONTENT_CONTROL` 时只记录日志并返回 false，不影响其他功能。⑥ `MySuperServerClient.isConnected()` 系统模式恒 true；`startAsync / ensureStarted / createUserService` 不启动服务端；`AppInitializer` 系统模式跳过 MySuperServer，改为 `UserServiceClient.prewarm`。⑦ Manifest / `privapp-permissions-mycardesk.xml` 补充 `SET_ACTIVITY_WATCHER`、`SET_MEDIA_KEY_LISTENER`；普通安装时这些 signature|privileged 权限由平台签名直接授予，不需要预置 priv-app 白名单。⑧ 验证：`:app:compileDebugKotlin`、`:app:compileDebugJavaWithJavac`、`:app:assembleDebug`、`:app:assembleRelease`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；非系统签名设备走原 SuperServer 路径不受影响；系统签名普通安装需在对应整机镜像上查看 `SystemPrivilege` 日志确认各能力授予情况。
 
@@ -1002,7 +1004,7 @@ interface DisplayRouter {
 
 - 所有二级页面的返回图标与页面标题都必须可点击返回上一页；标题与返回图标保持同一套返回逻辑（支付中锁定等特殊状态由页面自身回调处理）。
 - 左右拖动窗口之间的分隔条调整相邻窗口宽度；拖动时显示高亮，松手后持久化。
-- 点击窗口中央三点手柄弹出“全屏 / 退出全屏、选择应用、关闭窗口”选项；空态仅快捷 APP 可操作。
+- 点击窗口中央三点手柄弹出“窗口高度 / 关闭窗口”选项，不再提供“键盘输入”入口；输入框获得焦点时仍自动弹出悬浮输入条；空态仅快捷 APP 可操作。
 - 点击 Dock 的设置按钮进入总设置页（`SettingsActivity`）。
 - APP 完全退到后台、平板显示系统桌面时，显示与 Dock 最左侧 APP Logo 坐标对齐的圆形悬浮球（APP Logo 蓝色背景 + 高光描边 + 柔和阴影）；支持拖动，松手后记忆位置，下次显示使用记忆坐标。点击后悬浮球隐藏并回到车小伴首页，APP 回到前台时自动隐藏。锁屏 / 息屏、未授予悬浮窗权限或用户主动退出 APP 时不显示。
 - 点击 Dock 应用抽屉图标打开全屏应用抽屉，默认选择第一个空闲窗口或当前选中窗口：
@@ -1308,6 +1310,8 @@ interface DisplayRouter {
 - [ ] 窗口内触控坐标正确；系统构建中点击 / 滑动有效。
 - [ ] 窗口无标题 / 名称 / 关闭按钮占位；顶部中央悬浮三点手柄可拖动、可点击弹窗。
 - [ ] 三点弹窗为锚定在窗口上方的自定义 PopupWindow，按钮按窗口宽度 1–3 列排列，可扩展操作列表。
+- [ ] 窗口选项只保留“窗口高度 / 关闭窗口”，不再显示“键盘输入”；输入框获得焦点时仍自动弹出悬浮输入条。
+- [ ] 从设置页等二级页面返回桌面时，已打开的窗口不释放虚拟屏、不重新启动应用；真正退出 / 窗口移除时才释放。
 - [ ] 三点弹窗按钮样式为圆角 MaterialButton + 图标 + 文本。
 - [ ] 窗口圆角 14dp、外边距 2dp，整体间距缩小。
 - [ ] Dock 隐藏按钮位于设置按钮旁边；隐藏后只显示左下角半透明 Logo，点击 Logo 恢复操作栏。

@@ -523,8 +523,10 @@ class TopBarUiManager(
         if (heightPx == lastAppliedHeightPx) return
         lastAppliedHeightPx = heightPx
         val ratio = heightDp / 40f
-        val iconScale = ratio.coerceIn(0.75f, 1.6f)
-        val textScale = ratio.coerceIn(0.9f, 1.6f)
+        // 状态栏高度最低 20dp 时按 0.5 缩放；此前下限 0.75/0.9 会导致高度调小后
+        // 图标和文字几乎不缩小，挤在状态栏里。
+        val iconScale = ratio.coerceIn(0.6f, 1.6f)
+        val textScale = ratio.coerceIn(0.8f, 1.6f)
 
         val startPadding = dp(4)
         val endPadding = dp((12f * iconScale).roundToInt())

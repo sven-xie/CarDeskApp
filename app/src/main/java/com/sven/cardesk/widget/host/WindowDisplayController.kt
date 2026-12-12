@@ -246,9 +246,17 @@ class WindowDisplayController(
                 }
 
                 override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-                    releaseVirtualDisplay()
-                    outputSurface?.release()
-                    outputSurface = null
+                    // 打开设置页等二级页面时宿主窗口只是短暂隐藏，TextureView 的
+                    // Surface 会被系统回收，但窗口本身并没有销毁。此时保留虚拟屏，
+                    // 返回桌面后把新 Surface 重新绑定到原虚拟屏，应用无需释放并
+                    // 重新启动一遍；真正 detach / 退出时由 onDetachedFromWindow 释放。
+                    if (hostView.isAttachedToWindow && virtualDisplayDisplayId > 0) {
+                        detachOutputSurfaceForRebind()
+                    } else {
+                        releaseVirtualDisplay()
+                        outputSurface?.release()
+                        outputSurface = null
+                    }
                     return true
                 }
 
@@ -905,6 +913,29 @@ class WindowDisplayController(
     }
 
     // ------------------------------------------------------------------ 释放
+
+    /**
+     * 宿主窗口暂时不可见（例如打开设置页）时 Surface 被系统回收：
+     * 只释放输出 Surface 与 GL 渲染器，保留虚拟屏和当前应用状态。
+     * 下次 Surface 可用时 [handleSurfaceAvailable] 会走重新绑定流程。
+     */
+    private fun detachOutputSurfaceForRebind() {
+        val rendererToStop = renderer
+        renderer = null
+        virtualDisplaySurface = null
+        val oldSurface = outputSurface
+        outputSurface = null
+        oldSurface?.release()
+        if (rendererToStop != null) {
+            displayCreateExecutor.execute {
+                runCatching { rendererToStop.stop() }
+            }
+        }
+        AppLog.logI(
+            "AppWindowHostView 宿主窗口暂时隐藏，保留虚拟屏等待重新绑定 " +
+                    "displayId=$virtualDisplayDisplayId"
+        )
+    }
 
     fun releaseVirtualDisplay() {
         if (windowLandscape) {

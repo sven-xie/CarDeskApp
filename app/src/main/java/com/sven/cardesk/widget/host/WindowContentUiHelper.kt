@@ -1,5 +1,6 @@
 package com.sven.cardesk.widget.host
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,10 +67,13 @@ class WindowContentUiHelper(
         binding.allAppsRow.setOnClickListener { onAllAppsClick() }
         binding.orderAssistantStatusBar.setOnClickListener {
             runCatching {
-                context.startActivity(
-                    Intent(context, SettingsActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+                val intent = Intent(context, SettingsActivity::class.java)
+                // Activity 上下文直接压入当前任务栈，避免设置页被当成新任务；
+                // 非 Activity 上下文才需要 NEW_TASK。
+                if (context !is Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
             }
         }
         binding.quickLaunchList.layoutManager = LinearLayoutManager(
@@ -172,13 +176,28 @@ class WindowContentUiHelper(
         val count = quickLaunchApps.size.coerceAtLeast(1)
         val gap = DisplayUtils.dip2px(if (compact) 6f else 10f)
         val itemPadding = DisplayUtils.dip2px(if (compact) 4f else 6f)
-        val itemWidth = ((availableWidth - gap * (count - 1)) / count)
+        val cellWidth = ((availableWidth - gap * (count - 1)) / count)
             .coerceAtLeast(DisplayUtils.dip2px(24f))
-        val iconByWidth = (itemWidth - itemPadding * 2).coerceAtLeast(DisplayUtils.dip2px(20f))
+        val iconByWidth = (cellWidth - itemPadding * 2).coerceAtLeast(DisplayUtils.dip2px(20f))
         // 垂直方向预留标题、间距等空间，避免列表超出窗口。
         val iconByHeight = (hostView.height * 0.22f).toInt()
             .coerceAtLeast(DisplayUtils.dip2px(24f))
-        val iconSize = minOf(iconByWidth, iconByHeight)
+        // 图标跟随窗口宽度自适应，但限制在 26–50dp；窗口足够宽时不再继续放大，
+        // 避免“猜你想要”的 item 占满窗口、显得过大。
+        val iconSize = minOf(iconByWidth, iconByHeight).coerceIn(
+            DisplayUtils.dip2px(26f),
+            DisplayUtils.dip2px(45f)
+        )
+        // item 宽度同样收紧到“图标 + 内边距”，再把整组应用水平居中，
+        // 不再让每个 item 均分整行宽度。
+        val itemWidth = minOf(cellWidth, iconSize + itemPadding * 2)
+        val contentWidth = itemWidth * count + gap * (count - 1)
+        val sidePadding = ((availableWidth - contentWidth) / 2).coerceAtLeast(0)
+        if (binding.quickLaunchList.paddingLeft != sidePadding ||
+            binding.quickLaunchList.paddingRight != sidePadding
+        ) {
+            binding.quickLaunchList.setPadding(sidePadding, 0, sidePadding, 0)
+        }
         quickLaunchAdapter.updateMetrics(iconSize, itemWidth, itemPadding, gap)
     }
 
