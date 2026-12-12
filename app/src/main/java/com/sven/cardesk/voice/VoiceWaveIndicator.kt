@@ -122,6 +122,6 @@ class VoiceWaveIndicator @JvmOverloads constructor(
         const val DOT_COUNT = 3
 
         /** 声波 / 思考动画的一个完整周期；数值越大节奏越慢。 */
-        const val WAVE_DURATION_MS = 1_800L
+        const val WAVE_DURATION_MS = 2_000L
     }
 }
