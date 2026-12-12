@@ -189,8 +189,8 @@ class AccountSettingsHelper(
             activity,
             AppDialogConfig(
                 title = activity.getString(R.string.settings_account_manage),
-                // 会员管理弹窗：宽高加大一倍。
-                widthDp = 900,
+                // 账号管理弹窗内容不多，使用较窄的宽度，避免横向铺满设置页。
+                widthDp = 560,
                 token = ACCOUNT_MANAGE_DIALOG_TOKEN
             ),
             content = { inflater, parent ->

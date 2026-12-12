@@ -48,7 +48,8 @@ class VoiceWaveIndicator @JvmOverloads constructor(
     fun start() {
         if (animator != null) return
         animator = android.animation.ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
-            duration = 1_100L
+            // 声波 / 思考动画放慢节奏，避免灵动岛长时间显示时抖动过快。
+            duration = WAVE_DURATION_MS
             repeatCount = android.animation.ValueAnimator.INFINITE
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
@@ -119,5 +120,8 @@ class VoiceWaveIndicator @JvmOverloads constructor(
     private companion object {
         const val BAR_COUNT = 4
         const val DOT_COUNT = 3
+
+        /** 声波 / 思考动画的一个完整周期；数值越大节奏越慢。 */
+        const val WAVE_DURATION_MS = 1_800L
     }
 }
