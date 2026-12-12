@@ -147,6 +147,11 @@ object SherpaKwsEngine {
                 } finally {
                     releaseStream()
                     releaseMicSession()
+                    if (restart) {
+                        // 重建会话前给 AudioFlinger 一点时间回收上一路的音效 / 输入通道，
+                        // 否则部分车机会出现 "not enough memory" / 新录音灵敏度异常。
+                        runCatching { Thread.sleep(MIC_RESTART_SETTLE_MS) }
+                    }
                     synchronized(stateLock) {
                         // 媒体播放状态变化时保留 running，直接重建采集会话。
                         if (id == sessionId && !restart) running = false
@@ -235,10 +240,14 @@ object SherpaKwsEngine {
         val levelStats = LevelStats()
         // AEC 会把人声一起压低，媒体播放时仍做软件增益，但目标更低、上限更小，
         // 避免把残留回声放大；普通环境保持更大的增益上限。
+        // 远场 / 车载环境下唤醒词到达麦克风时往往只有 -50dBFS 左右，而 KWS 模型
+        // 的训练分布接近正常说话音量（约 -20dBFS）。这里把软件增益上限抬高，
+        // 让“很小声 / 距离较远”的唤醒词也能被模型正常解码；噪声块已经在门控里
+        // 被挡掉，放大只作用于判定为人声的音频。
         val levelNormalizer = if (useAec) {
-            WakeLevelNormalizer(targetRms = 0.07f, maxGain = 3.0f)
+            WakeLevelNormalizer(targetRms = 0.07f, maxGain = 8.0f)
         } else {
-            WakeLevelNormalizer()
+            WakeLevelNormalizer(targetRms = 0.08f, maxGain = 12.0f)
         }
         // 噪音门控：车内持续噪音（发动机 / 路噪）只做“基线学习”，不送进模型；
         // 只有明显高于基线的人声才解码，并保留最近 1s 前导音频，避免吞掉唤醒词起音。
@@ -253,7 +262,53 @@ object SherpaKwsEngine {
         var mediaInactiveSince = 0L
         var lastResetAt = SystemClock.elapsedRealtime()
         var lastMediaCheckAt = SystemClock.elapsedRealtime()
+        val sessionStartedAt = SystemClock.elapsedRealtime()
+        // 长时间待机后（尤其车机息屏数小时），HAL / 音效链可能进入低功耗或停在异常状态，
+        // 表现为“第一次怎么喊都唤不醒，唤醒一次之后就恢复正常”。这里做两件事：
+        // 1. 连续长时间无有效人声时重建采集会话，等价于“唤醒后重建”的状态；
+        // 2. 连续读到数字静音（麦克风被挂起 / 通道失效）时同样重建。
+        // 同时把麦克风能量打进日志，方便排查待机后的灵敏度问题。
+        var lastSpeechAt = sessionStartedAt
+        var statsBlocks = 0
+        var statsRmsSum = 0.0
+        var statsPeakRms = 0f
+        var statsZeroBlocks = 0
+        var consecutiveZeroBlocks = 0
+        // 录音读取间隔异常（> 600ms）通常意味着线程被调度延迟或系统刚从深度休眠恢复，
+        // 超过缓冲区（约 800ms）就会直接丢音，是“待机后第一次唤醒失败”的典型原因。
+        var lastReadAt = SystemClock.elapsedRealtime()
+        var maxReadGapMs = 0L
+
+        /** 打印并清零本段统计；短会话（每次唤醒都会重建）在结束时也会打一条。 */
+        fun logStats(reason: String) {
+            val at = SystemClock.elapsedRealtime()
+            val span = (at - gateStatsSince) / 1000
+            val avgRms = if (statsBlocks > 0) statsRmsSum / statsBlocks else 0.0
+            Log.i(
+                TAG, "KWS 麦克风统计($reason)：最近 ${span}s " +
+                        "跳过 $gatedChunks 块 / 解码 $decodedChunks 块 " +
+                        "floor=${(noiseFloorRms * 10_000).toInt() / 10_000f} " +
+                        "rms平均=${"%.5f".format(avgRms)} 峰值=${"%.4f".format(statsPeakRms)} " +
+                        "零块=$statsZeroBlocks 会话=${(at - sessionStartedAt) / 1_000}s " +
+                        "空闲=${(at - lastSpeechAt) / 1_000}s 最大读间隔=${maxReadGapMs}ms"
+            )
+            gatedChunks = 0L
+            decodedChunks = 0L
+            gateStatsSince = at
+            statsBlocks = 0
+            statsRmsSum = 0.0
+            statsPeakRms = 0f
+            statsZeroBlocks = 0
+            maxReadGapMs = 0L
+        }
         while (isCurrent(id)) {
+            val readAt = SystemClock.elapsedRealtime()
+            val readGap = readAt - lastReadAt
+            lastReadAt = readAt
+            if (readGap > maxReadGapMs) maxReadGapMs = readGap
+            if (readGap >= READ_GAP_WARN_MS) {
+                Log.w(TAG, "麦克风读取延迟 ${readGap}ms（>${READ_GAP_WARN_MS}ms，可能丢音）")
+            }
             val read = mic.record.read(buffer, 0, buffer.size)
             if (read <= 0) {
                 if (read == AudioRecord.ERROR_DEAD_OBJECT ||
@@ -274,6 +329,28 @@ object SherpaKwsEngine {
             // 轰鸣，避免低频噪声占满 RMS、把中高频人声的增量淹没掉。
             val gateLevel = levelStats.gateRms
             val now = SystemClock.elapsedRealtime()
+            statsBlocks++
+            statsRmsSum += rms
+            if (rms > statsPeakRms) statsPeakRms = rms
+            if (rms <= 0f) {
+                statsZeroBlocks++
+                consecutiveZeroBlocks++
+            } else {
+                consecutiveZeroBlocks = 0
+            }
+            if (now - gateStatsSince >= GATE_LOG_INTERVAL_MS) {
+                logStats("60s")
+            }
+            // 麦克风通道失效（连续数字静音）：直接重建采集会话，避免一直“听不到”。
+            if (consecutiveZeroBlocks >= ZERO_BLOCK_RESTART_COUNT &&
+                now - sessionStartedAt >= SESSION_REFRESH_BACKOFF_MS
+            ) {
+                Log.w(
+                    TAG,
+                    "连续 ${consecutiveZeroBlocks} 块静音，重建麦克风采集会话"
+                )
+                return true
+            }
             // 噪声基线：回落快（约 1s 跟上噪声降低），上升慢（约 30s 学习持续噪音）。
             // 这样车内稳定的发动机 / 路噪会快速被学到并跳过，而 1s 左右的唤醒词
             // 只会让基线轻微上升，不会盖过人声本身。
@@ -286,6 +363,7 @@ object SherpaKwsEngine {
                     // 人声出现后保持一段时间全量解码：覆盖唤醒词尾音和模型判定所需的
                     // 尾随静音，也避免说话中间换气 / 短停顿被门控切断。
                     speechHoldUntil = now + SPEECH_HOLD_MS
+                    lastSpeechAt = now
                 }
             }
             val feedModel = aboveGate || now < speechHoldUntil
@@ -294,15 +372,19 @@ object SherpaKwsEngine {
                 levelNormalizer.apply(samples, read, rms)
                 preRoll.push(samples, read)
                 gatedChunks++
-                if (now - gateStatsSince >= GATE_LOG_INTERVAL_MS) {
+                // 采集会话运行太久：周期性重建，避免 HAL / 音效链在长时间待机后处于
+                // 低灵敏度状态（现象：待机后第一次很难唤醒，唤醒一次后恢复正常）。
+                // 只在“当前块被门控、且最近没有明显人声”时重建，避免掐断正在说的话。
+                if (!forceAec &&
+                    now - sessionStartedAt >= MIC_SESSION_MAX_AGE_MS &&
+                    now - lastSpeechAt >= REFRESH_QUIET_WINDOW_MS
+                ) {
                     Log.i(
-                        TAG, "KWS 噪音门控：最近 ${(now - gateStatsSince) / 1000}s " +
-                                "跳过 $gatedChunks 块 / 解码 $decodedChunks 块 " +
-                                "floor=${(noiseFloorRms * 10_000).toInt() / 10_000f}"
+                        TAG,
+                        "采集会话已运行 ${(now - sessionStartedAt) / 60_000}min，" +
+                                "重建麦克风采集会话以恢复待机后的灵敏度"
                     )
-                    gatedChunks = 0L
-                    decodedChunks = 0L
-                    gateStatsSince = now
+                    return true
                 }
                 // 空闲期重置解码状态，避免人声出现后的第一块音频刚解码完就被重置，
                 // 把唤醒词起音（前导音频）一起丢掉。
@@ -363,6 +445,7 @@ object SherpaKwsEngine {
                 lastResetAt = now
             }
         }
+        logStats("会话结束")
         return false
     }
 
@@ -666,10 +749,28 @@ object SherpaKwsEngine {
     private const val MAX_PREROLL_CHUNKS = 5
     private const val GATE_LOG_INTERVAL_MS = 60_000L
 
+    /** 连续数字静音块数（200ms/块）达到该值时重建采集会话。 */
+    private const val ZERO_BLOCK_RESTART_COUNT = 25
+
+    /** 采集会话重建的最小间隔，避免麦克风真的被禁用时反复重建。 */
+    private const val SESSION_REFRESH_BACKOFF_MS = 60_000L
+
+    /** 采集会话最长生命周期：超过后择机重建，恢复长时间待机后的麦克风灵敏度。 */
+    private const val MIC_SESSION_MAX_AGE_MS = 20 * 60 * 1000L
+
+    /** 重建前要求最近这段时间没有明显人声，避免掐断正在说的话。 */
+    private const val REFRESH_QUIET_WINDOW_MS = 10_000L
+
+    /** 录音读取间隔超过该值视为异常（可能已经开始丢音），打日志便于定位。 */
+    private const val READ_GAP_WARN_MS = 600L
+
     private const val STREAM_RESET_INTERVAL_MS = 30_000L
     private const val MEDIA_CHECK_INTERVAL_MS = 500L
     private const val MEDIA_STOP_SETTLE_MS = 2_000L
     private const val MAX_CACHED_SPOTTERS = 2
+
+    /** 重建采集会话前等待 AudioFlinger 回收资源的时间。 */
+    private const val MIC_RESTART_SETTLE_MS = 150L
 
     private const val MODEL_DIR = "kws"
     private const val ENCODER_ASSET =

@@ -977,8 +977,10 @@ class VoiceAssistantService : Service() {
             listener = wakeListener,
             wakeWord = preferences.voiceAssistantWakeWord,
             sensitivity = preferences.voiceAssistantWakeSensitivity,
-            // 思考 / 播报期间伴随 TTS 播放，优先使用 AEC 通道消掉自身播报声。
-            preferAec = true
+            // 不再强制 AEC：sherpa 内部会按“是否真的有本机外放”决定是否走
+            // VOICE_COMMUNICATION 通道。没在播报时强开 AEC 只会多一次通话录音通道
+            // 重建，部分车机会因此把输入增益压低，反而更难唤醒。
+            preferAec = false
         )
     }
 

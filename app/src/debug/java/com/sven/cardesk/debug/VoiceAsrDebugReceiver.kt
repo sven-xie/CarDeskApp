@@ -77,10 +77,15 @@ class VoiceAsrDebugReceiver : BroadcastReceiver() {
                 manager.getStreamMaxVolume(AudioManager.STREAM_ALARM),
                 0
             )
+            val usage = if (intent.getBooleanExtra("media", false)) {
+                AudioAttributes.USAGE_MEDIA
+            } else {
+                AudioAttributes.USAGE_ALARM
+            }
             val player = MediaPlayer()
             player.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )

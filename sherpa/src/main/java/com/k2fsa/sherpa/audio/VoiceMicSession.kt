@@ -9,7 +9,9 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 语音采集会话：统一 KWS / ASR 的录音参数，并尽量启用系统回声消除。
@@ -65,6 +67,13 @@ class VoiceMicSession private constructor(
 
         private const val TAG = "VoiceMicSession"
 
+        /** 音效创建失败后的重试间隔。 */
+        private const val EFFECT_RETRY_INTERVAL_MS = 10 * 60 * 1000L
+
+        private val AEC_FAILED_AT = AtomicLong(0)
+        private val NS_FAILED_AT = AtomicLong(0)
+        private val AGC_FAILED_AT = AtomicLong(0)
+
         const val SAMPLE_RATE = 16_000
         private const val DEFAULT_BUFFER_SAMPLES = 1_600
 
@@ -96,18 +105,27 @@ class VoiceMicSession private constructor(
                 .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                 .build()
 
-            // 媒体播放时优先走通话录音通道，系统才会使用扬声器信号做回声参考。
+            // 优先使用原始麦克风（MIC）。
+            //
+            // 实测（紫光展锐车机平板）：
+            // - VOICE_RECOGNITION 采到的电平比 MIC 低约 12dB（同一段外放语音，峰值 0.05 vs 0.20）；
+            // - VOICE_COMMUNICATION 在媒体播放时几乎完全听不到（峰值 0.0026，基本是聋的）；
+            // - MIC + 软件挂载 AEC 时既能保持满电平（峰值 0.118），又能消掉外放回声。
+            //
+            // 唤醒词是远场小声输入，12dB / 38dB 的差距直接决定能不能唤醒，
+            // 所以这里统一以 MIC 为首选；AEC 仍然通过 [attachEffects] 以软件音效方式
+            // 挂在 MIC 会话上（媒体播放时），其余音源只作为兜底。
             val sources = if (mediaActive) {
                 intArrayOf(
+                    MediaRecorder.AudioSource.MIC,
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.MIC
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION
                 )
             } else {
                 intArrayOf(
+                    MediaRecorder.AudioSource.MIC,
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.MIC
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
                 )
             }
 
@@ -166,28 +184,52 @@ class VoiceMicSession private constructor(
             // 没有本机外放（普通远场唤醒）时不需要回声消除：AEC 是输入音效里最耗
             // DSP / CPU 的一个，常驻监听关闭它能明显降低功耗，也避免削弱远场人声。
             // NS / AGC 与回声无关，继续启用。
-            if (enableAec && AcousticEchoCanceler.isAvailable()) {
-                runCatching { AcousticEchoCanceler.create(sessionId) }
+            if (enableAec && AcousticEchoCanceler.isAvailable() && canRetry(AEC_FAILED_AT)) {
+                val effect = runCatching { AcousticEchoCanceler.create(sessionId) }
                     .onFailure { Log.w(TAG, "AEC 创建失败：${it.message}") }
                     .getOrNull()
                     ?.let(::enableEffect)
-                    ?.let(effects::add)
+                if (effect != null) {
+                    effects.add(effect)
+                } else {
+                    markFailed(AEC_FAILED_AT)
+                }
             }
-            if (NoiseSuppressor.isAvailable()) {
-                runCatching { NoiseSuppressor.create(sessionId) }
+            if (NoiseSuppressor.isAvailable() && canRetry(NS_FAILED_AT)) {
+                val effect = runCatching { NoiseSuppressor.create(sessionId) }
                     .onFailure { Log.w(TAG, "降噪创建失败：${it.message}") }
                     .getOrNull()
                     ?.let(::enableEffect)
-                    ?.let(effects::add)
+                if (effect != null) {
+                    effects.add(effect)
+                } else {
+                    markFailed(NS_FAILED_AT)
+                }
             }
-            if (AutomaticGainControl.isAvailable()) {
-                runCatching { AutomaticGainControl.create(sessionId) }
+            if (AutomaticGainControl.isAvailable() && canRetry(AGC_FAILED_AT)) {
+                val effect = runCatching { AutomaticGainControl.create(sessionId) }
                     .onFailure { Log.w(TAG, "AGC 创建失败：${it.message}") }
                     .getOrNull()
                     ?.let(::enableEffect)
-                    ?.let(effects::add)
+                if (effect != null) {
+                    effects.add(effect)
+                } else {
+                    markFailed(AGC_FAILED_AT)
+                }
             }
             return effects
+        }
+
+        /**
+         * 音效创建失败（部分车机 HAL 释放不干净时会报 "not enough memory"）后
+         * 一段时间内不再重试，避免每次重建采集会话都去抢已经被占满的音效槽，
+         * 也避免污染日志。音效都是 best-effort，缺失不影响录音本身。
+         */
+        private fun canRetry(failedAt: AtomicLong): Boolean =
+            SystemClock.elapsedRealtime() - failedAt.get() >= EFFECT_RETRY_INTERVAL_MS
+
+        private fun markFailed(failedAt: AtomicLong) {
+            failedAt.set(SystemClock.elapsedRealtime())
         }
 
         private fun enableEffect(effect: AudioEffect): AudioEffect? = runCatching {
