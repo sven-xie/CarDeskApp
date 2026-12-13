@@ -95,6 +95,11 @@ class WindowUiManager(
                 quickLaunchAppsProvider?.invoke()?.let { updateQuickLaunchForEmptyWindows(it) }
             }
         }
+        board.onAspectRatiosChanged = { ratios ->
+            // 横竖屏切换只更新布局比例，不覆盖按 APP 包名缓存的宽度。
+            preferences.cardRatios = ratios
+            preferences.windowRatiosCustomized = true
+        }
         board.onWindowsChanged = {
             if (!restoringWindows) {
                 persistState()

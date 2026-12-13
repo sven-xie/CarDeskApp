@@ -142,7 +142,19 @@ class WindowBoardView @JvmOverloads constructor(
     /** 窗口板是否还有可滚动空间发生变化时回调；false 表示三指滑动引导已无意义。 */
     var onScrollRoomChanged: ((Boolean) -> Unit)? = null
 
+    /**
+     * 横竖屏切换后按窗口宽高比换算出的新 ratios。只更新布局比例，
+     * 不触发按 APP 包名缓存宽度，避免把方向相关的比例写进宽度缓存。
+     */
+    var onAspectRatiosChanged: ((FloatArray) -> Unit)? = null
+
     private var lastScrollRoom: Boolean? = null
+
+    /** 最近一次真实触摸落在哪个窗口，用于旋转后把该窗口滚回完整可见位置。 */
+    private var lastTouchedWindowIndex = -1
+
+    /** 上一次布局实际使用的窗口高度（px），用于横竖屏切换时换算宽高比。 */
+    private var lastLaidOutWindowHeight = 0
 
     val windowBindings: List<WindowAppBinding>
         get() = items.map { it.binding }
@@ -309,6 +321,9 @@ class WindowBoardView @JvmOverloads constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 用户开始操作时立即结束演示并回到演示前的位置，避免抢手势。
             cancelThreeFingerSwipeDemo(restore = true)
+            windowIndexAt(event.x).takeIf { it >= 0 }?.let {
+                lastTouchedWindowIndex = it
+            }
         }
         if (pageGestureActive) {
             handlePageGesture(event)
@@ -661,6 +676,20 @@ class WindowBoardView @JvmOverloads constructor(
         return hiddenLeft + hiddenRight
     }
 
+    /** 触摸点落在哪个窗口上；返回 -1 表示落在窗口之间的间隙或还没有完成布局。 */
+    private fun windowIndexAt(x: Float): Int {
+        if (items.isEmpty()) return -1
+        fullscreenIndex?.let { return if (it in items.indices) it else -1 }
+        if (pageStarts.size != items.size || pageWidths.size != items.size) return -1
+        val localX = x - recycler.paddingLeft + scrollOffset + demoOffset
+        for (index in items.indices) {
+            val start = pageStarts[index].toFloat()
+            val end = start + pageWidths[index].toFloat()
+            if (localX >= start && localX <= end) return index
+        }
+        return -1
+    }
+
     /**
      * 播放三指左右滑动演示：先用左滑图标展示窗口向左滑动，
      * 再切换右滑图标展示窗口向右滑动并回到原位。
@@ -805,8 +834,67 @@ class WindowBoardView @JvmOverloads constructor(
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        var aspectRatiosChanged = false
+        if (oldWidth > 0 && oldHeight > 0 && width > 0 && height > 0) {
+            val wasLandscape = oldWidth > oldHeight
+            val isLandscape = width > height
+            if (wasLandscape != isLandscape) {
+                // 窗口宽度按行高计算；方向变化后先按上一方向的真实像素宽度
+                // 换算出新 ratios，保证同一张窗口卡片的宽高比不变。
+                aspectRatiosChanged = preserveAspectRatiosAfterOrientationChange(width, height)
+                if (lastTouchedWindowIndex in items.indices) {
+                    pendingVisibleWindow = lastTouchedWindowIndex
+                }
+            }
+        }
         updateOrientation()
         applyDefaultRatioToEmptyWindow()
+        if (aspectRatiosChanged) {
+            // 等空窗口默认比例也更新后再持久化，避免把上一方向的比例写回磁盘。
+            AppLog.logI(
+                "WindowBoardView 横竖屏切换保持窗口宽高比 ratios=${ratios.joinToString()}"
+            )
+            onAspectRatiosChanged?.invoke(ratios.copyOf())
+        }
+    }
+
+    /**
+     * 横竖屏切换时把旧布局中的窗口像素宽度按“新窗口高度 / 旧窗口高度”缩放，
+     * 再反算出新的 ratios。这样每个窗口的 width / height 保持不变，不会因为
+     * 屏幕变窄或变高而被压扁 / 拉长。
+     *
+     * @return 是否真的修改了 ratios。
+     */
+    private fun preserveAspectRatiosAfterOrientationChange(width: Int, height: Int): Boolean {
+        val count = items.size
+        if (count <= 0 || lastLaidOutWindowHeight <= 0) return false
+        if (!hasExplicitRatios()) return false
+        if (pageWidths.size != count) return false
+        val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
+            .coerceAtLeast(1)
+        val windowHeight = (availableHeight * windowHeightRatio)
+            .roundToInt()
+            .coerceIn(1, availableHeight)
+        if (windowHeight <= 0) return false
+        val scale = windowHeight.toFloat() / lastLaidOutWindowHeight.toFloat()
+        val ratioDomain = availableWidth * windowHeightRatio
+        if (ratioDomain <= 0f) return false
+
+        val updated = FloatArray(count) { index ->
+            ratios.getOrElse(index) { 1f / count }.coerceAtLeast(0.02f)
+        }
+        val lastIsEmpty = items.last().binding.appWindowHost.currentPackageName == null
+        for (index in 0 until count) {
+            if (lastIsEmpty && index == count - 1) continue
+            val oldWidth = pageWidths.getOrElse(index) { 0 }
+            if (oldWidth <= 0) continue
+            updated[index] = (oldWidth * scale / ratioDomain).coerceAtLeast(0.02f)
+        }
+        if (updated.contentEquals(ratios)) return false
+        ratios = updated
+        ratiosCustomized = true
+        return true
     }
 
     private fun updateOrientation() {
@@ -1147,6 +1235,7 @@ class WindowBoardView @JvmOverloads constructor(
             }
             pageStarts = starts
             pageWidths = widths
+            lastLaidOutWindowHeight = windowHeight
             val contentEnd = if (state.itemCount > 0) {
                 starts[state.itemCount - 1] + widths[state.itemCount - 1]
             } else {

@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.83（修复 FLAG_NOT_FOCUSABLE 导致的输入分发 ANR）
+> - 文档版本：v2.84（横竖屏窗口宽高比保持 + 上次触控窗口完整可见）
+>
+> **v2.84 变更记录**：① 横竖屏切换保持窗口宽高比：`WindowBoardView.onSizeChanged()` 在检测到方向变化时，按上一布局的实际窗口像素宽度 ×（新窗口高度 / 旧窗口高度）换算每张卡片的 `ratios`，再反算回新方向的比例域，非默认宽度 / 已拖拽宽度窗口不再在竖屏被压窄或在横屏被拉宽。换算后的比例通过新增 `onAspectRatiosChanged` 只写入 `cardRatios`，不覆盖按 APP 包名缓存的宽度；空窗口仍按新方向默认 0.45 比例。② 旋转后上次触控窗口完整可见：`WindowBoardView.dispatchTouchEvent()` 记录 ACTION_DOWN 命中的窗口 index，方向切换时把它写入 `pendingVisibleWindow`，下一次布局按新窗口宽度自动调整 `scrollOffset`，保证该窗口完整落在可视区域内（宽度超过整个可视区域的极端卡片仍按左边界对齐）。③ 实机（T1160 / 1200×1920）验证：横屏窗口约 559×1142（比例 0.49），切竖屏后约 905×1844（比例仍约 0.49），再切回横屏恢复 0.31 的宽度比例并持久化；`card_ratios` 中空窗口比例按当前方向更新。3 个窗口时触摸第 2 个 TikTok 窗口后切竖屏，第 2 个窗口完整可见、第 1 个窗口只露出左侧一部分，确认“上次触控窗口完整可见”生效。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.83 变更记录**：① 定位并修复 `Input dispatching timed out (Application does not have a focused window)` ANR：根因是 `MainActivity.onResume()` 无条件给桌面宿主窗口设置 `FLAG_NOT_FOCUSABLE`，系统因此没有 focused window，任何按键 / 输入事件都可能等待焦点超时；堆栈中的 `TextureView.draw` 只是 ANR 抓取时主线程正在绘制，不是根因。② 改为 `FLAG_ALT_FOCUSABLE_IM`：桌面窗口保持可获焦、可接收按键，但默认不成为输入法目标，避免抢走窗口虚拟屏里应用的键盘；同时清理可能残留的 `FLAG_NOT_FOCUSABLE`。应用抽屉搜索框获得焦点时临时清除 `FLAG_ALT_FOCUSABLE_IM`，失焦 / 关闭抽屉 / 启动应用后恢复，保证宿主自己的搜索键盘可用。③ 实机（T1160 / 1200×1920）安装 debug 包验证：横屏、竖屏切换正常，按键事件后 logcat 不再出现 `Input dispatching timed out` / ANR。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
