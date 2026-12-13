@@ -99,8 +99,11 @@ class TopBarUiManager(
      * 时间、电量、WiFi、蓝牙、GPS、移动网络固定显示，不在此处处理。
      */
     private fun applyElementVisibility() {
+        val portrait = activity.resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+        // 竖屏宽度有限，天气与 CPU / 内存 / 温度仪表让位给时间、导航和媒体信息。
         val showDate = preferences.topBarShowDate
-        val showWeather = preferences.topBarShowWeather
+        val showWeather = preferences.topBarShowWeather && !portrait
         val showDistance = preferences.topBarShowDistance
         val showSpeed = preferences.topBarShowSpeed
         val showTraffic = preferences.topBarShowTrafficLight
@@ -125,9 +128,12 @@ class TopBarUiManager(
         binding.topBar.topTrafficRightBg.visibility = visibleIf(showTraffic)
         binding.topBar.topTrafficRightCountdown.visibility = visibleIf(showTraffic)
 
-        binding.topBar.cpuGauge.visibility = visibleIf(preferences.topBarShowCpu)
-        binding.topBar.memGauge.visibility = visibleIf(preferences.topBarShowMemory)
-        binding.topBar.tempGauge.visibility = visibleIf(preferences.topBarShowTemperature)
+        binding.topBar.cpuGauge.visibility =
+            visibleIf(preferences.topBarShowCpu && !portrait)
+        binding.topBar.memGauge.visibility =
+            visibleIf(preferences.topBarShowMemory && !portrait)
+        binding.topBar.tempGauge.visibility =
+            visibleIf(preferences.topBarShowTemperature && !portrait)
 
         // 分隔线只在前后都有内容时显示，避免出现孤立的分隔线。
         binding.topBar.topDistanceDivider.visibility = visibleIf(showDistance)

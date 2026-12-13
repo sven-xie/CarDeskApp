@@ -97,6 +97,8 @@ class ActionBarUiManager(
     private var dockDivider: View? = null
     private var lastBattery = BatteryStatus()
     private var dockHidden = false
+    /** 上一次应用过的方向；null 表示尚未按方向设置过操作栏默认状态。 */
+    private var lastOrientationPortrait: Boolean? = null
     private val shortcutAppList by lazy { SettingsAppListHelper(activity) }
     private val shortcutAppsPicker by lazy {
         ShortcutAppsPicker(activity, preferences, shortcutAppList) {
@@ -132,6 +134,22 @@ class ActionBarUiManager(
         renderClock(clockFormat.format(Date()))
         renderMediaState()
         shortcutAppList.load()
+        applyOrientationDockState(
+            activity.resources.configuration.orientation ==
+                    Configuration.ORIENTATION_PORTRAIT
+        )
+    }
+
+    /**
+     * 竖屏默认收起左侧操作栏，只保留“恢复显示”按钮；横屏恢复显示。
+     * 用 lastOrientationPortrait 记录已经应用过的方向，避免用户在竖屏
+     * 手动展开操作栏后，每次 onResume / 配置回调又被强制收起。
+     */
+    fun applyOrientationDockState(portrait: Boolean) {
+        if (lastOrientationPortrait == portrait) return
+        lastOrientationPortrait = portrait
+        setDockHidden(portrait)
+        AppLog.logI("ActionBarUiManager 按方向设置操作栏 portrait=$portrait hidden=$portrait")
     }
 
     fun start() {

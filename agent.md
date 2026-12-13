@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.85（三指滑动改为自由跟手）
+> - 文档版本：v2.86（竖屏状态栏 / 操作栏 / 窗口默认尺寸适配）
+>
+> **v2.86 变更记录**：① 竖屏状态栏精简：`TopBarUiManager.applyElementVisibility()` 在竖屏强制隐藏天气、CPU / 内存 / 温度仪表，横屏仍按设置显示；用户设置项不修改，切回横屏自动恢复。② 竖屏操作栏默认收起：`ActionBarUiManager` 新增 `applyOrientationDockState(portrait)`，首次进入竖屏自动隐藏 Dock 并显示左侧恢复按钮，横屏自动恢复显示；记录上次方向，用户在竖屏手动展开后不会被 onResume / 配置回调强制再次收起。③ 竖屏窗口默认尺寸与横屏一致：`WindowBoardView.resolveWindowHeight()` 改为以窗口板“短边”为高度基准（横屏取可用高度、竖屏取可用宽度），默认窗口不再随竖屏更高的可用高度被放大。④ 竖屏内容不足一屏时把整组窗口水平居中（`contentCenterOffset`），窗口垂直方向继续居中；三指触摸命中窗口的坐标反算同步扣除居中偏移。⑤ 实机（T1160 / 1200×1920）验证：竖屏天气与三个性能仪表隐藏、Dock 收起且恢复按钮可见；同一窗口横屏 558×1142，切竖屏后仍为 558×1142，像素宽高完全一致并上下居中；竖屏 Dock 隐藏时不补右侧 Dock 宽度，窗口板使用完整屏幕宽度，默认窗口在内容不足一屏时水平居中。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.85 变更记录**：① 三指滑动窗口板改为完全跟手：保留 `pointerCentroidX` 位移到 `scrollOffset` 的 1:1 映射，松手时直接停在当前 offset，不再执行 `finishPageGesture()` 的整窗吸附 / 翻页动画。② 删除 `pageOffsets()`、`pageSnapAnimator`、`animateScrollTo()`、`pageGestureDirection` 与 `PAGE_SNAP_DURATION_MS`，避免竖屏下松手后自动滚到第一个 / 最后一个窗口使其完全显示。③ 松手后仅恢复窗口阴影，三指引导“已学会”判定、窗口位置持久化与方向切换后“上次触控窗口完整可见”逻辑保持不变。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
