@@ -4,7 +4,7 @@ import android.app.Application
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.log.BuglyCrashReporter
 import com.sven.cardesk.core.privacy.PrivacyConsent
-import com.sven.cardesk.core.system.LandscapeLock
+import com.sven.cardesk.core.system.ScreenRotationSupport
 import com.sven.cardesk.core.theme.ThemeController
 import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.ui.helper.AppForegroundTracker
@@ -27,8 +27,8 @@ class MyApplication : Application() {
         if (PrivacyConsent.isAgreed(this)) {
             BuglyCrashReporter.init(this)
         }
-        // 固定横屏：Manifest 已声明 landscape，这里在系统构建下再锁定设备旋转。
-        LandscapeLock.apply(this)
+        // 恢复平板横竖屏切换：旧版本曾关闭系统自动旋转，这里只做一次性恢复。
+        ScreenRotationSupport.restoreAutoRotation(this)
         ThemeController.applyFixedDarkTheme()
         AppLog.logI("MyApplication 基础初始化完成")
     }

@@ -2,6 +2,7 @@ package com.sven.cardesk.member
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.text.Html
@@ -12,6 +13,7 @@ import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -68,6 +70,7 @@ class MemberPurchaseActivity : AppCompatActivity() {
 
         binding = ActivityMemberPurchaseBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyOrientationLayout()
         isMember = intent.getBooleanExtra(EXTRA_IS_MEMBER, false)
         binding.memberPurchaseTitle.setText(
             if (isMember) R.string.settings_member_renew_title
@@ -417,10 +420,55 @@ class MemberPurchaseActivity : AppCompatActivity() {
         ToastUtils.show(this, messageRes)
     }
 
+    /**
+     * 竖屏时把“会员权益 / 套餐支付”从左右分栏改为上下排列，避免两栏在窄屏下
+     * 被压得过窄；横屏恢复原来的 4:3 左右分栏。
+     */
+    private fun applyOrientationLayout() {
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val content = binding.memberPurchaseContent
+        content.orientation =
+            if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val contentPadding = dp(if (portrait) 16 else 24)
+        content.setPadding(contentPadding, contentPadding, contentPadding, contentPadding)
+
+        val benefits = binding.memberBenefitsScroll
+        val pay = binding.memberPayScroll
+        val benefitsParams = benefits.layoutParams as LinearLayout.LayoutParams
+        val payParams = pay.layoutParams as LinearLayout.LayoutParams
+        if (portrait) {
+            benefitsParams.width = LinearLayout.LayoutParams.MATCH_PARENT
+            benefitsParams.height = 0
+            benefitsParams.weight = 1f
+            payParams.width = LinearLayout.LayoutParams.MATCH_PARENT
+            payParams.height = 0
+            payParams.weight = 1f
+            benefits.setPadding(0, 0, 0, dp(16))
+        } else {
+            benefitsParams.width = 0
+            benefitsParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+            benefitsParams.weight = 4f
+            payParams.width = 0
+            payParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+            payParams.weight = 3f
+            benefits.setPadding(0, 0, dp(24), 0)
+        }
+        benefits.layoutParams = benefitsParams
+        pay.layoutParams = payParams
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientationLayout()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         WeChatAuthManager.clearPayListener()
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val EXTRA_IS_MEMBER = "extra_is_member"

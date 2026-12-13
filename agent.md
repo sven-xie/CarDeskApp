@@ -7,8 +7,10 @@
 > - 当前 Android 工程：`CarDesktopApp/`（Gradle 根工程，`rootProject.name = MyCarDesk`）
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
-> - 目标平台：Android 车机（横屏、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.81（灵动岛动画节奏 / 账号管理弹窗宽度）
+> - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
+> - 文档版本：v2.82（恢复平板横竖屏切换 + 竖屏页面适配）
+>
+> **v2.82 变更记录**：① 恢复平板横竖屏切换：删除 Manifest 中所有 Activity 的 `screenOrientation="landscape"`，移除 `LandscapeLock` 对 Activity / 系统自动旋转的强制锁定，新增 `ScreenRotationSupport` 在升级后一次性恢复 `ACCELEROMETER_ROTATION`；应用不再固定横屏。② 竖屏页面适配：`MainActivity.onConfigurationChanged()` 重新计算状态栏、窗口板和操作栏尺寸，并新增 `AppDrawerController.applyGridColumns()` 按当前屏幕宽度重新计算应用抽屉列数；`SettingsActivity` 竖屏时左侧导航由 180dp 收窄到 148dp、内容区左右留白由 32dp 收窄到 20dp；`MemberPurchaseActivity` 竖屏时把会员权益与套餐支付从左右 4:3 分栏改为上下 1:1 排列，横屏恢复原分栏。③ 各 Activity 继续使用 `configChanges` 处理方向变化，不重建页面；设置页、登录页、反馈页、WebView 等弹性布局保持可滚动，`AppDialogFragment` 在方向变化时重新计算弹窗宽度 / 高度并同步系统栏。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.81 变更记录**：① 灵动岛左侧语音识别 / 思考指示器的动画周期由 1100ms 放慢到 1800ms（`VoiceWaveIndicator.WAVE_DURATION_MS`），声波柱与思考三点的律动更平缓。② 设置页“账号管理”弹窗宽度由 900dp 收窄到 560dp，内容仍完整展示二维码、会员有效期与退出 / 注销操作。③ 验证：`:app:compileDebugKotlin` 通过。
 >
@@ -348,7 +350,7 @@ MyCarDesk 是一款运行在车机上的桌面型系统应用，负责把第三�
 
 ### R1. 车机桌面 APP
 
-- 必须是横屏车机桌面应用，支持开机自启、无状态栏 / 导航栏干扰；按 Home 键进入系统桌面，不接管 HOME。
+- 必须支持平板 / 车机横竖屏切换，支持开机自启、无状态栏 / 导航栏干扰；按 Home 键进入系统桌面，不接管 HOME。
 - 主界面采用 3–5 个 RecyclerView 窗口卡片，每个窗口通过独立虚拟副屏显示一个第三方 APP 的内容，底部 Dock。
 - 窗口始终横向并列，单窗宽高比按 1080:1920，窗口间总间隙 10dp。窗口可以延伸到屏幕外；在窗口区域三指左右滑动可翻页，窗口跟随手指实时移动，松手后自动吸附到相邻窗口。
 - 窗口内 APP 画面必须完整显示所有内容，禁止横向/纵向拉伸、禁止裁剪、禁止整体缩放；同时画面要正常填满窗口内容区。窗口宽度变化时，虚拟屏和 APP 必须按新尺寸重新布局（resize/reflow），不支持 resize 的 APP 由系统重新配置或重建，不得用缩放/裁剪兜底。
@@ -564,7 +566,7 @@ superserver/
   - `launchMode="singleTask"`
   - `excludeFromRecents="true"`
   - `resizeableActivity="true"`
-  - 横屏、沉浸式、保持亮屏（按产品策略）
+  - 跟随所在屏幕方向，沉浸式、保持亮屏（按产品策略）
   - 作为副屏的“空态 / 应用退出后的落点”
 - 启动副屏宿主时使用：
 
@@ -963,7 +965,7 @@ interface DisplayRouter {
 
 ### 8.1 基本布局
 
-- 横屏，基准 1920×1080，兼顾 1280×720 和更高分辨率。
+- 通用基准按 1920×1080 横屏设计，同时必须适配平板竖屏；页面在竖屏下允许分栏改上下、导航收窄或滚动。
 - 全屏沉浸式，隐藏状态栏 / 导航栏；保留安全边距，避免被车机异形屏遮挡。
 - 主界面结构：
   - 顶部：单行标题栏，左侧为 APP 图标与名称，右侧显示天气、日期和时间。
@@ -1287,7 +1289,8 @@ interface DisplayRouter {
 
 ### 11.1 R1 桌面
 
-- [ ] 可正常启动并横屏全屏显示，无系统栏遮挡；不作为 HOME，不拦截系统 Home 键。
+- [ ] 可正常启动并在横屏 / 竖屏下全屏显示，无系统栏遮挡；不作为 HOME，不拦截系统 Home 键。
+- [ ] 平板旋转时桌面、设置页、会员购买页等页面自动适配竖屏布局，应用抽屉列数、导航宽度和分栏方向随方向变化。
 - [ ] 三个应用窗口 / 底部 Dock / 应用抽屉可用，视觉与参考图风格一致。
 - [ ] 空态显示“猜你想要” + 最多 3 个快捷启动 APP；不显示“全部应用”入口；点击空白区域不响应。
 - [ ] 滑动到屏幕外新增的末尾空窗口时，“猜你想要”内容已经就绪，不出现空白；没有可推荐应用时显示“暂无常用应用”。
@@ -1482,7 +1485,7 @@ interface DisplayRouter {
   - `PrivacyConsent` + `AppInitializer`：隐私协议同意前禁止任何 SDK / 插件初始化；Bugly、友盟、微信、车速定位、应用缓存、更新、隐藏 API 统一在同意后初始化；各 SDK 入口带防御性检查。Bugly 由 `BuglyCrashReporter` 统一初始化：首次同意后由 `AppInitializer` 立即注册，后续进程启动在 `MyApplication` 中提前注册，debug 包同样上报（渠道 `_debug`），并开启 Native / ANR / 即时上传。
   - `DisplayUtils`：所有代码 dp/px 转换统一通过该类（MainActivity / ResizableCardRow / ResizeHandle / CylinderGaugeView）。
   - `ToastUtils`：全局文本提示统一入口，顶部显示、18sp 大字、圆角深色背景；多条提示排队依次显示，相同内容取消上一条并重新计时。
-  - `MainActivity`：系统应用入口、沉浸式横屏、三个应用窗口、底部 Dock、应用抽屉、搜索；不注册 HOME。
+  - `MainActivity`：系统应用入口、沉浸式全屏（横竖屏自适应）、三个应用窗口、底部 Dock、应用抽屉、搜索；不注册 HOME。
   - `ResizableCardRow` / `ResizeHandle`：三窗口左右拖拽调宽、宽度比例持久化。
   - `AppWindowHostView`：每个窗口一个 `VirtualDisplay` + `TextureView`，启动应用、随窗口 resize、触控注入、应用包名恢复。
   - `HiddenApiAccess`：集中申请输入注入所需 hidden API 豁免；系统构建仍建议配置 hiddenapi 白名单。

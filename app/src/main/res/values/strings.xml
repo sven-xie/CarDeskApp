@@ -91,7 +91,7 @@
     <string name="permission_post_notifications_title">通知</string>
     <string name="permission_post_notifications_reason">用于显示语音助手、离线语音包下载和系统更新的运行通知。</string>
     <string name="permission_write_settings_title">修改系统设置</string>
-    <string name="permission_write_settings_reason">用于固定车机横屏，避免平板旋转或系统自动旋转导致桌面布局错乱。</string>
+    <string name="permission_write_settings_reason">用于恢复平板自动旋转设置，支持桌面与各页面横竖屏切换。</string>
     <string name="permission_overlay_title">悬浮窗</string>
     <string name="permission_overlay_reason">用于在其他应用上显示返回首页悬浮球和语音助手灵动岛。</string>
     <string name="permission_notification_title">通知使用权</string>

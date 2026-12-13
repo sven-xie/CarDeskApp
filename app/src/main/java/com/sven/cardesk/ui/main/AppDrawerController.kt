@@ -44,13 +44,20 @@ class AppDrawerController(
 
     fun setup() {
         appAdapter = AppAdapter { app -> launchApp(app) }
-        val spanCount = (activity.resources.configuration.screenWidthDp / 130).coerceIn(4, 8)
-        binding.appGrid.layoutManager = GridLayoutManager(activity, spanCount)
+        applyGridColumns()
         binding.appGrid.adapter = appAdapter
 
         binding.appDrawerClose.setOnClickListener { close() }
         binding.appDrawer.setOnClickListener { close() }
         binding.appSearch.doAfterTextChanged { filterApps(it?.toString().orEmpty()) }
+    }
+
+    /** 横竖屏切换后按新的可用宽度重新计算应用网格列数。 */
+    fun applyGridColumns() {
+        val spanCount = (activity.resources.configuration.screenWidthDp / 130).coerceIn(4, 8)
+        val manager = binding.appGrid.layoutManager as? GridLayoutManager
+        if (manager?.spanCount == spanCount) return
+        binding.appGrid.layoutManager = GridLayoutManager(activity, spanCount)
     }
 
     fun open() {

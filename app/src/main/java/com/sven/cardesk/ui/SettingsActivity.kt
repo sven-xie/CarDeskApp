@@ -1,5 +1,6 @@
 package com.sven.cardesk.ui
 
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
@@ -76,6 +77,7 @@ class SettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         preferences = DesktopPreferences(this)
+        applyOrientationLayout()
         AnalyticsTracker.track("settings_open")
 
         binding.settingsSidebar.settingsToolbar.setOnClickListener {
@@ -206,6 +208,33 @@ class SettingsActivity : AppCompatActivity() {
         allSectionsInflated = true
     }
 
+    /**
+     * 横竖屏切换时收窄左侧导航、减小内容区左右留白，避免竖屏下正文过窄。
+     * SettingsActivity 声明了 orientation / screenSize configChanges，不会重建，
+     * 因此这里主动按当前方向重新设置尺寸。
+     */
+    private fun applyOrientationLayout() {
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val sidebarWidth = dp(if (portrait) 148 else 180)
+        binding.settingsSidebar.root.layoutParams =
+            binding.settingsSidebar.root.layoutParams.apply {
+                width = sidebarWidth
+            }
+        val horizontalPadding = dp(if (portrait) 20 else 32)
+        binding.settingsContent.setPadding(
+            horizontalPadding,
+            dp(14),
+            horizontalPadding,
+            dp(36)
+        )
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!privacyReady) return
+        applyOrientationLayout()
+    }
+
     override fun onStart() {
         super.onStart()
         EventBus.getDefault().register(this)
@@ -242,4 +271,7 @@ class SettingsActivity : AppCompatActivity() {
         if (!privacyReady) return
         if (::appearanceSectionBinding.isInitialized) appearanceHelper.onPause()
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }

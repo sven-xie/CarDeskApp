@@ -48,6 +48,7 @@
         android:background="@color/divider" />
 
     <LinearLayout
+        android:id="@+id/memberPurchaseContent"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -55,6 +56,7 @@
         android:padding="24dp">
 
         <ScrollView
+            android:id="@+id/memberBenefitsScroll"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="4"
@@ -114,6 +116,7 @@
         </ScrollView>
 
         <ScrollView
+            android:id="@+id/memberPayScroll"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="3"

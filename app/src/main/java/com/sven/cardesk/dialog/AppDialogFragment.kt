@@ -2,6 +2,7 @@ package com.sven.cardesk.dialog
 
 import android.app.Dialog
 import android.content.DialogInterface
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -101,6 +102,17 @@ class AppDialogFragment : DialogFragment() {
         }
         // 全屏窗口下点击外部由根布局处理，避免系统默认的 outside 判定失效。
         dialog?.setCanceledOnTouchOutside(false)
+        syncSystemBarsWithHost()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (_binding == null) return
+        val args = requireArguments()
+        applySize(
+            widthDp = args.getInt(ARG_WIDTH_DP, 0),
+            heightDp = args.getInt(ARG_HEIGHT_DP, 0)
+        )
         syncSystemBarsWithHost()
     }
 

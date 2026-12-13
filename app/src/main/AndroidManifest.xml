@@ -85,7 +85,7 @@
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
-    <!-- 固定横屏：写入 Settings.System 的 accelerometer_rotation / user_rotation。
+    <!-- 横竖屏适配：升级后一次性恢复 Settings.System.ACCELEROMETER_ROTATION。
          platform 签名构建会自动授予该 signature|preinstalled 权限；dev 构建无权限时降级。 -->
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
@@ -126,8 +126,7 @@
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -142,53 +141,45 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.SettingsActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".member.MemberPurchaseActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.WebViewActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
-            android:exported="false"
-            android:screenOrientation="landscape" />
+            android:exported="false" />
 
         <activity
             android:name=".ui.FeedbackActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".account.LoginActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
-            android:exported="false"
-            android:screenOrientation="landscape" />
+            android:exported="false" />
 
         <activity
             android:name=".account.LoginQrActivity"
             android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
-            android:exported="false"
-            android:screenOrientation="landscape" />
+            android:exported="false" />
 
         <activity
             android:name=".wxapi.WXEntryActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape"
             android:theme="@style/Theme.MyCarDesk.Translucent" />
 
         <activity
@@ -197,8 +188,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:screenOrientation="landscape" />
+            android:resizeableActivity="true" />
 
         <receiver
             android:name=".update.UpdateInstallReceiver"
