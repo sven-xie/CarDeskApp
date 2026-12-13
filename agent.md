@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.84（横竖屏窗口宽高比保持 + 上次触控窗口完整可见）
+> - 文档版本：v2.85（三指滑动改为自由跟手）
+>
+> **v2.85 变更记录**：① 三指滑动窗口板改为完全跟手：保留 `pointerCentroidX` 位移到 `scrollOffset` 的 1:1 映射，松手时直接停在当前 offset，不再执行 `finishPageGesture()` 的整窗吸附 / 翻页动画。② 删除 `pageOffsets()`、`pageSnapAnimator`、`animateScrollTo()`、`pageGestureDirection` 与 `PAGE_SNAP_DURATION_MS`，避免竖屏下松手后自动滚到第一个 / 最后一个窗口使其完全显示。③ 松手后仅恢复窗口阴影，三指引导“已学会”判定、窗口位置持久化与方向切换后“上次触控窗口完整可见”逻辑保持不变。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.84 变更记录**：① 横竖屏切换保持窗口宽高比：`WindowBoardView.onSizeChanged()` 在检测到方向变化时，按上一布局的实际窗口像素宽度 ×（新窗口高度 / 旧窗口高度）换算每张卡片的 `ratios`，再反算回新方向的比例域，非默认宽度 / 已拖拽宽度窗口不再在竖屏被压窄或在横屏被拉宽。换算后的比例通过新增 `onAspectRatiosChanged` 只写入 `cardRatios`，不覆盖按 APP 包名缓存的宽度；空窗口仍按新方向默认 0.45 比例。② 旋转后上次触控窗口完整可见：`WindowBoardView.dispatchTouchEvent()` 记录 ACTION_DOWN 命中的窗口 index，方向切换时把它写入 `pendingVisibleWindow`，下一次布局按新窗口宽度自动调整 `scrollOffset`，保证该窗口完整落在可视区域内（宽度超过整个可视区域的极端卡片仍按左边界对齐）。③ 实机（T1160 / 1200×1920）验证：横屏窗口约 559×1142（比例 0.49），切竖屏后约 905×1844（比例仍约 0.49），再切回横屏恢复 0.31 的宽度比例并持久化；`card_ratios` 中空窗口比例按当前方向更新。3 个窗口时触摸第 2 个 TikTok 窗口后切竖屏，第 2 个窗口完整可见、第 1 个窗口只露出左侧一部分，确认“上次触控窗口完整可见”生效。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

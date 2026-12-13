@@ -18,7 +18,6 @@ import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -96,8 +95,6 @@ class WindowBoardView @JvmOverloads constructor(
     private var pageGestureStartX = 0f
     private var pageGestureStartOffset = 0
     private var pageGesturePointerCount = 0
-    private var pageGestureDirection = 0
-    private var pageSnapAnimator: ValueAnimator? = null
     private var pendingVisibleWindow: Int? = null
     private var pendingGuideIndex: Int? = null
     private var threeFingerScrollReported = false
@@ -174,23 +171,6 @@ class WindowBoardView @JvmOverloads constructor(
         return (contentEnd - viewportWidth()).coerceAtLeast(0)
     }
 
-    private fun pageOffsets(): IntArray {
-        if (pageStarts.isEmpty()) return IntArray(0)
-        val availableWidth = viewportWidth()
-        val maxOffset = maxScrollOffset()
-        val offsets = mutableListOf(0)
-        var offset = 0
-        while (offset < maxOffset) {
-            // 将每页吸附到下一个窗口，避免左边缘被截掉一半。
-            val next = pageStarts.firstOrNull { it >= offset + availableWidth } ?: maxOffset
-            val target = next.coerceAtMost(maxOffset)
-            if (target <= offset) break
-            offsets.add(target)
-            offset = target
-        }
-        return offsets.toIntArray()
-    }
-
     private fun canPage(): Boolean =
         fullscreenIndex == null && pageStarts.isNotEmpty() && maxScrollOffset() > 0
 
@@ -206,14 +186,11 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun beginPageGesture(event: MotionEvent) {
-        pageSnapAnimator?.cancel()
-        pageSnapAnimator = null
         pageGestureActive = true
         threeFingerScrollReported = false
         pageGestureStartX = pointerCentroidX(event)
         pageGestureStartOffset = scrollOffset
         pageGesturePointerCount = event.pointerCount
-        pageGestureDirection = 0
         deferWindowShadows()
     }
 
@@ -240,9 +217,6 @@ class WindowBoardView @JvmOverloads constructor(
                 }
                 val centroid = pointerCentroidX(event)
                 val drag = pageGestureStartX - centroid
-                if (abs(drag) > dp(6)) {
-                    pageGestureDirection = if (drag > 0f) 1 else -1
-                }
                 val target =
                     (pageGestureStartOffset - (centroid - pageGestureStartX))
                         .roundToInt()
@@ -274,47 +248,10 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun finishPageGesture() {
         pageGestureActive = false
-        val offsets = pageOffsets()
-        val target = when {
-            pageGestureDirection > 0 ->
-                offsets.firstOrNull { it > scrollOffset + 1 } ?: maxScrollOffset()
-
-            pageGestureDirection < 0 ->
-                offsets.lastOrNull { it < scrollOffset - 1 } ?: 0
-
-            else -> offsets.minByOrNull { abs(it - scrollOffset) } ?: 0
-        }
-        pageGestureDirection = 0
-        animateScrollTo(target.coerceIn(0, maxScrollOffset()))
-    }
-
-    private fun animateScrollTo(target: Int) {
-        pageSnapAnimator?.cancel()
-        if (target == scrollOffset) {
-
-            return
-        }
+        // 三指滑动不再按整窗吸附：松手时窗口板停在手指当前对应的位置，
+        // 竖屏下也不会自动把第一个 / 最后一个窗口强行滚成完全可见。
+        AppLog.logI("WindowBoardView 三指滑动结束 offset=$scrollOffset")
         deferWindowShadows()
-        val start = scrollOffset
-        pageSnapAnimator = ValueAnimator.ofInt(start, target).apply {
-            duration = PAGE_SNAP_DURATION_MS
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animator ->
-                scrollOffset = animator.animatedValue as Int
-                recycler.requestLayout()
-
-                deferWindowShadows()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (pageSnapAnimator === animation) {
-                        pageSnapAnimator = null
-                        AppLog.logI("WindowBoardView 翻页吸附完成 offset=$scrollOffset")
-                    }
-                }
-            })
-            start()
-        }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -603,8 +540,6 @@ class WindowBoardView @JvmOverloads constructor(
 
     fun setFullscreen(index: Int?) {
         cancelThreeFingerSwipeDemo(restore = true)
-        pageSnapAnimator?.cancel()
-        pageSnapAnimator = null
         pageGestureActive = false
         fullscreenIndex = index?.takeIf { it in items.indices }
         AppLog.logI("WindowBoardView 设置全屏窗口 index=$fullscreenIndex")
@@ -748,9 +683,6 @@ class WindowBoardView @JvmOverloads constructor(
                     "size=${swipeDemoIcon.width}x${swipeDemoIcon.height} " +
                     "index=${indexOfChild(swipeDemoIcon)}"
         )
-
-        pageSnapAnimator?.cancel()
-        pageSnapAnimator = null
 
         val animator = ValueAnimator.ofFloat(0f, 1f, 1f, 0f).apply {
             duration = THREE_FINGER_DEMO_DURATION_MS
@@ -1627,7 +1559,6 @@ class WindowBoardView @JvmOverloads constructor(
         const val MIN_WINDOWS = 3
         const val MIN_HORIZONTAL_WINDOW_WIDTH_DP = 260
         const val PAGE_SHADOW_DELAY_MS = 200L
-        const val PAGE_SNAP_DURATION_MS = 220L
         const val THREE_FINGER_DEMO_DURATION_MS = 2400L
         const val SHADOW_STEPS = 6
         const val SHADOW_ALPHA = 9
