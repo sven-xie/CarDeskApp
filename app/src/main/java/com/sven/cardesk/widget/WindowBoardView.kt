@@ -69,6 +69,8 @@ class WindowBoardView @JvmOverloads constructor(
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
     private var windowHeightRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
+    /** 竖屏单独的高度比例；0 表示保持横屏窗口大小（自动）。 */
+    private var portraitWindowHeightRatio = 0f
     private var windowShadowsEnabled = false
     private var windowShadowsSuspended = false
     private val showWindowShadowsRunnable = Runnable {
@@ -162,6 +164,10 @@ class WindowBoardView @JvmOverloads constructor(
     /** 竖屏内容不足一屏时，窗口组整体水平居中的偏移量。 */
     private var contentCenterOffset = 0
 
+    /** 记录 Dock 隐藏状态与宽度，方向变化时用新尺寸重新计算右侧内边距。 */
+    private var sidebarInsetHidden = false
+    private var sidebarInsetWidth = 0
+
     val windowBindings: List<WindowAppBinding>
         get() = items.map { it.binding }
 
@@ -187,13 +193,24 @@ class WindowBoardView @JvmOverloads constructor(
      */
     private fun resolveWindowHeight(availableWidth: Int, availableHeight: Int): Int {
         val portrait = availableHeight > availableWidth
-        val base = if (portrait && portraitBaseWindowHeight > 0) {
-            // 从横屏切过来：严格沿用横屏的实际窗口高度。
-            portraitBaseWindowHeight
-        } else {
-            minOf(availableWidth, availableHeight).coerceAtLeast(1)
+        if (portrait) {
+            if (portraitWindowHeightRatio > 0f) {
+                // 竖屏单独设置过高度：100% 表示填满剩余屏幕高度。
+                return (availableHeight * portraitWindowHeightRatio)
+                    .roundToInt()
+                    .coerceIn(1, availableHeight)
+            }
+            val base = if (portraitBaseWindowHeight > 0) {
+                // 默认保持横屏实际窗口高度。
+                portraitBaseWindowHeight
+            } else {
+                minOf(availableWidth, availableHeight).coerceAtLeast(1)
+            }
+            return (base * windowHeightRatio)
+                .roundToInt()
+                .coerceIn(1, availableHeight)
         }
-        return (base * windowHeightRatio)
+        return (availableHeight * windowHeightRatio)
             .roundToInt()
             .coerceIn(1, availableHeight)
     }
@@ -308,26 +325,102 @@ class WindowBoardView @JvmOverloads constructor(
         get() = ratios.copyOf()
 
     /**
-     * 当前所有窗口高度占窗口板可用高度的比例（0.45–1.0）。
+     * 当前横屏窗口高度比例（0.45–1.0）。
      * 窗口宽度会按同一比例缩放，保持横竖宽高比不变。
      */
     val currentWindowHeightRatio: Float
         get() = windowHeightRatio
 
+    /** 竖屏单独缓存的高度比例；0 表示保持横屏窗口大小。 */
+    val currentPortraitWindowHeightRatio: Float
+        get() = portraitWindowHeightRatio
+
+    /** 当前方向下窗口高度占可用高度的实际比例；用于高度滑杆初始值。 */
+    val currentEffectiveWindowHeightRatio: Float
+        get() {
+            val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
+                .coerceAtLeast(1)
+            val availableHeight = (height - recycler.paddingTop - recycler.paddingBottom)
+                .coerceAtLeast(1)
+            return resolveWindowHeight(availableWidth, availableHeight).toFloat() /
+                    availableHeight.toFloat()
+        }
+
     /**
-     * 设置所有窗口的高度比例。改变后窗口宽高一起缩放并垂直居中，
-     * 因此第一屏可以显示更多窗口；调用方负责持久化。
+     * 同时设置横屏 / 竖屏高度比例；竖屏传 0 表示自动保持横屏窗口大小。
+     * 调用方负责持久化。
      */
-    fun setWindowHeightRatio(ratio: Float) {
-        val target = ratio.coerceIn(
+    fun setWindowHeightRatios(landscapeRatio: Float, portraitRatio: Float) {
+        val targetLandscape = landscapeRatio.coerceIn(
             WindowLayoutSpec.MIN_HEIGHT_RATIO,
             WindowLayoutSpec.MAX_HEIGHT_RATIO
         )
-        if (abs(windowHeightRatio - target) < 0.0001f) return
-        windowHeightRatio = target
+        val targetPortrait = if (portraitRatio <= 0f) {
+            0f
+        } else {
+            portraitRatio.coerceIn(
+                WindowLayoutSpec.MIN_HEIGHT_RATIO,
+                WindowLayoutSpec.MAX_HEIGHT_RATIO
+            )
+        }
+        if (abs(windowHeightRatio - targetLandscape) < 0.0001f &&
+            abs(portraitWindowHeightRatio - targetPortrait) < 0.0001f
+        ) {
+            return
+        }
+        windowHeightRatio = targetLandscape
+        portraitWindowHeightRatio = targetPortrait
         applyDefaultRatioToEmptyWindow()
         recycler.requestLayout()
         recycler.invalidateItemDecorations()
+    }
+
+    /** 兼容旧调用：只更新横屏比例。 */
+    fun setWindowHeightRatio(ratio: Float) {
+        setWindowHeightRatios(ratio, portraitWindowHeightRatio)
+    }
+
+    /** 按当前方向设置高度比例：横屏写横屏比例，竖屏写竖屏比例。 */
+    fun setCurrentWindowHeightRatio(ratio: Float) {
+        if (height > width) {
+            setPortraitWindowHeightRatio(ratio)
+        } else {
+            setWindowHeightRatio(ratio)
+        }
+    }
+
+    /**
+     * 竖屏单独设置高度比例。窗口高度变化后按相同倍数缩放显式宽度比例，
+     * 保证窗口宽高比不变；0 表示恢复为“保持横屏窗口大小”的自动模式。
+     */
+    private fun setPortraitWindowHeightRatio(ratio: Float) {
+        val target = if (ratio <= 0f) {
+            0f
+        } else {
+            ratio.coerceIn(
+                WindowLayoutSpec.MIN_HEIGHT_RATIO,
+                WindowLayoutSpec.MAX_HEIGHT_RATIO
+            )
+        }
+        if (abs(portraitWindowHeightRatio - target) < 0.0001f) return
+        val oldWindowHeight = lastLaidOutWindowHeight
+        portraitWindowHeightRatio = target
+        val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
+            .coerceAtLeast(1)
+        val availableHeight = (height - recycler.paddingTop - recycler.paddingBottom)
+            .coerceAtLeast(1)
+        val newWindowHeight = resolveWindowHeight(availableWidth, availableHeight)
+        val widthsChanged = scaleExplicitRatiosToWindowHeight(
+            oldWindowHeight,
+            newWindowHeight,
+            availableWidth
+        )
+        applyDefaultRatioToEmptyWindow()
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+        if (widthsChanged) {
+            onAspectRatiosChanged?.invoke(ratios.copyOf())
+        }
     }
 
     fun windowRatioAt(index: Int): Float? = ratios.getOrNull(index)
@@ -585,18 +678,43 @@ class WindowBoardView @JvmOverloads constructor(
      * 让窗口只整体左移、尺寸保持不变，避免虚拟屏 resize 造成闪动。
      */
     fun applySidebarInset(hidden: Boolean, sidebarWidthPx: Int) {
+        sidebarInsetHidden = hidden
+        sidebarInsetWidth = sidebarWidthPx.coerceAtLeast(0)
+        applySidebarInsetPadding()
+    }
+
+    /**
+     * 按当前方向重新计算右侧内边距：
+     * - 横屏隐藏 Dock：补一个 Dock 宽度，让窗口整体左移但尺寸不变；
+     * - 竖屏隐藏 Dock：不补宽度，窗口板使用完整屏幕宽度，便于默认窗口居中。
+     */
+    private fun applySidebarInsetPadding(
+        viewWidth: Int = width,
+        viewHeight: Int = height
+    ) {
         val basePadding = dp(4)
-        // 竖屏时 Dock 默认隐藏，右侧不需要再补 Dock 宽度：让窗口板使用完整
-        // 屏幕宽度，默认窗口才能真正水平居中。横屏隐藏 Dock 时仍保留右内边距，
-        // 让窗口整体左移但尺寸不变。
-        val rightPadding = if (hidden && height <= width) {
-            basePadding + sidebarWidthPx.coerceAtLeast(0)
-        } else {
-            basePadding
+        val portrait = viewHeight > viewWidth
+        val (leftPadding, rightPadding) = when {
+            !sidebarInsetHidden -> basePadding to basePadding
+            portrait -> {
+                // 竖屏隐藏 Dock：把 Dock 宽度平均分到左右内边距，可用宽度与
+                // Dock 显示时完全一致，窗口尺寸不发生 resize，只整体居中移动。
+                val half = sidebarInsetWidth / 2
+                (basePadding + half) to (basePadding + sidebarInsetWidth - half)
+            }
+
+            else -> {
+                // 横屏隐藏 Dock：内容整体左移，窗口尺寸保持不变。
+                basePadding to (basePadding + sidebarInsetWidth)
+            }
         }
-        if (recycler.paddingRight == rightPadding) return
+        if (recycler.paddingLeft == leftPadding &&
+            recycler.paddingRight == rightPadding
+        ) {
+            return
+        }
         recycler.setPadding(
-            recycler.paddingLeft,
+            leftPadding,
             recycler.paddingTop,
             rightPadding,
             recycler.paddingBottom
@@ -803,6 +921,9 @@ class WindowBoardView @JvmOverloads constructor(
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        // 先按新方向刷新 Dock 隐藏时的右侧内边距，确保下面的宽高比换算使用
+        // 与即将进行的布局完全一致的可用宽度，避免每次旋转宽度被累加放大。
+        applySidebarInsetPadding(width, height)
         var aspectRatiosChanged = false
         if (oldWidth > 0 && oldHeight > 0 && width > 0 && height > 0) {
             val wasLandscape = oldWidth > oldHeight
@@ -843,18 +964,35 @@ class WindowBoardView @JvmOverloads constructor(
      * @return 是否真的修改了 ratios。
      */
     private fun preserveAspectRatiosAfterOrientationChange(width: Int, height: Int): Boolean {
-        val count = items.size
-        if (count <= 0 || lastLaidOutWindowHeight <= 0) return false
-        if (!hasExplicitRatios()) return false
-        if (pageWidths.size != count) return false
         val availableHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
         val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
             .coerceAtLeast(1)
         val windowHeight = resolveWindowHeight(availableWidth, availableHeight)
-        if (windowHeight <= 0) return false
-        val scale = windowHeight.toFloat() / lastLaidOutWindowHeight.toFloat()
+        return scaleExplicitRatiosToWindowHeight(
+            lastLaidOutWindowHeight,
+            windowHeight,
+            availableWidth
+        )
+    }
+
+    /**
+     * 窗口高度变化时按“新高度 / 旧高度”缩放显式宽度比例，保持宽高比。
+     * ratios 的定义域仍是 availableWidth × 横屏 heightRatio，与布局宽度公式一致。
+     *
+     * @return 是否真的修改了 ratios。
+     */
+    private fun scaleExplicitRatiosToWindowHeight(
+        oldWindowHeight: Int,
+        newWindowHeight: Int,
+        availableWidth: Int
+    ): Boolean {
+        val count = items.size
+        if (count <= 0 || oldWindowHeight <= 0 || newWindowHeight <= 0) return false
+        if (!hasExplicitRatios()) return false
+        if (pageWidths.size != count) return false
         val ratioDomain = availableWidth * windowHeightRatio
         if (ratioDomain <= 0f) return false
+        val scale = newWindowHeight.toFloat() / oldWindowHeight.toFloat()
 
         val updated = FloatArray(count) { index ->
             ratios.getOrElse(index) { 1f / count }.coerceAtLeast(0.02f)

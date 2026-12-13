@@ -8,7 +8,11 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.86（竖屏状态栏 / 操作栏 / 窗口默认尺寸适配）
+> - 文档版本：v2.88（竖屏 Dock 收放/高度调节不重载窗口，进入竖屏强制收起操作栏）
+>
+> **v2.88 变更记录**：① 竖屏每次进入都强制收起操作栏：`ActionBarUiManager.applyOrientationDockState()` 在 `portrait=true` 时固定 `setDockHidden(true)`；横屏仍恢复该方向上次的隐藏状态。② 竖屏 Dock 收放不再改变窗口尺寸：`WindowBoardView.applySidebarInsetPadding()` 在隐藏 Dock 时把 Dock 宽度平均分到左右内边距，可用宽度与显示 Dock 时一致，窗口只整体移动 / 居中，不触发 `VirtualDisplay.resize`。实测同一窗口在 Dock 显示 / 隐藏前后均为 `712×1597`。③ 高度调节不再进入白屏 / 图标遮罩过渡：`WindowUiManager.showWindowHeightAdjust()` 移除 `beginWindowResizeTransition()` / `finishWindowResizeTransition()`，窗口内容保持可见，只改变显示尺寸。④ `WindowDisplayController.resizeVirtualDisplay()` 增加取整容差（4px 且不超过旧宽度 1.5%），高度滑杆过程中窗口比例取整产生的微小差异不再调用 `VirtualDisplay.resize`；实测竖屏高度从 61% 调到 89%，虚拟屏仍保持 `1069×2400` / `1073×2400`，无 resize / 重载日志。⑤ 实机验证：竖屏手动显示 Dock 后切横屏再切回竖屏，Dock 重新强制隐藏、恢复按钮显示；高度调节期间窗口内容不再闪白或重新加载。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.87 变更记录**：① 操作栏隐藏状态按方向分别记忆：`ActionBarUiManager` 维护 `dockHiddenByOrientation`，横屏隐藏后切竖屏、再切回横屏仍保持横屏隐藏；用户在任一方向手动展开 / 收起也会更新该方向的状态。② 修复反复横竖屏切换窗口越来越宽：`WindowBoardView.onSizeChanged()` 先按新方向刷新 Dock 隐藏时的右侧内边距，再做宽高比换算，避免用旋转前旧 padding 算完比例、旋转后又按新宽度布局造成每次累加放大；实测连续两轮旋转窗口保持 `509×1142` / `558×1142` 不变。③ 竖屏窗口高度独立缓存：`DesktopPreferences` 新增 `portraitWindowHeightRatio`（0 表示自动保持横屏窗口大小），`WindowBoardView.resolveWindowHeight()` 竖屏优先使用该比例，100% 即填满剩余屏幕高度；横屏的 `windowHeightRatio` 不覆盖。高度弹窗按当前方向显示实际比例并写入对应缓存，取消时恢复两个方向的配置。④ 横屏切竖屏时记录横屏实际窗口高度作为“自动”基准，因此默认竖屏窗口仍与横屏像素大小一致。⑤ 实机（T1160 / 1200×1920）验证：横屏隐藏操作栏→竖屏→回横屏仍隐藏；连续旋转窗口尺寸稳定；竖屏高度滑杆从默认约 61% 调到 100% 后窗口约 826×1853，竖屏缓存 `0.995`，横屏缓存仍为 `1.0`。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.86 变更记录**：① 竖屏状态栏精简：`TopBarUiManager.applyElementVisibility()` 在竖屏强制隐藏天气、CPU / 内存 / 温度仪表，横屏仍按设置显示；用户设置项不修改，切回横屏自动恢复。② 竖屏操作栏默认收起：`ActionBarUiManager` 新增 `applyOrientationDockState(portrait)`，首次进入竖屏自动隐藏 Dock 并显示左侧恢复按钮，横屏自动恢复显示；记录上次方向，用户在竖屏手动展开后不会被 onResume / 配置回调强制再次收起。③ 竖屏窗口默认尺寸与横屏一致：`WindowBoardView.resolveWindowHeight()` 改为以窗口板“短边”为高度基准（横屏取可用高度、竖屏取可用宽度），默认窗口不再随竖屏更高的可用高度被放大。④ 竖屏内容不足一屏时把整组窗口水平居中（`contentCenterOffset`），窗口垂直方向继续居中；三指触摸命中窗口的坐标反算同步扣除居中偏移。⑤ 实机（T1160 / 1200×1920）验证：竖屏天气与三个性能仪表隐藏、Dock 收起且恢复按钮可见；同一窗口横屏 558×1142，切竖屏后仍为 558×1142，像素宽高完全一致并上下居中；竖屏 Dock 隐藏时不补右侧 Dock 宽度，窗口板使用完整屏幕宽度，默认窗口在内容不足一屏时水平居中。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

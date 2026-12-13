@@ -30,6 +30,7 @@ import com.sven.cardesk.widget.WindowGlRenderer
 import com.sven.cardesk.widget.WindowImeInputOverlay
 import com.sven.cardesk.widget.WindowRenderMapping
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -799,7 +800,14 @@ class WindowDisplayController(
         if (targetWidth <= 0 || targetHeight <= 0) return
         val oldWidth = displayWidth
         val oldHeight = displayHeight
-        val changed = targetWidth != oldWidth || targetHeight != oldHeight
+        // 高度滑杆 / Dock 收放时窗口尺寸会有 1~2px 的取整抖动；这种微小变化
+        // 不调用 VirtualDisplay.resize，避免目标 APP 反复重排、看起来像重新加载。
+        val resizeTolerance = maxOf(
+            DISPLAY_RESIZE_TOLERANCE_PX,
+            (oldWidth * DISPLAY_RESIZE_TOLERANCE_RATIO).toInt()
+        )
+        val changed = abs(targetWidth - oldWidth) > resizeTolerance ||
+                abs(targetHeight - oldHeight) > resizeTolerance
         virtualDisplayDensity = PHONE_DENSITY_DPI
 
         if (changed) {
@@ -1263,6 +1271,12 @@ class WindowDisplayController(
 
         /** resize 虚拟屏后等待系统稳定逻辑尺寸 / rotation 的时间。 */
         const val RESIZE_SETTLE_MS = 250L
+
+        /** 虚拟屏尺寸变化小于该像素数时视为取整抖动，不触发 VirtualDisplay.resize。 */
+        const val DISPLAY_RESIZE_TOLERANCE_PX = 4
+
+        /** 相对容差：高度调节时窗口比例取整可能漂移不到 1%，不触发虚拟屏 resize。 */
+        const val DISPLAY_RESIZE_TOLERANCE_RATIO = 0.015f
 
         /** 应用启动中重试读取 displayInfo 的间隔。 */
         const val ORIENTATION_RETRY_MS = 300L

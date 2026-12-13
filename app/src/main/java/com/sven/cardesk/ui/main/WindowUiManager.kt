@@ -1,6 +1,7 @@
 package com.sven.cardesk.ui.main
 
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -22,7 +23,6 @@ import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.widget.WindowHeightPopup
-import com.sven.cardesk.widget.WindowLayoutSpec
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -58,7 +58,6 @@ class WindowUiManager(
     private var pendingInitialRestore = false
     private var pendingLaunch: Pair<Int, AppInfo>? = null
     private var heightPopup: WindowHeightPopup? = null
-    private var heightAdjustOriginalRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
 
     private val binderListener = object : MySuperServerClient.ConnectionListener {
         override fun onConnected() {
@@ -120,7 +119,10 @@ class WindowUiManager(
 
         binderConnected = MySuperServerClient.isConnected()
         restoringWindows = true
-        board.setWindowHeightRatio(preferences.windowHeightRatio)
+        board.setWindowHeightRatios(
+            preferences.windowHeightRatio,
+            preferences.portraitWindowHeightRatio
+        )
         board.configure(
             preferences.windowCount,
             preferences.cardRatios,
@@ -227,7 +229,10 @@ class WindowUiManager(
     }
 
     fun applyConfiguration() {
-        board.setWindowHeightRatio(preferences.windowHeightRatio)
+        board.setWindowHeightRatios(
+            preferences.windowHeightRatio,
+            preferences.portraitWindowHeightRatio
+        )
         val count = preferences.windowCount
         // 只在配置数量与当前窗口数、窗口板容量都不一致时才重建窗口板。
         // 关闭窗口后 maxWindowCount 可能暂时大于实际窗口数，而 windowCount 又
@@ -266,25 +271,32 @@ class WindowUiManager(
     fun showWindowHeightAdjust() {
         if (heightPopup != null) return
         board.cancelThreeFingerSwipeDemo(restore = true)
-        heightAdjustOriginalRatio = board.currentWindowHeightRatio
-        beginWindowResizeTransition()
+        val portrait = activity.resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+        val originalRatio = board.currentEffectiveWindowHeightRatio
         val popup = WindowHeightPopup(
             context = activity,
-            initialRatio = heightAdjustOriginalRatio,
-            onPreview = { ratio -> board.setWindowHeightRatio(ratio) },
+            initialRatio = originalRatio,
+            onPreview = { ratio -> board.setCurrentWindowHeightRatio(ratio) },
             onConfirm = { ratio ->
-                board.setWindowHeightRatio(ratio)
-                preferences.windowHeightRatio = ratio
-                finishWindowResizeTransition()
+                board.setCurrentWindowHeightRatio(ratio)
+                if (portrait) {
+                    preferences.portraitWindowHeightRatio = ratio
+                } else {
+                    preferences.windowHeightRatio = ratio
+                }
                 AppLog.logI(
-                    "WindowUiManager 确认窗口高度=${(ratio * 100f).toInt()}%"
+                    "WindowUiManager 确认${if (portrait) "竖屏" else "横屏"}" +
+                            "窗口高度=${(ratio * 100f).toInt()}%"
                 )
             },
             onCancel = {
-                board.setWindowHeightRatio(heightAdjustOriginalRatio)
-                finishWindowResizeTransition()
+                board.setWindowHeightRatios(
+                    preferences.windowHeightRatio,
+                    preferences.portraitWindowHeightRatio
+                )
                 AppLog.logI(
-                    "WindowUiManager 取消窗口高度调节，恢复=${(heightAdjustOriginalRatio * 100f).toInt()}%"
+                    "WindowUiManager 取消窗口高度调节，恢复=${(originalRatio * 100f).toInt()}%"
                 )
             },
             onDismissed = { heightPopup = null }

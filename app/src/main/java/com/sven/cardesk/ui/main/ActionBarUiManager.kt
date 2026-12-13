@@ -99,6 +99,11 @@ class ActionBarUiManager(
     private var dockHidden = false
     /** 上一次应用过的方向；null 表示尚未按方向设置过操作栏默认状态。 */
     private var lastOrientationPortrait: Boolean? = null
+    /** 横屏 / 竖屏各自记住操作栏是否隐藏，来回旋转时恢复该方向的状态。 */
+    private val dockHiddenByOrientation = mutableMapOf(
+        false to false,
+        true to true
+    )
     private val shortcutAppList by lazy { SettingsAppListHelper(activity) }
     private val shortcutAppsPicker by lazy {
         ShortcutAppsPicker(activity, preferences, shortcutAppList) {
@@ -141,15 +146,27 @@ class ActionBarUiManager(
     }
 
     /**
-     * 竖屏默认收起左侧操作栏，只保留“恢复显示”按钮；横屏恢复显示。
-     * 用 lastOrientationPortrait 记录已经应用过的方向，避免用户在竖屏
-     * 手动展开操作栏后，每次 onResume / 配置回调又被强制收起。
+     * 竖屏默认收起左侧操作栏，只保留“恢复显示”按钮；横屏默认显示。
+     * 横屏 / 竖屏各自记忆最后一次隐藏状态：横屏隐藏后切竖屏、再切回横屏，
+     * 仍保持横屏隐藏；用户在某个方向手动展开后也按该方向记忆。
      */
     fun applyOrientationDockState(portrait: Boolean) {
-        if (lastOrientationPortrait == portrait) return
+        val previous = lastOrientationPortrait
+        if (previous == portrait) return
+        if (previous != null) {
+            dockHiddenByOrientation[previous] = dockHidden
+        }
         lastOrientationPortrait = portrait
-        setDockHidden(portrait)
-        AppLog.logI("ActionBarUiManager 按方向设置操作栏 portrait=$portrait hidden=$portrait")
+        // 每次进入竖屏都强制收起操作栏；横屏恢复该方向上次的状态。
+        val target = if (portrait) {
+            true
+        } else {
+            dockHiddenByOrientation.getOrPut(false) { false }
+        }
+        setDockHidden(target)
+        AppLog.logI(
+            "ActionBarUiManager 按方向恢复操作栏 portrait=$portrait hidden=$target"
+        )
     }
 
     fun start() {
@@ -533,6 +550,7 @@ class ActionBarUiManager(
         // 窗口尺寸不变、只发生整体左移，避免虚拟屏 resize 引起闪动。
         binding.windowBoard.applySidebarInset(hidden, dockWidth)
         dockHidden = hidden
+        lastOrientationPortrait?.let { dockHiddenByOrientation[it] = hidden }
         binding.dock.root.visibility = if (hidden) View.GONE else View.VISIBLE
         binding.dockRestore.visibility = if (hidden) View.VISIBLE else View.GONE
         if (!hidden) {

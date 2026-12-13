@@ -134,6 +134,34 @@ class DesktopPreferences(context: Context) {
                 .apply()
         }
 
+    /**
+     * 竖屏窗口高度占可用高度的比例；0 表示“自动”，即保持横屏的窗口大小。
+     * 竖屏单独缓存，避免调整竖屏高度时覆盖横屏的比例。
+     */
+    var portraitWindowHeightRatio: Float
+        get() = preferences.getFloat(KEY_PORTRAIT_WINDOW_HEIGHT_RATIO, 0f)
+            .takeIf { it > 0f }
+            ?.coerceIn(
+                WindowLayoutSpec.MIN_HEIGHT_RATIO,
+                WindowLayoutSpec.MAX_HEIGHT_RATIO
+            )
+            ?: 0f
+        set(value) {
+            if (value <= 0f) {
+                preferences.edit().remove(KEY_PORTRAIT_WINDOW_HEIGHT_RATIO).apply()
+            } else {
+                preferences.edit()
+                    .putFloat(
+                        KEY_PORTRAIT_WINDOW_HEIGHT_RATIO,
+                        value.coerceIn(
+                            WindowLayoutSpec.MIN_HEIGHT_RATIO,
+                            WindowLayoutSpec.MAX_HEIGHT_RATIO
+                        )
+                    )
+                    .apply()
+            }
+        }
+
     /** 色板中选择的原始值；COLOR_DEFAULT 表示使用默认颜色。 */
     var dockBackgroundColorChoice: Int
         get() = preferences.getInt(KEY_DOCK_BACKGROUND_COLOR, COLOR_DEFAULT)
@@ -585,6 +613,7 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_RATIOS_CUSTOMIZED = "window_ratios_customized"
         private const val KEY_BOTTOM_BAR_WIDTH = "bottom_bar_width_dp"
         private const val KEY_WINDOW_HEIGHT_RATIO = "window_height_ratio"
+        private const val KEY_PORTRAIT_WINDOW_HEIGHT_RATIO = "portrait_window_height_ratio"
         private const val KEY_DOCK_BACKGROUND_COLOR = "dock_background_color"
         private const val KEY_DOCK_BACKGROUND_ALPHA = "dock_background_alpha"
         private const val KEY_DOCK_ICON_BACKGROUND_COLOR = "dock_icon_background_color"
