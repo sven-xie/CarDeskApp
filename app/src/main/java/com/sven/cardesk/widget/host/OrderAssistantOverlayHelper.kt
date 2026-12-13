@@ -77,7 +77,7 @@ class OrderAssistantOverlayHelper(
             }
             val detailed = style == 0
             val params = bar.layoutParams
-            params.height = DisplayUtils.dip2px(if (detailed) 22f else 8f)
+            params.height = DisplayUtils.dip2px(if (detailed) 18f else 6f)
             bar.layoutParams = params
             bar.setBackgroundResource(background)
             icon.visibility = if (detailed) View.VISIBLE else View.GONE

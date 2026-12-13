@@ -180,7 +180,7 @@
     <LinearLayout
         android:id="@+id/orderAssistantStatusBar"
         android:layout_width="match_parent"
-        android:layout_height="22dp"
+        android:layout_height="18dp"
         android:layout_gravity="top"
         android:background="@drawable/bg_order_status_green"
         android:clickable="true"
@@ -197,8 +197,8 @@
 
         <ImageView
             android:id="@+id/orderAssistantStatusIcon"
-            android:layout_width="14dp"
-            android:layout_height="14dp"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
             android:contentDescription="@null"
             android:scaleType="centerCrop"
             android:src="@drawable/ic_order_assistant_robot" />
@@ -208,13 +208,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:autoSizeMaxTextSize="10sp"
-            android:autoSizeMinTextSize="6sp"
-            android:autoSizeTextType="uniform"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/white"
-            android:textSize="10sp" />
+            android:textSize="9dp"
+            tools:text="接单助手-正在听单中"
+            app:autoSizeMaxTextSize="9dp"
+            app:autoSizeMinTextSize="5dp"
+            app:autoSizeTextType="uniform" />
     </LinearLayout>
 
     <androidx.appcompat.widget.AppCompatTextView
