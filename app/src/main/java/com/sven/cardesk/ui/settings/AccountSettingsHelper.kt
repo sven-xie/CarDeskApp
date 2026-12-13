@@ -189,8 +189,12 @@ class AccountSettingsHelper(
             activity,
             AppDialogConfig(
                 title = activity.getString(R.string.settings_account_manage),
-                // 账号管理弹窗内容不多，使用较窄的宽度，避免横向铺满设置页。
-                widthDp = 560,
+                // 账号管理弹窗内容不多，横向保持 560dp 上限；竖屏 / 窄屏再按屏幕宽度
+                // 收窄到约 82%，避免几乎铺满整个屏幕。
+                widthDp = min(
+                    560,
+                    (activity.resources.configuration.screenWidthDp * 0.82f).toInt()
+                ),
                 token = ACCOUNT_MANAGE_DIALOG_TOKEN
             ),
             content = { inflater, parent ->

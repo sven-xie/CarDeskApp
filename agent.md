@@ -8,11 +8,13 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.82（恢复平板横竖屏切换 + 竖屏页面适配）
+> - 文档版本：v2.83（修复 FLAG_NOT_FOCUSABLE 导致的输入分发 ANR）
+>
+> **v2.83 变更记录**：① 定位并修复 `Input dispatching timed out (Application does not have a focused window)` ANR：根因是 `MainActivity.onResume()` 无条件给桌面宿主窗口设置 `FLAG_NOT_FOCUSABLE`，系统因此没有 focused window，任何按键 / 输入事件都可能等待焦点超时；堆栈中的 `TextureView.draw` 只是 ANR 抓取时主线程正在绘制，不是根因。② 改为 `FLAG_ALT_FOCUSABLE_IM`：桌面窗口保持可获焦、可接收按键，但默认不成为输入法目标，避免抢走窗口虚拟屏里应用的键盘；同时清理可能残留的 `FLAG_NOT_FOCUSABLE`。应用抽屉搜索框获得焦点时临时清除 `FLAG_ALT_FOCUSABLE_IM`，失焦 / 关闭抽屉 / 启动应用后恢复，保证宿主自己的搜索键盘可用。③ 实机（T1160 / 1200×1920）安装 debug 包验证：横屏、竖屏切换正常，按键事件后 logcat 不再出现 `Input dispatching timed out` / ANR。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.82 变更记录**：① 恢复平板横竖屏切换：删除 Manifest 中所有 Activity 的 `screenOrientation="landscape"`，移除 `LandscapeLock` 对 Activity / 系统自动旋转的强制锁定，新增 `ScreenRotationSupport` 在升级后一次性恢复 `ACCELEROMETER_ROTATION`；应用不再固定横屏。② 竖屏页面适配：`MainActivity.onConfigurationChanged()` 重新计算状态栏、窗口板和操作栏尺寸，并新增 `AppDrawerController.applyGridColumns()` 按当前屏幕宽度重新计算应用抽屉列数；`SettingsActivity` 竖屏时左侧导航由 180dp 收窄到 148dp、内容区左右留白由 32dp 收窄到 20dp；`MemberPurchaseActivity` 竖屏时把会员权益与套餐支付从左右 4:3 分栏改为上下 1:1 排列，横屏恢复原分栏。③ 各 Activity 继续使用 `configChanges` 处理方向变化，不重建页面；设置页、登录页、反馈页、WebView 等弹性布局保持可滚动，`AppDialogFragment` 在方向变化时重新计算弹窗宽度 / 高度并同步系统栏。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
-> **v2.81 变更记录**：① 灵动岛左侧语音识别 / 思考指示器的动画周期由 1100ms 放慢到 1800ms（`VoiceWaveIndicator.WAVE_DURATION_MS`），声波柱与思考三点的律动更平缓。② 设置页“账号管理”弹窗宽度由 900dp 收窄到 560dp，内容仍完整展示二维码、会员有效期与退出 / 注销操作。③ 验证：`:app:compileDebugKotlin` 通过。
+> **v2.81 变更记录**：① 灵动岛左侧语音识别 / 思考指示器的动画周期由 1100ms 放慢到 1800ms（`VoiceWaveIndicator.WAVE_DURATION_MS`），声波柱与思考三点的律动更平缓。② 设置页“账号管理”弹窗宽度由 900dp 收窄到 560dp 上限；竖屏 / 窄屏再按屏幕宽度 82% 收窄，避免弹窗几乎铺满屏幕，内容仍完整展示二维码、会员有效期与退出 / 注销操作。③ 验证：`:app:compileDebugKotlin` 通过。
 >
 > **v2.80 变更记录**：① 窗口选项菜单去掉“键盘输入”入口，只保留窗口高度与关闭窗口；输入框获得焦点时的 `WindowImeInputOverlay` 自动悬浮输入兜底不变，debug 广播验证入口保留。② “猜你想要”快捷启动 item 收紧：图标尺寸按窗口宽度自适应并限制在 26–50dp，item 宽度改为“图标 + 内边距”，整组应用按固定间距水平居中，不再均分窗口宽度导致图标过大、间距过散。③ 状态栏文字 / 图标缩放比例去掉旧的 0.75 / 0.9 下限，改为跟随高度比例缩放到最低 0.5（20dp 高度），解决状态栏调矮后内部 item 不跟着变小的问题。④ 修复从设置页返回桌面时窗口应用被重新打开一遍：`WindowDisplayController.onSurfaceTextureDestroyed()` 在宿主 View 仍然 attached（设置页等二级页面短暂覆盖）时不再释放虚拟屏，只释放输出 Surface 与 GL 渲染器，返回后由 `handleSurfaceAvailable()` 把新 Surface 重新绑定到原虚拟屏；真正 detach / 退出仍由 `onDetachedFromWindow()` 释放。`WindowUiManager.applyConfiguration()` 只在配置数量与当前窗口数、窗口板容量都不一致时才重建窗口板，避免关闭窗口后 `maxWindowCount` 偏大导致返回桌面时误触发 `configure()` → `clearApp()` → 重新启动全部应用。窗口内接单助手状态条打开设置页时，Activity 上下文不再额外添加 `FLAG_ACTIVITY_NEW_TASK`，避免设置页被当成新任务。⑤ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

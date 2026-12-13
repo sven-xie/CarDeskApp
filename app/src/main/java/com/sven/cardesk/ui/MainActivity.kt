@@ -196,7 +196,16 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         } else {
             AppLog.logI("MainActivity 权限引导未完成，暂不启动功能模块")
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        // 桌面宿主窗口必须保持可获焦：之前直接设置 FLAG_NOT_FOCUSABLE 会让系统
+        // 找不到 focused window，任何按键 / 输入事件到来都可能触发
+        // “Input dispatching timed out (Application does not have a focused window)”
+        // 的 ANR。改用 FLAG_ALT_FOCUSABLE_IM：窗口仍可获得焦点和按键，但不会成为
+        // 输入法目标，避免抢走窗口虚拟屏里应用的键盘。应用抽屉搜索框获得焦点时
+        // 由 AppDrawerController 临时清除该 flag。
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        if (!appDrawerUi.isOpen) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        }
 
         // Android 10 可能在 onCreate 之后才派发初始状态栏可见性事件，
         // 因此在窗口稳定后再重新应用一次沉浸模式。

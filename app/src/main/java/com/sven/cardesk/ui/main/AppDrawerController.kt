@@ -2,6 +2,7 @@ package com.sven.cardesk.ui.main
 
 import android.os.SystemClock
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -50,6 +51,18 @@ class AppDrawerController(
         binding.appDrawerClose.setOnClickListener { close() }
         binding.appDrawer.setOnClickListener { close() }
         binding.appSearch.doAfterTextChanged { filterApps(it?.toString().orEmpty()) }
+        // 桌面宿主默认使用 FLAG_ALT_FOCUSABLE_IM（不成为输入法目标）。
+        // 抽屉搜索框真正获得焦点时才允许宿主接收输入法，失焦后恢复。
+        binding.appSearch.setOnFocusChangeListener { _, hasFocus ->
+            val flags = activity.window.attributes.flags
+            val altFocusableIm =
+                flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0
+            if (hasFocus && altFocusableIm) {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            } else if (!hasFocus && !altFocusableIm) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            }
+        }
     }
 
     /** 横竖屏切换后按新的可用宽度重新计算应用网格列数。 */
@@ -77,7 +90,7 @@ class AppDrawerController(
     fun close() {
         if (!isOpen) return
         isOpen = false
-        hideKeyboard()
+        releaseSearchFocus()
         binding.appDrawer.animate().cancel()
         binding.appDrawer.animate()
             .alpha(0f)
@@ -171,7 +184,7 @@ class AppDrawerController(
     /** 启动 APP 前立即移除全屏抽屉，避免启动期间的加载遮罩拦截其他窗口触摸。 */
     private fun closeForLaunch() {
         isOpen = false
-        hideKeyboard()
+        releaseSearchFocus()
         binding.appDrawer.animate().cancel()
         binding.appDrawer.visibility = View.GONE
     }
@@ -208,6 +221,13 @@ class AppDrawerController(
         val inputMethodManager =
             activity.getSystemService(InputMethodManager::class.java) ?: return
         inputMethodManager.hideSoftInputFromWindow(binding.appSearch.windowToken, 0)
+    }
+
+    /** 抽屉关闭 / 启动应用时交还输入焦点，并恢复宿主默认的输入法隔离标记。 */
+    private fun releaseSearchFocus() {
+        hideKeyboard()
+        binding.appSearch.clearFocus()
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
     }
 
     private fun toast(message: String) {
