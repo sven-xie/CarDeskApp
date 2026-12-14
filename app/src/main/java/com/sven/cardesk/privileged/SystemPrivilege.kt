@@ -54,6 +54,8 @@ object SystemPrivilege {
         "android.permission.SET_MEDIA_KEY_LISTENER"
     private const val PERMISSION_MEDIA_CONTENT_CONTROL =
         "android.permission.MEDIA_CONTENT_CONTROL"
+    private const val PERMISSION_MODIFY_PHONE_STATE =
+        "android.permission.MODIFY_PHONE_STATE"
 
     @Volatile
     private var appContext: Context? = null
@@ -99,6 +101,17 @@ object SystemPrivilege {
         inProcessEnabled = hasPermission(application, PERMISSION_INJECT_EVENTS)
         initialized = true
         AppLog.logI("$TAG ${describe(application)}")
+        if (!inProcessEnabled && isPlatformSigned(application)) {
+            AppLog.logW(
+                "$TAG 平台签名已匹配但 INJECT_EVENTS 等 signature 权限未授予：" +
+                        "Android 15+ 开启了 signature permission allowlist" +
+                        "（device_config permissions android.permission.flags.signature_permission_allowlist_enabled）。" +
+                        "若 APK 由与 ROM 平台完全相同的证书签名（公签/厂商平台签名），可加 " +
+                        "-PcardeskSharedUserId=android.uid.system 以 uid=1000(system) 安装，绕过该白名单；" +
+                        "否则需预置 system/signature-permissions-mycardesk.xml 或 /system/app，或由系统服务提供 IPC；" +
+                        "设备允许 ADB 时也可回退 MySuperServer(shell) 路径。"
+            )
+        }
     }
 
     fun isEnabled(): Boolean {
@@ -173,9 +186,26 @@ object SystemPrivilege {
         hasPermission(context, PERMISSION_SET_MEDIA_KEY_LISTENER) &&
                 hasPermission(context, PERMISSION_MEDIA_CONTENT_CONTROL)
 
+    /**
+     * 没有 SET_MEDIA_KEY_LISTENER 时，是否可以通过全局优先 MediaSession 接管媒体键。
+     *
+     * <p>`MediaSession.setFlags(FLAG_EXCLUSIVE_GLOBAL_PRIORITY=0x10000)` 在系统侧
+     * 要求 `MODIFY_PHONE_STATE`（sharedUserId=android.uid.systemui 的共享 UID 拥有），
+     * 之后 `MediaSessionService` 会把媒体键优先派发给该会话，不再依赖
+     * `SET_MEDIA_KEY_LISTENER` 单例监听。控制音乐仍需要 `MEDIA_CONTENT_CONTROL`
+     * （同一共享 UID 也拥有）。</p>
+     */
+    fun canUseGlobalPriorityMediaKeys(context: Context): Boolean =
+        hasPermission(context, PERMISSION_MODIFY_PHONE_STATE) &&
+                hasPermission(context, PERMISSION_MEDIA_CONTENT_CONTROL)
+
     fun describe(context: Context): String = buildString {
         append("SystemPrivilege ownProcess=").append(ownProcess)
         append(" inProcess=").append(inProcessEnabled)
+        append(" uid=").append(context.applicationInfo.uid)
+        append(" sharedUid=").append(runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).sharedUserId
+        }.getOrNull() ?: "")
         append(" platformSigned=").append(isPlatformSigned(context))
         append(" systemApp=").append(isSystemApp(context))
         append(" inject=").append(canInjectInput(context))
@@ -187,6 +217,7 @@ object SystemPrivilege {
         append(" queryTasks=").append(canQueryTasks(context))
         append(" writeSecureSettings=").append(canWriteSecureSettings(context))
         append(" mediaKeys=").append(canUseMediaKeys(context))
+        append(" globalMediaKeys=").append(canUseGlobalPriorityMediaKeys(context))
         append(" activityTasks=")
         .append(hasPermission(context, PERMISSION_MANAGE_ACTIVITY_TASKS))
     }

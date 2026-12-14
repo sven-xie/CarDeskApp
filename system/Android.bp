@@ -17,6 +17,15 @@ prebuilt_etc {
     filename_from_src: true,
 }
 
+// Android 15+ signature permission allowlist：平台签名但安装在 /data/app、
+// 不在 priv-app 的 APP 只有列入该清单才授予 android 包定义的 signature 权限。
+prebuilt_etc {
+    name: "signature-permissions-mycardesk",
+    src: "signature-permissions-mycardesk.xml",
+    sub_dir: "permissions",
+    filename_from_src: true,
+}
+
 android_app_import {
     name: "MyCarDesk",
     apk: "MyCarDesk.apk",
@@ -25,6 +34,7 @@ android_app_import {
     required: [
         "privapp-permissions-mycardesk",
         "default-permissions-mycardesk",
+        "signature-permissions-mycardesk",
     ],
     dex_preopt: {
         enabled: false,

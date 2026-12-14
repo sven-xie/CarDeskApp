@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APK="$ROOT_DIR/system/MyCarDesk.apk"
 PERMISSIONS="$ROOT_DIR/system/privapp-permissions-mycardesk.xml"
+SIGNATURE_PERMISSIONS="$ROOT_DIR/system/signature-permissions-mycardesk.xml"
 DEFAULT_PERMISSIONS="$ROOT_DIR/system/default-permissions-mycardesk.xml"
 SERVER_JAR="$ROOT_DIR/app/src/main/res/raw/superserver.jar"
 SERVER_RUN_SCRIPT="$ROOT_DIR/app/src/main/res/raw/run_superserver.sh"
@@ -15,8 +16,8 @@ if [[ ! -f "$APK" ]]; then
     echo "Missing $APK. Run ./gradlew :app:packageSystemApk first." >&2
     exit 1
 fi
-if [[ ! -f "$PERMISSIONS" || ! -f "$DEFAULT_PERMISSIONS" ]]; then
-    echo "Missing privileged-permission XML files under system/." >&2
+if [[ ! -f "$PERMISSIONS" || ! -f "$DEFAULT_PERMISSIONS" || ! -f "$SIGNATURE_PERMISSIONS" ]]; then
+    echo "Missing privileged/signature permission XML files under system/." >&2
     exit 1
 fi
 if [[ ! -f "$SERVER_JAR" || ! -f "$SERVER_RUN_SCRIPT" ]]; then
@@ -51,6 +52,7 @@ mkdir -p "$MODULE_DIR/system/etc/permissions"
 mkdir -p "$MODULE_DIR/system/etc/default-permissions"
 cp "$APK" "$MODULE_DIR/system/priv-app/MyCarDesk/MyCarDesk.apk"
 cp "$PERMISSIONS" "$MODULE_DIR/system/etc/permissions/"
+cp "$SIGNATURE_PERMISSIONS" "$MODULE_DIR/system/etc/permissions/"
 cp "$DEFAULT_PERMISSIONS" "$MODULE_DIR/system/etc/default-permissions/"
 cp "$SCRIPT_DIR/service.sh" "$MODULE_DIR/service.sh"
 cp "$SERVER_JAR" "$MODULE_DIR/superserver.jar"

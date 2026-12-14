@@ -1,11 +1,14 @@
 package com.sven.cardesk.userservice
 
 import android.content.Context
+import android.content.Intent
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Process
 import android.view.KeyEvent
 import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.media.MediaKeyRouter
@@ -33,6 +36,13 @@ class UserMediaKeyRouter(
 
         /** 系统隐藏 SystemApi 权限，公开 SDK 中没有对应常量。 */
         const val SET_MEDIA_KEY_LISTENER = "android.permission.SET_MEDIA_KEY_LISTENER"
+
+        /**
+         * MediaSession.FLAG_EXCLUSIVE_GLOBAL_PRIORITY（隐藏常量，1 << 16）。
+         * 系统侧在 MediaSessionRecord.SessionStub.setFlags 中校验
+         * MODIFY_PHONE_STATE 后把该会话设为全局优先媒体键会话。
+         */
+        const val FLAG_EXCLUSIVE_GLOBAL_PRIORITY = 1 shl 16
     }
 
     /**
@@ -58,6 +68,7 @@ class UserMediaKeyRouter(
     )
 
     private var mediaKeyListener: Any? = null
+    private var globalPrioritySession: MediaSession? = null
     private var started = false
 
     fun updateEnabled(voiceEnabled: Boolean, orderAssistantEnabled: Boolean) {
@@ -112,13 +123,66 @@ class UserMediaKeyRouter(
             )
             false
         }
-        if (!registered) return false
-        started = true
-        UserMyLogUtils.logI(
-            TAG,
-            "registered uid=${android.os.Process.myUid()}"
-        )
-        return true
+        if (registered) {
+            started = true
+            UserMyLogUtils.logI(
+                TAG,
+                "registered uid=${Process.myUid()} mode=OnMediaKeyListener"
+            )
+            return true
+        }
+        // 缺少 SET_MEDIA_KEY_LISTENER 时（例如 Android 15+ 平台签名普通安装被
+        // signature permission allowlist 拦截，改为 sharedUserId=android.uid.systemui
+        // 复用 SystemUI 权限），回退到全局优先 MediaSession：
+        // 需要 MODIFY_PHONE_STATE + MEDIA_CONTENT_CONTROL（同一共享 UID 拥有）。
+        if (startGlobalPrioritySession()) {
+            started = true
+            return true
+        }
+        return false
+    }
+
+    /**
+     * 通过全局优先 MediaSession 接管媒体键。
+     *
+     * <p>MediaSessionService 的派发顺序：先看 OnMediaKeyListener 单例监听；没有时
+     * 再走全局优先会话 / 当前媒体按钮会话。没有 SET_MEDIA_KEY_LISTENER 但有
+     * MODIFY_PHONE_STATE 时，设置 FLAG_EXCLUSIVE_GLOBAL_PRIORITY 后本会话会成为
+     * 全局优先会话，媒体键直接派发到 [MediaSession.Callback.onMediaButtonEvent]，
+     * 不再依赖单例监听，也不会被 Google 助手等已占用的监听者挡住。</p>
+     */
+    private fun startGlobalPrioritySession(): Boolean {
+        val appContext = context ?: return false
+        var session: MediaSession? = null
+        return try {
+            session = MediaSession(appContext, "MyCarDeskMediaKeys")
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    @Suppress("DEPRECATION")
+                    val event = mediaButtonIntent.getParcelableExtra<KeyEvent>(
+                        Intent.EXTRA_KEY_EVENT
+                    ) ?: return false
+                    return handleGlobalMediaKey(event)
+                }
+            }, handler)
+            session.setFlags(FLAG_EXCLUSIVE_GLOBAL_PRIORITY)
+            session.isActive = true
+            globalPrioritySession = session
+            UserMyLogUtils.logI(
+                TAG,
+                "registered uid=${Process.myUid()} mode=GlobalPriorityMediaSession"
+            )
+            true
+        } catch (throwable: Throwable) {
+            runCatching { session?.release() }
+            globalPrioritySession = null
+            val cause = throwable.cause ?: throwable
+            UserMyLogUtils.logW(
+                "$TAG global priority MediaSession failed uid=${Process.myUid()} " +
+                        "${cause.javaClass.simpleName}: ${cause.message}"
+            )
+            false
+        }
     }
 
     fun stop() {
@@ -128,25 +192,31 @@ class UserMediaKeyRouter(
         }
         started = false
         tapDelegate.reset()
+        globalPrioritySession?.let { session ->
+            runCatching { session.isActive = false }
+            runCatching { session.release() }
+        }
+        globalPrioritySession = null
         val listener = mediaKeyListener
         mediaKeyListener = null
-        if (listener == null) return
-        val manager = mediaSessionManager ?: return
-        runCatching {
-            val listenerClass = Class.forName(
-                "android.media.session.MediaSessionManager\$OnMediaKeyListener"
-            )
-            val method = MediaSessionManager::class.java.getMethod(
-                "setOnMediaKeyListener",
-                listenerClass,
-                Handler::class.java
-            )
-            method.invoke(manager, null, null)
-        }.onFailure {
-            val cause = it.cause ?: it
-            UserMyLogUtils.logW(
-                "$TAG unregister failed: ${cause.javaClass.simpleName}: ${cause.message}"
-            )
+        val manager = mediaSessionManager
+        if (listener != null && manager != null) {
+            runCatching {
+                val listenerClass = Class.forName(
+                    "android.media.session.MediaSessionManager\$OnMediaKeyListener"
+                )
+                val method = MediaSessionManager::class.java.getMethod(
+                    "setOnMediaKeyListener",
+                    listenerClass,
+                    Handler::class.java
+                )
+                method.invoke(manager, null, null)
+            }.onFailure {
+                val cause = it.cause ?: it
+                UserMyLogUtils.logW(
+                    "$TAG unregister failed: ${cause.javaClass.simpleName}: ${cause.message}"
+                )
+            }
         }
         runCatching { callbackThread.quitSafely() }
         UserMyLogUtils.logI(TAG, "stopped")
@@ -200,6 +270,35 @@ class UserMediaKeyRouter(
         return handled
     }
 
+    /**
+     * 全局优先 MediaSession 的媒体键处理。
+     *
+     * <p>NEXT / PREVIOUS 且对应功能开启时走单击 / 双击判定；其余媒体键（或功能
+     * 关闭的 NEXT / PREVIOUS）转发给当前活跃音乐会话，避免全局优先会话把播放 /
+     * 暂停等按键吞掉。</p>
+     */
+    private fun handleGlobalMediaKey(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        val tapKey = keyCode == KeyEvent.KEYCODE_MEDIA_NEXT ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        if (tapKey && isKeyEnabled(keyCode)) {
+            val handled = tapDelegate.handle(event)
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                UserMyLogUtils.logI(
+                    TAG,
+                    "global media key code=$keyCode consumed=$handled"
+                )
+            }
+            return handled
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (!forwardToActiveMediaSession(keyCode)) {
+                UserMyLogUtils.logI(TAG, "global media key=$keyCode no active media session")
+            }
+        }
+        return true
+    }
+
     private fun isKeyEnabled(keyCode: Int): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_MEDIA_NEXT -> voiceEnabled
         KeyEvent.KEYCODE_MEDIA_PREVIOUS -> orderAssistantEnabled
@@ -236,21 +335,41 @@ class UserMediaKeyRouter(
     }
 
     private fun forwardToActiveMediaSession(keyCode: Int): Boolean {
-        val manager = mediaSessionManager ?: return false
+        val manager = mediaSessionManager ?: obtainMediaSessionManager() ?: return false
         val controllers = runCatching { manager.getActiveSessions(null) }.getOrElse {
             UserMyLogUtils.logW("$TAG getActiveSessions failed: ${it.message}")
             return false
         }
-        val target = controllers.firstOrNull {
+        val ownPackage = context?.packageName
+        val candidates = controllers.filter { it.packageName != ownPackage }
+        val target = candidates.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull {
+        } ?: candidates.firstOrNull {
             it.playbackState != null || it.metadata != null
         } ?: return false
         return runCatching {
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
-                target.transportControls.skipToNext()
-            } else {
-                target.transportControls.skipToPrevious()
+            val controls = target.transportControls
+            when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> controls.skipToNext()
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> controls.skipToPrevious()
+                KeyEvent.KEYCODE_MEDIA_PLAY -> controls.play()
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> controls.pause()
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_HEADSETHOOK -> {
+                    if (target.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                        controls.pause()
+                    } else {
+                        controls.play()
+                    }
+                }
+
+                KeyEvent.KEYCODE_MEDIA_STOP -> controls.stop()
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> controls.fastForward()
+                KeyEvent.KEYCODE_MEDIA_REWIND -> controls.rewind()
+                else -> {
+                    UserMyLogUtils.logI(TAG, "unsupported forward key=$keyCode")
+                    return@runCatching false
+                }
             }
             UserMyLogUtils.logI(TAG, "forward key=$keyCode to ${target.packageName}")
             true

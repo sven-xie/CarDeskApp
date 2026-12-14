@@ -40,6 +40,17 @@ LOCAL_MODULE_STEM := privapp-permissions-mycardesk.xml
 LOCAL_SRC_FILES := privapp-permissions-mycardesk.xml
 include $(BUILD_PREBUILT)
 
+# Android 15+ signature permission allowlist：平台签名普通安装（非 priv-app）也授予
+# android 包定义的 signature 权限。必须放在 /system/etc/permissions/。
+include $(CLEAR_VARS)
+LOCAL_MODULE := MyCarDeskSignaturePermissions
+LOCAL_MODULE_TAGS := optional
+LOCAL_MODULE_CLASS := ETC
+LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/permissions
+LOCAL_MODULE_STEM := signature-permissions-mycardesk.xml
+LOCAL_SRC_FILES := signature-permissions-mycardesk.xml
+include $(BUILD_PREBUILT)
+
 # 自动授予天气组件使用的运行时定位权限。
 include $(CLEAR_VARS)
 LOCAL_MODULE := MyCarDeskDefaultPermissions

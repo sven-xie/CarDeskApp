@@ -83,6 +83,13 @@ object AppExit {
      * 是“用户主动退出后保持关闭”最可靠的方式。
      */
     private fun forceStopSelf(context: Context): Boolean = runCatching {
+        // sharedUserId=android.uid.system 时进程运行在 uid=1000，与 Settings / Telecom
+        // 等系统包共享 UID。forceStopPackage 自身可能连带停止同一 UID 的其他系统包，
+        // 因此这种情况直接走 killProcess 兜底。
+        if (Process.myUid() == Process.SYSTEM_UID) {
+            AppLog.logI("AppExit 当前为 system 共享 UID(1000)，跳过 forceStopPackage，直接结束本进程")
+            return@runCatching false
+        }
         // 隐私协议拒绝等场景可能尚未执行 AppInitializer，这里补一次隐藏 API 豁免，
         // 保证 ActivityManager#forceStopPackage 可以正常反射调用。
         HiddenApiAccess.allow()

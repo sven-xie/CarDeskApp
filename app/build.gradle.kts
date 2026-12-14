@@ -58,6 +58,14 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
 
+        // 公签 / 平台签名普通安装（不在 priv-app）时，可复用 ROM 平台 shared UID：
+        //   ./gradlew :app:assembleRelease -PcardeskSharedUserId=android.uid.system
+        // 前提：APK 必须由与 ROM 的 android/system shared user 完全相同的平台证书签名；
+        // 合并后进程以 uid=1000(system) 运行。默认空字符串会被 PackageParser 视为未声明。
+        manifestPlaceholders["cardeskSharedUserId"] =
+            (project.findProperty("cardeskSharedUserId") as String?)?.takeIf { it.isNotBlank() }
+                ?: localProperties.getProperty("cardesk.sharedUserId", "")
+
         // Bugly AppID：默认使用车小伴已注册的 AppID，可在 local.properties 用 bugly.appId 覆盖。
         buildConfigField(
             "String",

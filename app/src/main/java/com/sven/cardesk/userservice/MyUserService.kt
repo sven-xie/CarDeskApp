@@ -168,11 +168,12 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     @Synchronized
     private fun startMediaKeyRouting(voiceEnabled: Boolean, orderEnabled: Boolean): Boolean {
         if (context != null && SystemPrivilege.isEnabled(context) &&
-            !SystemPrivilege.canUseMediaKeys(context)
+            !SystemPrivilege.canUseMediaKeys(context) &&
+            !SystemPrivilege.canUseGlobalPriorityMediaKeys(context)
         ) {
             UserMyLogUtils.logW(
-                TAG + " 缺少 SET_MEDIA_KEY_LISTENER / MEDIA_CONTENT_CONTROL，" +
-                        "APP 进程内媒体键不可用"
+                TAG + " 缺少 SET_MEDIA_KEY_LISTENER / MODIFY_PHONE_STATE / " +
+                        "MEDIA_CONTENT_CONTROL，APP 进程内媒体键不可用"
             )
             return false
         }

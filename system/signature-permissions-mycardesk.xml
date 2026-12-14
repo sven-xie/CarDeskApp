@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 15+（android.permission.flags.signature_permission_allowlist_enabled=true）
+  的 signature permission allowlist。
+
+  平台签名但安装在 /data/app（不在 /system/priv-app、也不是预置系统应用）的 APP
+  不再自动获得 android 包定义的 signature 权限，必须在下面清单里显式声明，并放到
+  /system/etc/permissions/（或 /system_ext、/product、/vendor 对应目录）后重启。
+
+  这是“只有系统签名、不是 priv-app”交付形态必须预置的唯一系统文件；APK 本身
+  仍按普通 APK 安装 / 升级 / 卸载，不需要放进 priv-app。
+-->
+<permissions>
+    <signature-permissions package="com.sven.cardesk">
+        <!-- 虚拟屏与窗口 -->
+        <permission name="android.permission.INJECT_EVENTS" />
+        <permission name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+        <permission name="android.permission.ADD_TRUSTED_DISPLAY" />
+        <permission name="android.permission.ADD_ALWAYS_UNLOCKED_DISPLAY" />
+        <permission name="android.permission.CAPTURE_VIDEO_OUTPUT" />
+        <permission name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT" />
+        <!-- 任务栈 / 应用启动 -->
+        <permission name="android.permission.MANAGE_ACTIVITY_TASKS" />
+        <permission name="android.permission.MANAGE_ACTIVITY_STACKS" />
+        <permission name="android.permission.SET_ACTIVITY_WATCHER" />
+        <permission name="android.permission.REAL_GET_TASKS" />
+        <permission name="android.permission.REMOVE_TASKS" />
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <permission name="android.permission.FORCE_STOP_PACKAGES" />
+        <permission name="android.permission.RETRIEVE_WINDOW_CONTENT" />
+        <!-- 蓝牙媒体键 / 媒体会话 -->
+        <permission name="android.permission.SET_MEDIA_KEY_LISTENER" />
+        <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
+        <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
+        <!-- 系统设置 / AppOp / 通知监听 -->
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.WRITE_SETTINGS" />
+        <permission name="android.permission.SYSTEM_ALERT_WINDOW" />
+        <permission name="android.permission.MANAGE_APP_OPS_MODES" />
+        <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
+        <permission name="android.permission.NETWORK_SETTINGS" />
+        <!-- 设备 / 自更新 / 状态栏 -->
+        <permission name="android.permission.DEVICE_POWER" />
+        <permission name="android.permission.INSTALL_PACKAGES" />
+        <permission name="android.permission.REQUEST_INSTALL_PACKAGES" />
+        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+    </signature-permissions>
+</permissions>
