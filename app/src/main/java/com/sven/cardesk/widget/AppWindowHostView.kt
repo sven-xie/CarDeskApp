@@ -440,7 +440,7 @@ class AppWindowHostView @JvmOverloads constructor(
     }
 
     private companion object {
-        /** detach 后等待重新 attach 的时间；旋转重排通常在同一帧内完成。 */
-        const val DETACH_RELEASE_DELAY_MS = 350L
+        /** detach 后等待重新 attach 的时间；旋转重排 / RecyclerView 复用可能跨多帧。 */
+        const val DETACH_RELEASE_DELAY_MS = 2_000L
     }
 }

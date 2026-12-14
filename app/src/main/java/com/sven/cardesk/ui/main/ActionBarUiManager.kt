@@ -101,6 +101,7 @@ class ActionBarUiManager(
     /** 当前是否竖屏底部操作栏布局。 */
     private var portraitDock = false
     private var lastDockLayoutPortrait: Boolean? = null
+    private var clockBatteryGroup: LinearLayout? = null
     /** 上一次应用过的方向；null 表示尚未按方向设置过操作栏默认状态。 */
     private var lastOrientationPortrait: Boolean? = null
     /** 横屏 / 竖屏各自记住操作栏是否隐藏，来回旋转时恢复该方向的状态。 */
@@ -205,7 +206,7 @@ class ActionBarUiManager(
                 dock,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(PORTRAIT_DOCK_HEIGHT_DP.toInt())
+                    dp(preferences.bottomBarWidthDp)
                 )
             )
         } else {
@@ -227,14 +228,22 @@ class ActionBarUiManager(
             )
         }
         (binding.dockRestore.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-            params.gravity = if (portrait) {
-                Gravity.BOTTOM or Gravity.START
-            } else {
-                Gravity.START or Gravity.CENTER_VERTICAL
-            }
-            params.bottomMargin = if (portrait) dp(16) else 0
+            params.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            params.bottomMargin = 0
             binding.dockRestore.layoutParams = params
         }
+        binding.dockRestore.visibility = View.GONE
+        binding.dockRestoreBottom.visibility = View.GONE
+        updateRestoreButtons()
+    }
+
+    /** 竖屏使用贴底的 dockRestoreBottom，横屏使用左侧 dockRestore。 */
+    private fun updateRestoreButtons() {
+        val hidden = dockHidden
+        binding.dockRestore.visibility =
+            if (hidden && !portraitDock) View.VISIBLE else View.GONE
+        binding.dockRestoreBottom.visibility =
+            if (hidden && portraitDock) View.VISIBLE else View.GONE
     }
 
     private fun layoutDockModules(portrait: Boolean) {
@@ -247,48 +256,102 @@ class ActionBarUiManager(
             if (portrait) Gravity.CENTER_VERTICAL else Gravity.TOP or Gravity.CENTER_HORIZONTAL
         bar.setPadding(dp(4), dp(4), dp(4), dp(4))
 
+        // 时间 + 电量合并为一个完整 item，横竖屏都上下排列。
+        val info = clockBatteryGroup ?: LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }.also { clockBatteryGroup = it }
+        (info.parent as? ViewGroup)?.removeView(info)
+        info.removeAllViews()
+        (binding.dock.dockClock.parent as? ViewGroup)?.removeView(binding.dock.dockClock)
+        (binding.dock.dockBatteryRow.parent as? ViewGroup)?.removeView(binding.dock.dockBatteryRow)
+        info.addView(
+            binding.dock.dockClock,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        info.addView(
+            binding.dock.dockBatteryRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        binding.dock.dockClock.gravity = Gravity.CENTER
+
         dockBindings.controls.root.orientation = LinearLayout.HORIZONTAL
         dockBindings.actions.root.orientation = LinearLayout.HORIZONTAL
         dockBindings.rightActions.root.orientation =
             if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        for ((index, child) in dockBindings.rightActions.root.children.withIndex()) {
-            val params = child.layoutParams as? LinearLayout.LayoutParams ?: continue
-            if (portrait) {
-                params.marginStart = if (index == 0) 0 else dp(8)
-                params.topMargin = 0
-            } else {
-                params.marginStart = 0
-                params.topMargin = if (index == 0) 0 else dp(10)
+        val rightButtons = listOf(
+            dockBindings.rightActions.dockEyeCare,
+            dockBindings.rightActions.dockOrderAssistant,
+            dockBindings.rightActions.dockVoiceAssistant,
+            dockBindings.rightActions.dockHide
+        )
+        dockBindings.rightActions.root.removeAllViews()
+        (if (portrait) rightButtons.reversed() else rightButtons)
+            .forEachIndexed { index, button ->
+                val params = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                if (portrait) {
+                    params.marginStart = if (index == 0) 0 else dp(10)
+                } else {
+                    params.topMargin = if (index == 0) 0 else dp(10)
+                }
+                dockBindings.rightActions.root.addView(button, params)
             }
-            child.layoutParams = params
+        dockBindings.rightActions.dockHide.rotation = if (portrait) -90f else 0f
+
+        if (::quickLaunchAdapter.isInitialized) {
+            quickLaunchAdapter.setVertical(!portrait)
+        }
+        if (::dockCommonApps.isInitialized) {
+            dockCommonApps.layoutManager = LinearLayoutManager(
+                activity,
+                if (portrait) LinearLayoutManager.HORIZONTAL else LinearLayoutManager.VERTICAL,
+                false
+            )
         }
 
         if (portrait) {
-            addDockModuleHorizontal(bar, dockBindings.actions.root, startMargin = 2)
-            addDockModuleHorizontal(bar, binding.dock.dockClock, startMargin = 8)
-            addDockModuleHorizontal(bar, binding.dock.dockBatteryRow, startMargin = 6)
-            addDockModuleHorizontal(bar, dockBindings.controls.root, startMargin = 8)
+            // 从左到右：Logo → 隐藏/语音/接单/护眼 → 分隔号 → 菜单 → 快捷应用 → 时间电量。
+            // 横向间距统一使用横屏竖向模块间距 10dp，所有按钮垂直居中。
+            addDockModuleHorizontal(bar, dockBindings.actions.root, startMargin = 10)
+            addDockModuleHorizontal(
+                bar,
+                dockBindings.rightActions.root,
+                startMargin = 10,
+                endMargin = 10
+            )
+            dockDivider?.let {
+                addDockModuleHorizontal(
+                    bar,
+                    it,
+                    width = dp(1),
+                    height = dp(24),
+                    startMargin = 10,
+                    endMargin = 10
+                )
+            }
+            addDockModuleHorizontal(bar, dockBindings.controls.root, startMargin = 10)
             addDockModuleHorizontal(
                 bar,
                 dockCommonApps,
                 width = 0,
                 height = LinearLayout.LayoutParams.MATCH_PARENT,
                 weight = 1f,
-                startMargin = 6,
-                endMargin = 6
+                startMargin = 10,
+                endMargin = 10
             )
-            addDockModuleHorizontal(
-                bar,
-                dockBindings.rightActions.root,
-                startMargin = 2,
-                endMargin = 2
-            )
+            addDockModuleHorizontal(bar, info, startMargin = 10, endMargin = 10)
         } else {
-            // 沿用原左侧竖栏顺序：时间 → 电池 → 快捷应用 → 应用选择
-            // → 分隔线 → 右侧操作 → 底部 Logo。
-            addDockModule(bar, binding.dock.dockClock,
-                width = ViewGroup.LayoutParams.MATCH_PARENT, bottomMargin = 1)
-            addDockModule(bar, binding.dock.dockBatteryRow, bottomMargin = 10)
+            // 从上到下：时间电量 → 快捷应用 → 菜单 → 分隔号 → 右侧操作 → Logo。
+            addDockModule(bar, info, bottomMargin = 10)
             addDockModule(
                 bar,
                 dockCommonApps,
@@ -304,6 +367,7 @@ class ActionBarUiManager(
             addDockModule(bar, dockBindings.rightActions.root, topMargin = 4, bottomMargin = 8)
             addDockModule(bar, dockBindings.actions.root, topMargin = 2, bottomMargin = 0)
         }
+        applyVisibleQuickLaunchApps()
     }
 
     private fun addDockModuleHorizontal(
@@ -390,7 +454,7 @@ class ActionBarUiManager(
             dp(preferences.bottomBarWidthDp)
         }
         val targetHeight = if (portraitDock) {
-            dp(PORTRAIT_DOCK_HEIGHT_DP)
+            dp(preferences.bottomBarWidthDp)
         } else {
             ViewGroup.LayoutParams.MATCH_PARENT
         }
@@ -436,20 +500,25 @@ class ActionBarUiManager(
             resizeView(dockBindings.rightActions.dockEyeCare, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockOrderAssistant, 42, 42, scale)
             resizeView(dockBindings.rightActions.dockVoiceAssistant, 42, 42, scale)
+            dockBindings.rightActions.dockHide.rotation =
+                if (portraitDock) -90f else 0f
             resizeView(binding.dock.dockBattery, 30, 14, scale)
             resizeView(binding.dock.dockCharging, 16, 16, scale)
             resizeDivider(24, 1, scale)
 
-            for (child in binding.dock.dockBar.children) {
-                val params = child.layoutParams
-                if (params is LinearLayout.LayoutParams) {
-                    val marginTop = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_TOP) as? Int
-                        ?: continue
-                    val marginBottom = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_BOTTOM) as? Int
-                        ?: continue
-                    params.topMargin = dp((marginTop * scale).roundToInt())
-                    params.bottomMargin = dp((marginBottom * scale).roundToInt())
-                    child.layoutParams = params
+            if (!portraitDock) {
+                for (child in binding.dock.dockBar.children) {
+                    val params = child.layoutParams
+                    if (params is LinearLayout.LayoutParams) {
+                        val marginTop = child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_TOP) as? Int
+                            ?: continue
+                        val marginBottom =
+                            child.getTag(R.id.TAG_DOCKER_ACTION_MARGIN_BOTTOM) as? Int
+                                ?: continue
+                        params.topMargin = dp((marginTop * scale).roundToInt())
+                        params.bottomMargin = dp((marginBottom * scale).roundToInt())
+                        child.layoutParams = params
+                    }
                 }
             }
 
@@ -480,6 +549,8 @@ class ActionBarUiManager(
 
     private fun ensureModulesVisible() {
         if (!::dockBindings.isInitialized) return
+        // 竖屏是横向底部栏，内容超宽时由快捷列表自身处理，不按高度裁剪模块。
+        if (portraitDock) return
         val bar = binding.dock.dockBar
         val barHeight = bar.height
         if (barHeight <= 0) return
@@ -698,6 +769,10 @@ class ActionBarUiManager(
             AnalyticsTracker.track("dock_restore_click")
             setDockHidden(false)
         }
+        binding.dockRestoreBottom.setOnClickListener {
+            AnalyticsTracker.track("dock_restore_click")
+            setDockHidden(false)
+        }
         dockBindings.rightActions.dockOrderAssistant.setOnClickListener {
             AnalyticsTracker.track("order_assistant_settings_click")
             AppLog.logI("ActionBarUiManager 点击接单助手设置按钮")
@@ -743,7 +818,7 @@ class ActionBarUiManager(
         dockHidden = hidden
         lastOrientationPortrait?.let { dockHiddenByOrientation[it] = hidden }
         binding.dock.root.visibility = if (hidden) View.GONE else View.VISIBLE
-        binding.dockRestore.visibility = if (hidden) View.VISIBLE else View.GONE
+        updateRestoreButtons()
         if (!hidden) {
             binding.dock.root.post { applyWidth() }
         }
@@ -1038,7 +1113,7 @@ class ActionBarUiManager(
                 ?: (activity.resources.displayMetrics.widthPixels - dp(240))
                     .coerceAtLeast(dp(80))
             val availableHeight = dockCommonApps.height.takeIf { it > 0 }
-                ?: dp(PORTRAIT_DOCK_HEIGHT_DP - 8)
+                ?: dp(preferences.bottomBarWidthDp - 8)
             val itemWidth = ((availableWidth - gap * (count - 1)) / count)
                 .coerceAtLeast(dp(24))
             val iconByWidth = (itemWidth - itemPadding * 2).coerceAtLeast(dp(16))
@@ -1337,8 +1412,14 @@ class ActionBarUiManager(
     private fun resizeDivider(widthDp: Int, heightDp: Int, scale: Float) {
         val divider = dockDivider ?: return
         val params = divider.layoutParams ?: return
-        params.width = dp(widthDp * scale)
-        params.height = dp(heightDp * scale)
+        if (portraitDock) {
+            // 竖屏是横向底部栏，分隔号改为竖向短线。
+            params.width = dp(1f * scale)
+            params.height = dp(24f * scale)
+        } else {
+            params.width = dp(widthDp * scale)
+            params.height = dp(heightDp * scale)
+        }
         divider.layoutParams = params
     }
 
@@ -1362,9 +1443,6 @@ class ActionBarUiManager(
 
         /** 快捷启动 APP 之间的垂直间距。 */
         const val QUICK_LAUNCH_GAP_DP = 6f
-
-        /** 竖屏底部操作栏高度。 */
-        const val PORTRAIT_DOCK_HEIGHT_DP = 68
 
         /** 竖屏底部操作栏内部元素缩放。 */
         const val PORTRAIT_DOCK_SCALE = 0.86f

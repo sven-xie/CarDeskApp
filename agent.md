@@ -8,7 +8,17 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.90（竖屏瀑布流 + 底部横条调比例 + 旋转不重载 APP）
+> - 文档版本：v2.95（竖屏 Dock 垂直居中修正）
+>
+> **v2.95 变更记录**：① 修复竖屏 Dock item 不垂直居中：`applyScale()` 的横屏上下 margin 标签只在横屏生效，竖屏不再把旧 margin 应用到新布局，快捷应用、右侧按钮、时间电量等全部按 `Gravity.CENTER_VERTICAL` 居中。实测 Dock 中心 y=1868，Logo / 按钮 / 快捷图标 / 时间电量组合中心均在 1867~1868。② 竖屏底栏高度使用 `preferences.bottomBarWidthDp`（与横屏 Dock 宽度一致，实测均为 104px）；竖屏横向 item 间距统一 10dp。③ 竖屏恢复按钮改为布局中原有的 `dockRestoreBottom`（底部居中、贴底），横屏使用 `dockRestore`。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.94 变更记录**：① 竖屏恢复按钮改用布局中原有的 `dockRestoreBottom`（56×20dp、屏幕底部居中、贴底），横屏继续使用左侧 `dockRestore`；`ActionBarUiManager.updateRestoreButtons()` 按方向和隐藏状态切换两个按钮的可见性，两个按钮都绑定“恢复操作栏”。② 竖屏操作栏高度不再固定 68dp，改为与横屏 Dock 宽度一致（`preferences.bottomBarWidthDp`，默认 60dp）；高度随设置项同步变化。③ 竖屏 item 横向间距统一为 10dp（与横屏竖向 action 间距一致），右操作组内部按钮间距也从 8dp 调整为 10dp；所有模块通过 `Gravity.CENTER_VERTICAL` 垂直居中。④ Logo 保持原 48dp 图标大小。⑤ 实机（T1160）验证：竖屏底部顺序为（左→右）Logo → 隐藏（向下）→ 语音 → 接单 → 护眼 → 分隔号 → 菜单 → 快捷应用 → 时间电量；时间电量为上下同一 item 且垂直居中，底栏高度与横屏 Dock 宽度一致，恢复按钮使用贴底样式。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.93 变更记录**：① 操作栏顺序按需求重排。横屏从上到下：时间电量 → 快捷应用列表 → 菜单 → 分隔号 → 护眼 → 接单助手 → 语音助手 → 隐藏 → Logo；竖屏从右往左：时间电量 → 快捷应用列表 → 菜单 → 分隔号 → 护眼 → 接单助手 → 语音助手 → 隐藏 → Logo（即代码中的从左到右反向排列）。② 时间 + 电量仍是同一个上下排列 item，竖屏在底部栏垂直居中。③ Logo 恢复原 48dp 图标大小，不再放大。④ 竖屏护眼 / 接单 / 语音 / 隐藏按钮组内部顺序反转为“隐藏 → 语音 → 接单 → 护眼”，保证从右往左阅读顺序正确；隐藏按钮保持向下。⑤ `AppWindowHostView` 的临时 detach 释放延迟由 350ms 放宽到 2000ms，避免 RecyclerView 跨多帧重排时误释放虚拟屏导致窗口 APP 空白。⑥ 实机（T1160）验证横屏 / 竖屏操作栏顺序符合要求，时间电量同组并居中，Logo 原尺寸。⑦ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.92 变更记录**：① 操作栏恢复原来的模块交互布局：取消扁平 `DockItem` 适配器，横屏恢复左侧竖向模块（时间电量 → 菜单 → 快捷应用 → 分隔线 → 右侧操作 → Logo），竖屏恢复底部横向模块（Logo → 时间电量 → 菜单 → 快捷应用占满剩余宽度 → 右侧操作）。② 时间与电量合并为同一个 module item，竖屏 / 横屏都上下显示（`clockBatteryGroup`）；Logo 图标加大到 56dp。③ 竖屏隐藏按钮旋转 -90° 显示向下箭头；恢复按钮改为屏幕底部居中、`bottomMargin=0`，并使用底边直角 / 顶边圆角背景 `bg_dock_restore_bottom`，真正贴着屏幕底部。④ 竖屏隐藏天气时继续同步隐藏天气后的分隔线（`topDistanceDivider` 需 `showWeather && showDistance`）。⑤ 实机（T1160）验证：横屏左侧模块布局恢复正常，时间 / 电量同组；竖屏底部模块布局正常，快捷应用与右侧操作均可见，恢复按钮贴底居中、隐藏按钮向下。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.91 变更记录**：① 操作栏改为扁平 RecyclerView：新增 `DockItem` / `DockItemAdapter`，横屏纵向、竖屏横向，所有条目都是列表 item（Logo、时间+电量、菜单、每个快捷应用、护眼、接单、语音、隐藏）。Logo item 尺寸加大到 72/68dp，图标本身 56dp；时间与电量合并为同一个 item 上下显示；竖屏隐藏按钮旋转 -90° 显示向下箭头。② 快捷应用按每个 APP 独立 item 渲染，长按仍进入快捷启动设置；应用列表刷新时同步重建 item，避免底部栏缺少快捷应用。③ 竖屏恢复按钮改为屏幕底部居中显示。④ 竖屏隐藏天气时同步隐藏天气后的分隔线：`topDistanceDivider` 现在要求 `showWeather && showDistance` 才显示。⑤ 实机（T1160）验证：竖屏底部为横向 RecyclerView，可横向滚动查看全部快捷应用与右侧操作；Logo、时间/电量、菜单、快捷应用、隐藏按钮均正常；横屏恢复左侧纵向 list。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.90 变更记录**：① 竖屏两列改为瀑布流：`layoutPortraitGrid()` 使用左右两列各自的 Y 游标，把下一张卡片放进当前较矮的列，窗口顶部不再强制对齐；卡片高度继续按横屏记录的 `portraitAspectRatios` 计算，宽高比保持一致。② 每张竖屏窗口底部新增小横条：`ResizeDecoration.drawPortraitHandles()` 在卡片底部绘制 40dp × 4dp 横条，`findResizeIndex()` 在横条附近命中；`ResizeTouchListener` / `activateResize()` / `finishResize()` 增加竖屏分支，长按后上下拖动可改变卡片高度与宽高比（0.42–0.99），松手后保持。③ 竖屏拖动比例后切回横屏：`syncLandscapeRatiosFromPortraitAspects()` 用 aspect 反算横屏 ratios 并持久化，保证横竖屏窗口比例一致。④ 旋转不再重载窗口 APP：`AppWindowHostView.onDetachedFromWindow()` 改为延迟 350ms 释放虚拟屏，旋转时 RecyclerView 短暂 detach / attach 会取消释放；`onAttachedToWindow()` 取消待释放并复用原虚拟屏。实测横屏切竖屏日志只有“宿主窗口暂时隐藏 → 重新绑定 TextureView Surface”，没有释放 / 创建虚拟屏 / 绑定应用 / 首帧重新启动。⑤ 实机（T1160 / 1200×1920）验证：瀑布流两列、底部横条可见；旋转前后 APP 画面保持、虚拟屏尺寸不变。⑥ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

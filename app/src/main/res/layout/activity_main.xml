@@ -94,6 +94,28 @@
             android:importantForAccessibility="no" />
     </FrameLayout>
 
+    <FrameLayout
+        android:id="@+id/dockRestoreBottom"
+        android:layout_width="56dp"
+        android:layout_height="20dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:alpha="0.9"
+        android:background="@drawable/bg_dock_restore_bottom"
+        android:clickable="true"
+        android:contentDescription="@string/dock_expand"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:visibility="visible">
+
+        <View
+            android:layout_width="20dp"
+            android:layout_height="2dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:background="@color/white"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
+
     <LinearLayout
         android:id="@+id/windowScrollGuide"
         android:layout_width="wrap_content"
