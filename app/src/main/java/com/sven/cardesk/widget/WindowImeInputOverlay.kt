@@ -23,6 +23,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.privileged.SystemPrivilege
+import com.sven.cardesk.userservice.UserDisplayHelper
 import com.sven.cardesk.userservice.UserServiceClient
 import kotlin.math.min
 
@@ -81,6 +83,12 @@ object WindowImeInputOverlay {
      */
     fun shouldUseOverlay(context: Context, displayId: Int): Boolean {
         if (displayId <= 0) return false
+        // 系统签名模式下 MyUserService 与桌面同进程，可以精确读取
+        // setDisplayImePolicy 是否真的生效：trusted 屏但策略设置失败时也要
+        // 弹出悬浮输入条，否则窗口里的输入框完全无法输入。
+        if (SystemPrivilege.isEnabled(context)) {
+            return !UserDisplayHelper.isImePolicyLocalApplied(displayId)
+        }
         return runCatching {
             val displayManager = context.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager ?: return@runCatching false

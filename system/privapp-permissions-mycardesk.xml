@@ -31,6 +31,11 @@
         <!-- 启用媒体会话的通知监听回退方案。 -->
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
+        <!-- 系统签名模式自动允许自身的悬浮窗 / 修改设置 AppOp。 -->
+        <permission name="android.permission.MANAGE_APP_OPS_MODES" />
+        <!-- 语音指令静默开关蓝牙 / WiFi（signature|privileged）。 -->
+        <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
+        <permission name="android.permission.NETWORK_SETTINGS" />
         <!-- 读取窗口内容，用于窗口预览 / 内容感知。 -->
         <permission name="android.permission.RETRIEVE_WINDOW_CONTENT" />
         <!-- 新版合并清单引入；缺失会导致 user 构建 system_server 启动崩溃。 -->

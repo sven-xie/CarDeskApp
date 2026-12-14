@@ -68,16 +68,25 @@ object SystemPrivilege {
     @Volatile
     private var inProcessEnabled = false
 
+    @Synchronized
     fun init(context: Context) {
-        val application = context.applicationContext
+        // ContentProvider 的 Binder 线程可能在 Application.onCreate 之前进入，
+        // 必须等 inProcessEnabled 计算完成后再置 initialized，避免别的线程读到
+        // initialized=true 而 inProcessEnabled 仍是默认 false 并误走 SuperServer。
+        if (initialized) return
+        // app_process / MySuperServer 里的 shellContext 由 createPackageContextAsUser
+        // 创建，没有加载 Application，applicationContext 可能为 null。
+        // 这里必须回退到 context 本身，否则会 NPE 并导致 UserService 的
+        // createVirtualDisplay / updateAppConfig 全部失败。
+        val application = context.applicationContext ?: context
         appContext = application
-        initialized = true
         // 这些类也会被加载到 MySuperServer / app_process 中执行 MyUserService；
         // 只有真正的 APP 进程（包名、uid 都对应自身）才允许切到进程内模式。
         ownProcess = application.packageName == BuildConfig.APPLICATION_ID &&
                 Process.myUid() == application.applicationInfo.uid
         if (!ownProcess) {
             inProcessEnabled = false
+            initialized = true
             AppLog.logI(
                 "$TAG 非 APP 进程（pkg=${application.packageName} uid=${Process.myUid()}），" +
                         "使用原有 SuperServer 路径"
@@ -88,6 +97,7 @@ object SystemPrivilege {
         // 只要求 INJECT_EVENTS：没有它窗口里的触摸无法在 APP 进程内注入，
         // 继续走 SuperServer 更安全；其余能力按需降级。
         inProcessEnabled = hasPermission(application, PERMISSION_INJECT_EVENTS)
+        initialized = true
         AppLog.logI("$TAG ${describe(application)}")
     }
 
@@ -104,9 +114,12 @@ object SystemPrivilege {
         return inProcessEnabled
     }
 
-    fun isOwnProcess(context: Context): Boolean =
-        context.applicationContext.packageName == BuildConfig.APPLICATION_ID &&
-                Process.myUid() == context.applicationContext.applicationInfo.uid
+    fun isOwnProcess(context: Context): Boolean {
+        // 同 init：shellContext 的 applicationContext 可能为 null。
+        val application = context.applicationContext ?: context
+        return application.packageName == BuildConfig.APPLICATION_ID &&
+                Process.myUid() == application.applicationInfo.uid
+    }
 
     fun isPlatformSigned(context: Context): Boolean = runCatching {
         context.packageManager.checkSignatures(

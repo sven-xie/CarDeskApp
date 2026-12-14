@@ -68,6 +68,9 @@ class UserMediaKeyRouter(
     /** @return 是否成功注册。 */
     fun start(): Boolean {
         if (started) return true
+        // setOnMediaKeyListener / OnMediaKeyListener 是隐藏 API。APP 进程内的
+        // 系统签名模式（以及部分开启 hiddenapi 过滤的 ROM）必须先申请豁免。
+        com.sven.cardesk.core.system.HiddenApiAccess.allow()
         val manager = obtainMediaSessionManager() ?: run {
             UserMyLogUtils.logW("$TAG start skipped: context or MediaSessionManager unavailable")
             return false

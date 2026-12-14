@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.MySuperServerClient
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -180,6 +181,9 @@ object OrderAccessibilityHelper {
     }
 
     private fun forceRebindViaShell(context: Context) {
+        // 系统签名模式没有启动 MySuperServer，ensureConnected() 会恒 true，
+        // 但 execShell 实际不可用；直接跳过，避免无效等待与误导日志。
+        if (SystemPrivilege.isEnabled(context)) return
         if (!MySuperServerClient.ensureConnected()) return
         val target = componentName(context).flattenToString()
         val current = runCatching {
@@ -241,6 +245,16 @@ object OrderAccessibilityHelper {
      * 写 `settings put secure ...`，效果与 adb 手动执行完全一致。
      */
     private fun tryEnableViaSuperServer(context: Context): Boolean {
+        // 系统签名模式没有 MySuperServer；ensureConnected() 恒 true 但 execShell
+        // 一定失败。此时只能依赖 WRITE_SECURE_SETTINGS，缺失时由用户在系统设置
+        // 里手动开启无障碍服务。
+        if (SystemPrivilege.isEnabled(context)) {
+            AppLog.logW(
+                "OrderAccessibilityHelper 系统签名模式缺少 WRITE_SECURE_SETTINGS，" +
+                        "无法自动开启无障碍服务，请手动开启"
+            )
+            return false
+        }
         if (!MySuperServerClient.ensureConnected()) {
             return false
         }

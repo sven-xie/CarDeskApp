@@ -23,6 +23,7 @@ import com.sven.cardesk.utils.ToastUtils
 import com.sven.cardesk.widget.WindowAction
 import com.sven.cardesk.widget.WindowActionPopup
 import com.sven.cardesk.widget.WindowHeightPopup
+import com.sven.cardesk.widget.WindowImeInputOverlay
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -693,6 +694,21 @@ class WindowUiManager(
                 iconRes = R.drawable.ic_window_height,
                 iconColorRes = R.color.accent_cyan
             ) { showWindowHeightAdjust() }
+        }
+        // 系统输入法没有进入虚拟屏（untrusted 屏，或系统签名模式下
+        // setDisplayImePolicy 未生效）时，保留手动“键盘输入”入口，
+        // 避免窗口里的输入框完全无法输入。
+        val displayId = window.appWindowHost.orderDisplayId
+        if (packageName != null && displayId > 0 &&
+            WindowImeInputOverlay.shouldUseOverlay(activity, displayId)
+        ) {
+            actions += WindowAction(
+                label = activity.getString(R.string.window_ime_input),
+                iconRes = R.drawable.ic_keyboard,
+                iconColorRes = R.color.accent_cyan
+            ) {
+                WindowImeInputOverlay.showManual(activity, displayId, packageName)
+            }
         }
         actions += WindowAction(
             label = activity.getString(R.string.window_close),

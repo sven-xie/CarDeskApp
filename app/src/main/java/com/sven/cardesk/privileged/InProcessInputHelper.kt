@@ -2,6 +2,7 @@ package com.sven.cardesk.privileged
 
 import android.content.Context
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import com.sven.cardesk.core.log.AppLog
@@ -23,6 +24,9 @@ object InProcessInputHelper {
     private const val TAG = "InProcessInputHelper"
 
     private const val KEYCODE_PASTE = 279
+
+    /** 按键按下到抬起的间隔；与 WindowInputHelper 的点击节奏一致。 */
+    private const val KEY_TAP_DURATION_MS = 20L
 
     private val keyboardExecutor: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
@@ -70,6 +74,10 @@ object InProcessInputHelper {
         }
         HiddenApiAccess.allow()
         for (event in events) {
+            // KeyCharacterMap 生成的事件 source 为 0（unknown）。部分输入框 /
+            // WebView 只把 source=KEYBOARD 的事件当作按键处理，这里统一补上，
+            // 与 shell `input text` 注入后的实际效果保持一致。
+            event.source = InputDevice.SOURCE_KEYBOARD
             if (!UserTouchHelper.injectInputEvent(event, displayId)) return false
         }
         AppLog.logI("$TAG keyboardInput ASCII displayId=$displayId length=${text.length}")
@@ -92,8 +100,17 @@ object InProcessInputHelper {
     private fun pressKey(keyCode: Int, displayId: Int): Boolean {
         HiddenApiAccess.allow()
         val now = SystemClock.uptimeMillis()
-        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
-        val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+        // 与 WindowInputHelper.keyTap 保持一致：source=KEYBOARD + FLAG_FROM_SYSTEM。
+        // 只带 keyCode 的 KeyEvent 在 WebView / 部分编辑器里不会被当作编辑快捷键，
+        // 表现为中文剪贴板粘贴（KEYCODE_PASTE=279）没有反应。
+        val down = KeyEvent(
+            now, now, KeyEvent.ACTION_DOWN, keyCode, 0,
+            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+        )
+        val up = KeyEvent(
+            now, now + KEY_TAP_DURATION_MS, KeyEvent.ACTION_UP, keyCode, 0,
+            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
+        )
         return UserTouchHelper.injectInputEvent(down, displayId) &&
                 UserTouchHelper.injectInputEvent(up, displayId)
     }

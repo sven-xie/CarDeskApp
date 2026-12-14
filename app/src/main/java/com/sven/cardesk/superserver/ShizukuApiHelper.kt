@@ -16,9 +16,11 @@ import android.view.Surface
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.core.system.AppClipboard
 import com.sven.cardesk.core.system.HiddenApiAccess
+import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.touch.Pointer
 import com.sven.cardesk.superserver.touch.PointersState
 import com.sven.cardesk.userservice.UserServiceClient
+import com.sven.cardesk.userservice.UserTouchHelper
 import com.sven.cardesk.utils.Utils
 import java.lang.reflect.Method
 import java.util.concurrent.Executor
@@ -322,6 +324,14 @@ object ShizukuApiHelper {
 
     fun injectKey(event: KeyEvent, displayId: Int) {
         if (UserServiceClient.injectKey(event, displayId)) {
+            return
+        }
+        // 系统签名模式没有 superServer 代理；本地 UserService 尚未就绪时
+        // 直接用 APP 进程的 INJECT_EVENTS 注入，避免按键被静默丢弃。
+        val context = runCatching { Utils.getContext() }.getOrNull()
+        if (context != null && SystemPrivilege.isEnabled(context) &&
+            UserTouchHelper.injectInputEvent(event, displayId)
+        ) {
             return
         }
         AppLog.logW("ShizukuApiHelper injectKey failed displayId=$displayId keyCode=${event.keyCode}")
@@ -1245,6 +1255,13 @@ object ShizukuApiHelper {
             // UserServiceClient 负责本地模式 MotionEvent 复制；返回值是系统
             // 真实注入结果，false 表示系统丢弃，不能再兜底重复注入。
             return UserServiceClient.injectTouch(event, displayId)
+        }
+
+        // 系统签名模式下没有 MySuperServer，ShizukuBinderWrapper 必然抛异常；
+        // 直接使用 APP 进程内的 INJECT_EVENTS 注入。
+        val context = runCatching { Utils.getContext() }.getOrNull()
+        if (context != null && SystemPrivilege.isEnabled(context)) {
+            return UserTouchHelper.injectInputEvent(event, displayId)
         }
 
         // 兜底：UserService 不可用 / 调用异常时，尝试旧的应用进程直接注入路径。

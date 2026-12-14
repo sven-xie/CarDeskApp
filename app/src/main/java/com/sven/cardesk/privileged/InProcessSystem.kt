@@ -23,8 +23,14 @@ object InProcessSystem {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** 在指定 display 上启动 Activity。 */
-    fun startActivity(context: Context, intent: Intent, displayId: Int): Boolean {
+    /**
+     * 在指定 display 上启动 Activity。
+     *
+     * @return true 表示 startActivity 已成功返回；false 表示明确失败（抛异常）；
+     *         null 表示等待主线程超时、结果未知。调用方不应把超时当成失败去重试，
+     *         否则主线程空闲后原请求仍会执行，造成同一窗口重复启动两个任务。
+     */
+    fun startActivity(context: Context, intent: Intent, displayId: Int): Boolean? {
         if (displayId <= 0) return false
         val runnable = {
             runCatching {
@@ -58,8 +64,10 @@ object InProcessSystem {
             result = runnable()
             latch.countDown()
         }
-        runCatching { latch.await(START_ACTIVITY_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
-        return result
+        val finished = runCatching {
+            latch.await(START_ACTIVITY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
+        return if (finished) result else null
     }
 
 }

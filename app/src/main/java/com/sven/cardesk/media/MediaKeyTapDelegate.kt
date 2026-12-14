@@ -44,6 +44,13 @@ class MediaKeyTapDelegate(
 
         if (!isKeyEnabled(event.keyCode)) return false
 
+        // 长按方向盘 / 蓝牙按键时系统会持续派发 repeatCount>0 的 ACTION_DOWN。
+        // 这些重复事件不能参与单击 / 双击计数，否则按一次长按就会被当成双击，
+        // 触发语音唤醒或自动确认订单。这里只消费，不计数。
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
+            return true
+        }
+
         if (event.action == KeyEvent.ACTION_DOWN) {
             onKeyTap(event.keyCode)
         }

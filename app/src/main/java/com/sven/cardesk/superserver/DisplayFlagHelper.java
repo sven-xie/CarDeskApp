@@ -101,6 +101,19 @@ public class DisplayFlagHelper {
         return flags;
     }
 
+    /**
+     * 最小可创建组合：只保留“窗口自己承载内容 + 支持触摸 + 释放时清理任务”。
+     *
+     * <p>个别 ROM 会额外校验 {@code PUBLIC} 等 flag；前面的组合都失败时用它兜底，
+     * 至少保证窗口能创建、APP 能被本 APP 启动（display owner 启动仍允许）。
+     * 代价是其他应用无法向该屏启动 Activity，只作为最后降级。</p>
+     */
+    public static int getDisplayFlagMinimal() {
+        return VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                | VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+                | VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+    }
+
     private static int baseFlags() {
         return VIRTUAL_DISPLAY_FLAG_PUBLIC
                 | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY

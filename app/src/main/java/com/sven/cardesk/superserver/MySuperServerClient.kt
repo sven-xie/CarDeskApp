@@ -85,6 +85,8 @@ object MySuperServerClient {
             remoteBinder = null
             remoteService = null
         }
+        // 系统签名模式不依赖外部服务端，不要让旧服务端退出影响窗口。
+        if (SystemPrivilege.isEnabled()) return@DeathRecipient
         notifyDisconnected()
         if (autoRestart) {
             scheduleRestart()
@@ -465,6 +467,14 @@ object MySuperServerClient {
     /** 由 [MySuperServerBinderProvider] 在收到 Binder 后调用。 */
     @JvmStatic
     fun onBinderRegistered(binder: IBinder) {
+        // 系统签名模式所有能力都在 APP 进程内完成，不再依赖 MySuperServer。
+        // 已刷过旧 root / Magisk 模块的设备上，旧的 superServer 仍可能主动回传
+        // Binder；如果这里接受，服务端退出时会触发 onDisconnected，把本来正常
+        // 的进程内窗口全部拆掉且无法恢复。直接忽略。
+        if (SystemPrivilege.isEnabled()) {
+            AppLog.logI("$TAG 系统签名模式，忽略外部 MySuperServer Binder 注册")
+            return
+        }
         synchronized(startLock) {
             if (remoteBinder === binder) {
                 binderLatch.countDown()

@@ -26,6 +26,15 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_CONNECT"
         tools:targetApi="31" />
+    <!-- 语音指令静默开关蓝牙：BLUETOOTH_PRIVILEGED 是 signature|privileged，
+         platform 签名普通安装即可授予，不依赖 priv-app 白名单。 -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_PRIVILEGED"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Android 10+ setWifiEnabled 要求 NETWORK_SETTINGS（signature）。 -->
+    <uses-permission
+        android:name="android.permission.NETWORK_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.INJECT_EVENTS"
         tools:ignore="ProtectedPermissions" />
@@ -92,6 +101,11 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- 系统签名模式自动允许自身的悬浮窗 / 修改系统设置 AppOp，
+         避免权限引导强制用户手动开启（非 priv-app 也能按签名授予）。 -->
+    <uses-permission
+        android:name="android.permission.MANAGE_APP_OPS_MODES"
         tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.RETRIEVE_WINDOW_CONTENT"

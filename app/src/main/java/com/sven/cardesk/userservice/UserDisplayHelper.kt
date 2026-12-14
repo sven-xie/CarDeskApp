@@ -32,6 +32,15 @@ object UserDisplayHelper {
     /** 创建成功的虚拟屏是否带 trusted flag；用于建屏后立即设置 IME 策略。 */
     private val trustedDisplayIds = HashSet<Int>()
 
+    /**
+     * 已确认 `DISPLAY_IME_POLICY_LOCAL` 生效的 display。
+     *
+     * <p>系统签名模式下 MyUserService 与桌面在同一进程，APP 侧可以直接读取这份
+     * 状态：trusted 屏但 IME 策略设置失败时，[WindowImeInputOverlay] 必须改用
+     * 主屏悬浮输入条，否则用户在窗口里根本无法输入。</p>
+     */
+    private val imePolicyLocalDisplayIds = HashSet<Int>()
+
     private val displays = HashMap<Int, VirtualDisplay>()
 
     fun releaseAllDisplays() {
@@ -39,7 +48,23 @@ object UserDisplayHelper {
             displays.values.toList().also { displays.clear() }
         }
         synchronized(trustedDisplayIds) { trustedDisplayIds.clear() }
+        synchronized(imePolicyLocalDisplayIds) { imePolicyLocalDisplayIds.clear() }
+        UserTouchHelper.clearDisplays()
         list.forEach { runCatching { it.release() } }
+    }
+
+    /**
+     * 指定虚拟屏的系统输入法是否已确认落在窗口内。
+     *
+     * <p>只在 APP 进程内运行 MyUserService（系统签名 / priv-app）时有效；
+     * shell / root 模式下这份状态在 MySuperServer 进程，APP 侧会返回 false，
+     * 调用方应回退到 `Display.FLAG_TRUSTED` 判断。</p>
+     */
+    fun isImePolicyLocalApplied(displayId: Int): Boolean {
+        if (displayId <= 0) return false
+        return synchronized(imePolicyLocalDisplayIds) {
+            imePolicyLocalDisplayIds.contains(displayId)
+        }
     }
 
     fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
@@ -71,6 +96,8 @@ object UserDisplayHelper {
     fun releaseVirtualDisplay(displayId: Int) {
         UserMyLogUtils.logI("MyUserService releaseVirtualDisplay displayId=$displayId")
         synchronized(trustedDisplayIds) { trustedDisplayIds.remove(displayId) }
+        synchronized(imePolicyLocalDisplayIds) { imePolicyLocalDisplayIds.remove(displayId) }
+        UserTouchHelper.unregisterDisplay(displayId)
         val display = synchronized(displays) { displays.remove(displayId) } ?: return
         runCatching { display.release() }
             .onFailure {
@@ -111,12 +138,26 @@ object UserDisplayHelper {
                 context, name, width, height, dpi, surface, effectiveFlags
             )
         }
+        if (display == null && effectiveFlags != DisplayFlagHelper.getDisplayFlagMinimal()) {
+            // 最后兜底：个别 ROM 对 PUBLIC / ROTATES_WITH_CONTENT 等 flag 有额外
+            // 校验。用最小组合至少保证窗口能创建、本 APP 能启动应用到该屏。
+            effectiveFlags = DisplayFlagHelper.getDisplayFlagMinimal()
+            UserMyLogUtils.logI(
+                TAG,
+                "createVirtualDisplayWithFlags retry with minimal flags " +
+                        "uid=${Process.myUid()} flags=0x${effectiveFlags.toString(16)}"
+            )
+            display = createVirtualDisplayWithFlags(
+                context, name, width, height, dpi, surface, effectiveFlags
+            )
+        }
 
         if (display != null) {
             val displayId = display.display.displayId
             synchronized(displays) {
                 displays[displayId] = display
             }
+            UserTouchHelper.registerDisplay(displayId, display)
             synchronized(trustedDisplayIds) {
                 if ((effectiveFlags and VIRTUAL_DISPLAY_FLAG_TRUSTED) != 0) {
                     trustedDisplayIds.add(displayId)
@@ -217,24 +258,27 @@ object UserDisplayHelper {
      *
      * 幂等：建屏后、启动应用后都会调用一次，并读回策略写日志，便于真机确认是否生效。
      */
-    fun applyImePolicyLocal(context: Context, displayId: Int) {
-        if (displayId <= 0) return
+    fun applyImePolicyLocal(context: Context, displayId: Int): Boolean {
+        if (displayId <= 0) return false
         if (!isTrustedDisplay(context, displayId)) {
             // Android 12+ 的 WindowManagerService 只允许 trusted virtual display
             // 设置 DISPLAY_IME_POLICY_LOCAL。adb shell（uid=2000）在多数非 AOSP
             // ROM 上没有 ADD_TRUSTED_DISPLAY，系统键盘不会显示在窗口里；由 APP
             // 侧 WindowImeInputOverlay 在主屏显示悬浮输入条并把文字注入窗口。
+            markImePolicyLocal(displayId, false)
             UserMyLogUtils.logI(
                 TAG,
                 "applyImePolicyLocal skipped displayId=$displayId: untrusted virtual display " +
                         "uid=${Process.myUid()}（系统输入法不能进入虚拟屏，改用悬浮输入框）"
             )
-            return
+            return false
         }
+        var applied = false
         runCatching {
-            val windowManager = windowManagerService() ?: run {
+            val windowManager = windowManagerService()
+            if (windowManager == null) {
                 UserMyLogUtils.logI(TAG, "applyImePolicyLocal IWindowManager unavailable displayId=$displayId")
-                return
+                return@runCatching
             }
             val interfaceClass = Class.forName("android.view.IWindowManager")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -250,10 +294,12 @@ object UserDisplayHelper {
                     interfaceClass.getMethod("getDisplayImePolicy", Int::class.javaPrimitiveType)
                         .invoke(windowManager, displayId) as? Int
                 }.getOrNull()
+                // 读回一致 = 生效；读回接口不存在时只能认为调用成功（未抛异常）。
+                applied = readBack == null || readBack == localPolicy
                 UserMyLogUtils.logI(
                     TAG,
                     "applyImePolicyLocal displayId=$displayId local=$localPolicy readBack=$readBack" +
-                            if (readBack != null && readBack != localPolicy) "（未生效）" else ""
+                            if (applied) "" else "（未生效）"
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // API 29/30：setShouldShowIme(displayId, true) 等价于 LOCAL
@@ -266,16 +312,35 @@ object UserDisplayHelper {
                     interfaceClass.getMethod("shouldShowIme", Int::class.javaPrimitiveType)
                         .invoke(windowManager, displayId) as? Boolean
                 }.getOrNull()
+                applied = readBack != false
                 UserMyLogUtils.logI(TAG, "applyImePolicyLocal displayId=$displayId shouldShowIme=$readBack")
             } else {
                 UserMyLogUtils.logI(TAG, "applyImePolicyLocal unsupported sdk=${Build.VERSION.SDK_INT}")
             }
         }.onFailure {
+            applied = false
             UserMyLogUtils.logI(
                 TAG,
                 "applyImePolicyLocal failed displayId=$displayId cause=${unwrapReflectCause(it)}",
                 it
             )
+        }
+        markImePolicyLocal(displayId, applied)
+        return applied
+    }
+
+    private fun markImePolicyLocal(displayId: Int, applied: Boolean) {
+        // display 可能在上一步反射调用期间被释放；不要给已销毁的 id 记录状态。
+        if (displayId <= 0) return
+        synchronized(displays) {
+            if (!displays.containsKey(displayId)) return
+        }
+        synchronized(imePolicyLocalDisplayIds) {
+            if (applied) {
+                imePolicyLocalDisplayIds.add(displayId)
+            } else {
+                imePolicyLocalDisplayIds.remove(displayId)
+            }
         }
     }
 

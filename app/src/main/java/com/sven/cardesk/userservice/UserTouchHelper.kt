@@ -22,16 +22,42 @@ object UserTouchHelper {
     const val INJECT_MODE_ASYNC = 0
 
     private val displays = HashMap<Int, VirtualDisplay>()
+
+    @Volatile
     private var setDisplayIdMethod: Method? = null
+
+    @Volatile
     private var injectInputEventMethod: Method? = null
+
+    @Volatile
     private var getDisplayIdMethod: Method? = null
+
+    @Volatile
     private var getDisplayIdResolved = false
+
+    @Volatile
     private var inputManager: Any? = null
 
     /** 串行化注入：多个 Binder 线程同时注入会让 InputDispatcher 收到错乱的事件流。 */
     private val injectLock = Any()
 
+    /** 登记虚拟屏，用于注入越界诊断；不参与注入逻辑。 */
+    fun registerDisplay(displayId: Int, display: VirtualDisplay) {
+        synchronized(displays) { displays[displayId] = display }
+    }
+
+    fun unregisterDisplay(displayId: Int) {
+        synchronized(displays) { displays.remove(displayId) }
+    }
+
+    fun clearDisplays() {
+        synchronized(displays) { displays.clear() }
+    }
+
     fun injectInputEvent(event: InputEvent, displayId: Int): Boolean {
+        // 工具类自身不依赖调用顺序：APP 进程内 MyUserService 直接调用时，
+        // 也要确保 InputManager / InputEvent 的隐藏 API 豁免已申请。
+        com.sven.cardesk.core.system.HiddenApiAccess.allow()
         return try {
             var setDisplayId = setDisplayIdMethod
             if (setDisplayId == null) {
@@ -103,9 +129,10 @@ object UserTouchHelper {
             val result = synchronized(injectLock) {
                 inputMethod.invoke(inputManager, event, mode)
             }
-            // mode=ASYNC 时 result=true 只代表“事件已进入 InputDispatcher 队列”，
-            // 不代表目标应用真的收到了。DOWN / UP 因此改用同步模式，
-            // 让 result 反映系统真实的注入结果（false 表示事件被丢弃）。
+            // 注意：统一使用 ASYNC 是为规避 WAIT_FOR_FINISH 在目标应用主线程
+            // 繁忙时阻塞注入线程甚至 ANR（CarPhoneExtention 实机结论）。
+            // 因此 result=true 只代表“事件已进入 InputDispatcher 队列”，
+            // 不代表目标应用真的收到；触摸卡死恢复依赖宿主侧的后续检测。
             if (result != true) {
                 Log.w(
                     TAG,

@@ -140,8 +140,15 @@ public final class DisplayManager {
             Method method = getGetDisplayInfoMethod();
             Object displayInfo = method.invoke(manager, displayId);
             if (displayInfo == null) {
-                // fallback when displayInfo is null
-                return getDisplayInfoFromDumpsysDisplay(userService, displayId);
+                // dumpsys 兜底只对 shell(2000) / root(0) 有意义。系统签名模式
+                // MyUserService 运行在 APP 进程（uid>=10000），既没有 DUMP 权限，
+                // 又可能在主线程同步拉起进程；直接返回 null，由调用方改用
+                // Display.getRealMetrics() 兜底。
+                int uid = android.os.Process.myUid();
+                if (uid == 0 || uid == 2000) {
+                    return getDisplayInfoFromDumpsysDisplay(userService, displayId);
+                }
+                return null;
             }
             Class<?> cls = displayInfo.getClass();
             // width and height already take the rotation into account

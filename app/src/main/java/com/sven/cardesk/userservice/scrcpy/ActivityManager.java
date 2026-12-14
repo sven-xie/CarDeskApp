@@ -91,7 +91,8 @@ public final class ActivityManager {
                     /* userId */ /* UserHandle.USER_CURRENT */ -2);
         } catch (Throwable e) {
             UserMyLogUtils.logI("Could not invoke method", e);
-            return 0;
+            // START_SUCCESS 是 0；异常必须用负数表示失败，不能和成功混淆。
+            return -1;
         }
     }
 
@@ -141,13 +142,20 @@ public final class ActivityManager {
     }
 
 
-    public static void startApp(Context context, String packageName, int displayId, boolean forceStop) {
+    /**
+     * 在指定 display 上启动应用。
+     *
+     * @return ActivityManager START_* 结果（>= 0 表示成功）；-1 表示无法构造
+     *         Intent 或调用异常。调用方必须据此判断是否真的启动成功，
+     *         不能把“方法没抛异常”当成成功。
+     */
+    public static int startApp(Context context, String packageName, int displayId, boolean forceStop) {
         PackageManager pm = context.getPackageManager();
 
         Intent launchIntent = getLaunchIntent(pm, packageName);
         if (launchIntent == null) {
             UserMyLogUtils.logI("Cannot create launch intent for app " + packageName);
-            return;
+            return -1;
         }
 
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -161,7 +169,7 @@ public final class ActivityManager {
         if (forceStop) {
             am.forceStopPackage(packageName);
         }
-        am.startActivity(launchIntent, options);
+        return am.startActivity(launchIntent, options);
     }
 
     public static Intent getLaunchIntent(PackageManager pm, String packageName) {

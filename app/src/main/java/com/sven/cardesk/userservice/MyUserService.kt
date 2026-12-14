@@ -44,7 +44,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 15
+        const val SERVICE_IMPL_VERSION = 16
 
         const val TASK_QUERY_MAX = 30
 
@@ -97,6 +97,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     private val appDeathRecipient = IBinder.DeathRecipient {
         UserMyLogUtils.logI(TAG, "MyUserService APP binder died, releasing all virtual displays")
         stopMediaKeyRouting()
+        UserProcessLifeChecker.onAppProcessDied()
         UserDisplayHelper.releaseAllDisplays()
     }
 
@@ -246,20 +247,33 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         UserMyLogUtils.logI(
             "MyUserService startActivity displayId=$displayId intent=${intent.component?.packageName}"
         )
-        if (context != null && SystemPrivilege.isEnabled(context)) {
+        val serviceContext = context
+        if (serviceContext != null && SystemPrivilege.isEnabled(serviceContext)) {
             // 系统签名模式：具备后台启动权限时优先用 ActivityOptions；
             // 失败 / 缺权限时继续走原来的 startActivityAsUser 逻辑兜底。
             val resumed = runCatching {
                 com.sven.cardesk.utils.LifecycleUtils.getResumedActivity()
             }.getOrNull()
-            if ((SystemPrivilege.canStartActivity(context) || resumed != null) &&
-                InProcessSystem.startActivity(context, intent, displayId)
-            ) {
-                return true
+            if (SystemPrivilege.canStartActivity(serviceContext) || resumed != null) {
+                // null = 等待主线程超时、结果未知：仍按成功处理，避免主线程空闲后
+                // 原请求真的启动、调用方又失败重试导致同一窗口出现两个任务。
+                val started = InProcessSystem.startActivity(serviceContext, intent, displayId)
+                if (started != false) {
+                    if (started == true) {
+                        // 部分 ROM 会在新任务创建后把虚拟屏的 IME 策略重置为
+                        // FALLBACK。建屏时设置过一次，这里启动成功后再确认一次，
+                        // 否则系统键盘会回到主屏，而 WindowImeInputOverlay 又因为
+                        // 记录的是“已生效”不弹兜底。
+                        runCatching {
+                            UserDisplayHelper.applyImePolicyLocal(serviceContext, displayId)
+                        }
+                    }
+                    return true
+                }
             }
             UserMyLogUtils.logW(
                 "$TAG 进程内 startActivity 不可用（permission=" +
-                        "${SystemPrivilege.canStartActivity(context)} resumed=$resumed），" +
+                        "${SystemPrivilege.canStartActivity(serviceContext)} resumed=$resumed），" +
                         "回退 startActivityAsUser"
             )
         }
@@ -272,8 +286,14 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             return true
         }
         return try {
-            ActivityManager.startApp(context, intent.component?.packageName ?: "", displayId, false)
-            true
+            val result = ActivityManager.startApp(
+                context,
+                intent.component?.packageName ?: "",
+                displayId,
+                false
+            )
+            UserMyLogUtils.logI("MyUserService startActivity startApp result=$result")
+            result >= 0
         } catch (throwable: Throwable) {
             UserMyLogUtils.logI("MyUserService startActivity error", throwable)
             false

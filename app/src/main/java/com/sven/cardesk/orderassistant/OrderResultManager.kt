@@ -582,6 +582,18 @@ internal class OrderResultManager(
                                 if (!isCurrentCallRequest(state, requestToken)) return@post
                                 if (OrderPhonePageDetector.isPhoneActivity(topAfter)) {
                                     triggerDialCall(window, state, topAfter)
+                                } else if (topAfter == null) {
+                                    // 任务栈查询失败（缺 REAL_GET_TASKS / 瞬态异常）不等于
+                                    // “没有跳转”。此时保留学习到的坐标，避免把用户手动
+                                    // 学习的结果误删；下一次拨打会继续尝试。
+                                    window.showOrderAssistantTip(
+                                        "接单助手 · 未能确认电话页面，已保留打电话位置",
+                                        true
+                                    )
+                                    AppLog.logW(
+                                        "OrderAssistant 打乘客电话未确认：任务栈查询为空 " +
+                                                "pkg=${window.orderPackageName}"
+                                    )
                                 } else {
                                     removeCoordinate(
                                         OrderPageCoordinateCache.ACTION_CALL_BUTTON,

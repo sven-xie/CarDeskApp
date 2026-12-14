@@ -3,6 +3,7 @@ package com.sven.cardesk.userservice;
 import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.RemoteException;
@@ -13,6 +14,7 @@ import com.sven.cardesk.superserver.SuperServerConstants;
 import org.json.JSONObject;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,6 +64,8 @@ public final class UserProcessLifeChecker {
      */
     private static final int TASK_QUERY_MAX = 100;
     private static volatile Handler sHandler;
+    /** 进程监听属于常驻 MySuperServer 进程，只注册一次；APP 重启只更新 sService。 */
+    private static volatile boolean sInitialized = false;
     private static final ProcessObserver sObserver = new ProcessObserver();
     private static final MyTaskObserver taskObserver = new MyTaskObserver();
 
@@ -91,6 +95,13 @@ public final class UserProcessLifeChecker {
             IMyAppService appService
     ) {
         sService = appService;
+        if (sInitialized) {
+            // APP 进程重启后 MySuperServer 会重新 createUserService 并再次
+            // attachAppBinder；这里只更新 service，不重复注册观察者 / 新建线程。
+            UserMyLogUtils.logI(TAG + " UserProcessLifeChecker 复用已有进程监听");
+            return;
+        }
+        sInitialized = true;
 
         HandlerThread thread = new HandlerThread("UserProcessLifeChecker");
         thread.start();
@@ -119,6 +130,44 @@ public final class UserProcessLifeChecker {
         }
     }
 
+    /**
+     * APP 进程死亡后注销观察者并清空窗口 / 进程状态。
+     *
+     * <p>UserService 由 APP APK 的 PathClassLoader 加载；APP 重启后可能是一个
+     * 新的 classloader / 新的静态实例。如果这里不注销，常驻 MySuperServer 会
+     * 累积多份进程观察者与任务栈监听。清理后新实例可以重新注册。</p>
+     */
+    public static void onAppProcessDied() {
+        Handler handler = sHandler;
+        if (handler != null) {
+            handler.removeCallbacksAndMessages(null);
+        }
+        if (sInitialized) {
+            sInitialized = false;
+            try {
+                ActivityManagerApis.unregisterProcessObserver(sObserver);
+            } catch (Throwable throwable) {
+                UserMyLogUtils.logW(TAG + " 注销进程监听失败: " + throwable);
+            }
+            try {
+                ActivityManagerApis.unregisterTaskStackListener(taskObserver);
+            } catch (Throwable throwable) {
+                UserMyLogUtils.logW(TAG + " 注销任务栈监听失败: " + throwable);
+            }
+            if (handler != null) {
+                handler.getLooper().quitSafely();
+            }
+            sHandler = null;
+        }
+        sWindowApps.clear();
+        sSleepNotified.clear();
+        sUidPids.clear();
+        synchronized (uidPidListMap) {
+            uidPidListMap.clear();
+        }
+        UserMyLogUtils.logI(TAG + " UserProcessLifeChecker 已清理 APP 进程状态");
+    }
+
 
     /**
      * 注册窗口承载的第三方 APP。注册后开始监听该 uid 的进程死亡事件，
@@ -131,7 +180,20 @@ public final class UserProcessLifeChecker {
         int uid = -1;
         if (context != null) {
             try {
-                uid = context.getPackageManager().getPackageUid(packageName, userId);
+                // PackageManager#getPackageUid(String, int) 的第二个参数是 flags，
+                // 不是 userId。非 0 用户必须走 getPackageUidAsUser，否则会把
+                // “用户 id”当作 flag 解析出错误 uid，进程死亡时误报窗口休眠。
+                PackageManager pm = context.getPackageManager();
+                if (userId <= 0) {
+                    uid = pm.getPackageUid(packageName, 0);
+                } else {
+                    Method method = PackageManager.class.getMethod(
+                            "getPackageUidAsUser", String.class, int.class);
+                    Object value = method.invoke(pm, packageName, userId);
+                    if (value instanceof Integer) {
+                        uid = (Integer) value;
+                    }
+                }
             } catch (Throwable throwable) {
                 UserMyLogUtils.logW(TAG + " registerWindowApp getPackageUid error: " + throwable);
             }
