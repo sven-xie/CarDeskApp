@@ -681,18 +681,21 @@ class WindowUiManager(
                 activity.packageManager.getApplicationInfo(packageName, 0)
             ).toString()
         }.getOrNull()
-        val actions = listOf(
-            WindowAction(
+        val portrait = activity.resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+        val actions = mutableListOf<WindowAction>()
+        if (!portrait) {
+            actions += WindowAction(
                 label = activity.getString(R.string.window_height_title),
                 iconRes = R.drawable.ic_window_height,
                 iconColorRes = R.color.accent_cyan
-            ) { showWindowHeightAdjust() },
-            WindowAction(
-                label = activity.getString(R.string.window_close),
-                iconRes = R.drawable.ic_close,
-                iconColorRes = R.color.accent_red
-            ) { clearWindow(index) }
-        )
+            ) { showWindowHeightAdjust() }
+        }
+        actions += WindowAction(
+            label = activity.getString(R.string.window_close),
+            iconRes = R.drawable.ic_close,
+            iconColorRes = R.color.accent_red
+        ) { clearWindow(index) }
         WindowActionPopup(
             context = activity,
             anchor = window.windowDragHandle,

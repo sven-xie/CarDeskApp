@@ -188,9 +188,10 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         orderAssistantQuickSettings.onResume()
         voiceAssistantQuickSettings.onResume()
         appearanceQuickSettings.onResume()
-        actionBarUi.applyOrientationDockState(
-            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        )
+        val portrait = resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+        actionBarUi.applyOrientationLayout(portrait)
+        actionBarUi.applyOrientationDockState(portrait)
         actionBarUi.applyWidth()
         appDrawerUi.loadAppsIfNeeded()
         actionBarUi.updateCommonApps()
@@ -333,6 +334,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        actionBarUi.applyOrientationLayout(
+            newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
+        )
         actionBarUi.applyOrientationDockState(
             newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
         )

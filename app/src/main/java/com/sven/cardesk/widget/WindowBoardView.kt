@@ -84,6 +84,8 @@ class WindowBoardView @JvmOverloads constructor(
     private var resizeStartY = 0f
     private var resizePendingIndex = -1
     private var resizeLongPress: Runnable? = null
+    private var portraitResizeStartHeight = 0
+    private var portraitResizeColumnWidth = 0
     private var fullscreenIndex: Int? = null
     private var scrollOffset = 0
         set(value) {
@@ -97,6 +99,20 @@ class WindowBoardView @JvmOverloads constructor(
     private var pageGestureStartX = 0f
     private var pageGestureStartOffset = 0
     private var pageGesturePointerCount = 0
+
+    /** 竖屏两列网格：每张卡片的宽高比（宽 / 高），由横屏布局记录。 */
+    private var portraitAspectRatios = FloatArray(0)
+    private var portraitContentHeight = 0
+    private var portraitItemTops = IntArray(0)
+    private var portraitItemHeights = IntArray(0)
+    private var portraitItemLefts = IntArray(0)
+    private var portraitItemWidths = IntArray(0)
+
+    /** 竖屏三指上下滚动。 */
+    private var verticalGestureActive = false
+    private var verticalGestureStartY = 0f
+    private var verticalGestureStartOffset = 0
+    private var verticalGesturePointerCount = 0
     private var pendingVisibleWindow: Int? = null
     private var pendingGuideIndex: Int? = null
     private var threeFingerScrollReported = false
@@ -180,7 +196,13 @@ class WindowBoardView @JvmOverloads constructor(
     private fun viewportWidth(): Int =
         (recycler.width - recycler.paddingLeft - recycler.paddingRight).coerceAtLeast(1)
 
+    private fun isPortraitGrid(): Boolean = height > width
+
     private fun maxScrollOffset(): Int {
+        if (isPortraitGrid()) {
+            val viewportHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+            return (portraitContentHeight - viewportHeight).coerceAtLeast(0)
+        }
         if (pageStarts.isEmpty()) return 0
         val contentEnd = pageStarts.last() + pageWidths.last()
         return (contentEnd - viewportWidth()).coerceAtLeast(0)
@@ -227,6 +249,64 @@ class WindowBoardView @JvmOverloads constructor(
             count++
         }
         return if (count == 0) 0f else sum / count
+    }
+
+    private fun pointerCentroidY(event: MotionEvent, excludeIndex: Int = -1): Float {
+        var sum = 0f
+        var count = 0
+        for (index in 0 until event.pointerCount) {
+            if (index == excludeIndex) continue
+            sum += event.getY(index)
+            count++
+        }
+        return if (count == 0) 0f else sum / count
+    }
+
+    private fun beginVerticalGesture(event: MotionEvent) {
+        verticalGestureActive = true
+        verticalGestureStartY = pointerCentroidY(event)
+        verticalGestureStartOffset = scrollOffset
+        verticalGesturePointerCount = event.pointerCount
+        deferWindowShadows()
+    }
+
+    private fun handleVerticalGesture(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount != verticalGesturePointerCount) {
+                    verticalGestureStartY = pointerCentroidY(event)
+                    verticalGestureStartOffset = scrollOffset
+                    verticalGesturePointerCount = event.pointerCount
+                }
+                val centroid = pointerCentroidY(event)
+                val target = (verticalGestureStartOffset - (centroid - verticalGestureStartY))
+                    .roundToInt()
+                    .coerceIn(0, maxScrollOffset())
+                if (target != scrollOffset) {
+                    scrollOffset = target
+                    recycler.requestLayout()
+                }
+                deferWindowShadows()
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                verticalGestureStartY = pointerCentroidY(event)
+                verticalGestureStartOffset = scrollOffset
+                verticalGesturePointerCount = event.pointerCount
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                verticalGestureStartY = pointerCentroidY(event, event.actionIndex)
+                verticalGestureStartOffset = scrollOffset
+                verticalGesturePointerCount = event.pointerCount - 1
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                verticalGestureActive = false
+                deferWindowShadows()
+                AppLog.logI("WindowBoardView 竖屏三指滑动结束 offset=$scrollOffset")
+            }
+        }
     }
 
     private fun beginPageGesture(event: MotionEvent) {
@@ -302,9 +382,24 @@ class WindowBoardView @JvmOverloads constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 用户开始操作时立即结束演示并回到演示前的位置，避免抢手势。
             cancelThreeFingerSwipeDemo(restore = true)
-            windowIndexAt(event.x).takeIf { it >= 0 }?.let {
+            windowIndexAt(event.x, event.y).takeIf { it >= 0 }?.let {
                 lastTouchedWindowIndex = it
             }
+        }
+        if (isPortraitGrid()) {
+            if (verticalGestureActive) {
+                handleVerticalGesture(event)
+                return true
+            }
+            if (event.pointerCount >= 3 && maxScrollOffset() > 0) {
+                val cancel = MotionEvent.obtain(event)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                beginVerticalGesture(event)
+                return true
+            }
+            return super.dispatchTouchEvent(event)
         }
         if (pageGestureActive) {
             handlePageGesture(event)
@@ -570,6 +665,8 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun applyDefaultRatioToEmptyWindow() {
         if (items.isEmpty()) return
+        // 竖屏使用两列网格，ratios 由横屏布局维护，竖屏窗口增删不修改横屏比例。
+        if (height > width) return
         if (items.last().binding.appWindowHost.currentPackageName != null) return
         ratios = normalize(ratios, items.size)
         if (!ratiosCustomized &&
@@ -695,14 +792,9 @@ class WindowBoardView @JvmOverloads constructor(
         val basePadding = dp(4)
         val portrait = viewHeight > viewWidth
         val (leftPadding, rightPadding) = when {
+            // 竖屏操作栏在底部，窗口板使用完整宽度，不做左右 Dock 内边距。
+            portrait -> basePadding to basePadding
             !sidebarInsetHidden -> basePadding to basePadding
-            portrait -> {
-                // 竖屏隐藏 Dock：把 Dock 宽度平均分到左右内边距，可用宽度与
-                // Dock 显示时完全一致，窗口尺寸不发生 resize，只整体居中移动。
-                val half = sidebarInsetWidth / 2
-                (basePadding + half) to (basePadding + sidebarInsetWidth - half)
-            }
-
             else -> {
                 // 横屏隐藏 Dock：内容整体左移，窗口尺寸保持不变。
                 basePadding to (basePadding + sidebarInsetWidth)
@@ -745,6 +837,13 @@ class WindowBoardView @JvmOverloads constructor(
     /** 指定窗口当前是否完整显示在窗口板可视区域内。 */
     fun isWindowFullyVisible(index: Int): Boolean {
         if (fullscreenIndex != null) return true
+        if (isPortraitGrid()) {
+            val top = portraitItemTops.getOrNull(index) ?: return false
+            val heightPx = portraitItemHeights.getOrNull(index) ?: return false
+            val visibleTop = top - scrollOffset
+            val visibleBottom = visibleTop + heightPx
+            return visibleTop >= paddingTop && visibleBottom <= height - paddingBottom
+        }
         val start = pageStarts.getOrNull(index) ?: return false
         val width = pageWidths.getOrNull(index) ?: return false
         val left = start - scrollOffset
@@ -753,10 +852,11 @@ class WindowBoardView @JvmOverloads constructor(
 
     /** 窗口板当前是否还有可滚动空间（三指滑动引导是否仍有意义）。 */
     val hasScrollRoom: Boolean
-        get() = canPage()
+        get() = if (isPortraitGrid()) maxScrollOffset() > 0 else canPage()
 
     /** 指定窗口被可视区域裁切掉的水平宽度（px）。 */
     private fun hiddenWidthOf(index: Int): Int {
+        if (isPortraitGrid()) return 0
         val start = pageStarts.getOrNull(index) ?: return 0
         val width = pageWidths.getOrNull(index) ?: return 0
         val left = start - scrollOffset
@@ -766,9 +866,23 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     /** 触摸点落在哪个窗口上；返回 -1 表示落在窗口之间的间隙或还没有完成布局。 */
-    private fun windowIndexAt(x: Float): Int {
+    private fun windowIndexAt(x: Float, y: Float): Int {
         if (items.isEmpty()) return -1
         fullscreenIndex?.let { return if (it in items.indices) it else -1 }
+        if (isPortraitGrid()) {
+            if (portraitItemTops.size != items.size) return -1
+            val localY = y + scrollOffset
+            for (index in items.indices) {
+                val top = portraitItemTops[index].toFloat()
+                val bottom = top + portraitItemHeights[index]
+                val left = portraitItemLefts[index].toFloat()
+                val right = left + portraitItemWidths[index]
+                if (x >= left && x <= right && localY >= top && localY <= bottom) {
+                    return index
+                }
+            }
+            return -1
+        }
         if (pageStarts.size != items.size || pageWidths.size != items.size) return -1
         val localX = x - recycler.paddingLeft - contentCenterOffset +
                 scrollOffset + demoOffset
@@ -921,38 +1035,31 @@ class WindowBoardView @JvmOverloads constructor(
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
-        // 先按新方向刷新 Dock 隐藏时的右侧内边距，确保下面的宽高比换算使用
-        // 与即将进行的布局完全一致的可用宽度，避免每次旋转宽度被累加放大。
+        // 竖屏使用两列网格，不再通过横屏 ratios 换算；横屏沿用原 ratios。
         applySidebarInsetPadding(width, height)
-        var aspectRatiosChanged = false
         if (oldWidth > 0 && oldHeight > 0 && width > 0 && height > 0) {
             val wasLandscape = oldWidth > oldHeight
             val isLandscape = width > height
             if (wasLandscape != isLandscape) {
+                pageGestureActive = false
+                verticalGestureActive = false
+                contentCenterOffset = 0
+                scrollOffset = 0
                 if (isLandscape) {
-                    portraitBaseWindowHeight = 0
-                } else if (windowHeightRatio > 0.01f && lastLaidOutWindowHeight > 0) {
-                    // 记录横屏实际窗口高度（去除 heightRatio 影响），竖屏按同一
-                    // 基准还原，保证切换前后默认窗口像素宽高一致。
-                    portraitBaseWindowHeight = (lastLaidOutWindowHeight / windowHeightRatio)
-                        .roundToInt()
+                    // 竖屏可能拖动过窗口比例，切回横屏时按 aspect 重建宽度比例。
+                    syncLandscapeRatiosFromPortraitAspects(width, height)
                 }
-                // 窗口宽度按行高计算；方向变化后先按上一方向的真实像素宽度
-                // 换算出新 ratios，保证同一张窗口卡片的宽高比不变。
-                aspectRatiosChanged = preserveAspectRatiosAfterOrientationChange(width, height)
                 if (lastTouchedWindowIndex in items.indices) {
                     pendingVisibleWindow = lastTouchedWindowIndex
                 }
+                AppLog.logI(
+                    "WindowBoardView 切换${if (isLandscape) "横屏" else "竖屏瀑布流"}布局"
+                )
             }
         }
         updateOrientation()
-        applyDefaultRatioToEmptyWindow()
-        if (aspectRatiosChanged) {
-            // 等空窗口默认比例也更新后再持久化，避免把上一方向的比例写回磁盘。
-            AppLog.logI(
-                "WindowBoardView 横竖屏切换保持窗口宽高比 ratios=${ratios.joinToString()}"
-            )
-            onAspectRatiosChanged?.invoke(ratios.copyOf())
+        if (width >= height) {
+            applyDefaultRatioToEmptyWindow()
         }
     }
 
@@ -972,6 +1079,30 @@ class WindowBoardView @JvmOverloads constructor(
             lastLaidOutWindowHeight,
             windowHeight,
             availableWidth
+        )
+    }
+
+    /**
+     * 竖屏窗口拖动过比例后，切回横屏时把 aspect 换算成横屏 ratios，
+     * 保证同一窗口的宽高比在横竖屏之间保持一致。
+     */
+    private fun syncLandscapeRatiosFromPortraitAspects(width: Int, height: Int) {
+        if (items.isEmpty() || portraitAspectRatios.size != items.size) return
+        val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
+            .coerceAtLeast(1)
+        val availableHeight = (height - recycler.paddingTop - recycler.paddingBottom)
+            .coerceAtLeast(1)
+        if (availableWidth <= 0 || availableHeight <= 0) return
+        val updated = FloatArray(items.size) { index ->
+            (portraitAspectRatios[index] * availableHeight / availableWidth)
+                .coerceAtLeast(0.02f)
+        }
+        if (updated.contentEquals(ratios)) return
+        ratios = updated
+        ratiosCustomized = true
+        onAspectRatiosChanged?.invoke(ratios.copyOf())
+        AppLog.logI(
+            "WindowBoardView 按竖屏比例恢复横屏 ratios=${ratios.joinToString()}"
         )
     }
 
@@ -1038,9 +1169,19 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun activateResize(index: Int) {
         if (index < 0 || index >= items.size) return
+        resizePendingIndex = -1
+        if (isPortraitGrid()) {
+            resizingIndex = index
+            portraitResizeStartHeight = portraitItemHeights.getOrElse(index) { 0 }
+            portraitResizeColumnWidth = portraitItemWidths.getOrElse(index) { 0 }
+            items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(true)
+            AppLog.logI("WindowBoardView 竖屏窗口比例调整开始 index=$index")
+            recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            recycler.invalidateItemDecorations()
+            return
+        }
         resizingIndex = index
         ratiosCustomized = true
-        resizePendingIndex = -1
         val content = if (orientationVertical) {
             (recycler.height - recycler.paddingTop - recycler.paddingBottom).coerceAtLeast(1)
         } else {
@@ -1067,6 +1208,17 @@ class WindowBoardView @JvmOverloads constructor(
         if (resizingIndex >= 0) {
             val index = resizingIndex
             resizingIndex = -1
+            if (isPortraitGrid()) {
+                items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
+                recycler.requestLayout()
+                recycler.invalidateItemDecorations()
+                AppLog.logI(
+                    "WindowBoardView 竖屏窗口比例调整结束 index=$index " +
+                            "aspect=${portraitAspectRatios.getOrElse(index) { 0f }}"
+                )
+                resizePendingIndex = -1
+                return
+            }
             setResizeHighlight(false)
             ratiosCustomized = true
             applyRatios()
@@ -1126,7 +1278,7 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun startWindowDrag(item: WindowItem): Boolean {
-        if (fullscreenIndex != null || dragging) return false
+        if (fullscreenIndex != null || dragging || isPortraitGrid()) return false
         val position = items.indexOf(item)
         if (isQuickLaunchIndex(position)) return false
         val holder = recycler.findViewHolderForAdapterPosition(position) ?: return false
@@ -1304,6 +1456,11 @@ class WindowBoardView @JvmOverloads constructor(
                 return
             }
 
+            if (availableHeight > availableWidth) {
+                layoutPortraitGrid(recycler, state, availableWidth, availableHeight)
+                return
+            }
+
             val normalized = normalize(ratios, state.itemCount)
             val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val gap = dp(6)
@@ -1348,6 +1505,16 @@ class WindowBoardView @JvmOverloads constructor(
             pageStarts = starts
             pageWidths = widths
             lastLaidOutWindowHeight = windowHeight
+            if (portraitAspectRatios.size != state.itemCount) {
+                portraitAspectRatios = FloatArray(state.itemCount) {
+                    WindowLayoutSpec.DEFAULT_WIDTH_RATIO
+                }
+            }
+            for (index in 0 until state.itemCount) {
+                portraitAspectRatios[index] =
+                    (widths[index].toFloat() / windowHeight.toFloat())
+                        .coerceIn(0.2f, 3f)
+            }
             val contentEnd = if (state.itemCount > 0) {
                 starts[state.itemCount - 1] + widths[state.itemCount - 1]
             } else {
@@ -1421,6 +1588,83 @@ class WindowBoardView @JvmOverloads constructor(
             }
         }
 
+        /**
+         * 竖屏两列网格：每行两个窗口，卡片宽度取半屏，高度 = 宽度 / 该窗口
+         * 在横屏时的宽高比。列表按 scrollOffset 上下滚动，支持三指上下滑动。
+         */
+        private fun layoutPortraitGrid(
+            recycler: RecyclerView.Recycler,
+            state: RecyclerView.State,
+            availableWidth: Int,
+            availableHeight: Int
+        ) {
+            val count = state.itemCount
+            val gap = dp(8)
+            val columnWidth = ((availableWidth - gap) / 2).coerceAtLeast(1)
+            if (portraitAspectRatios.size != count) {
+                portraitAspectRatios = FloatArray(count) {
+                    WindowLayoutSpec.DEFAULT_WIDTH_RATIO
+                }
+            }
+            val heights = IntArray(count) { index ->
+                val aspect = portraitAspectRatios[index].coerceIn(0.2f, 3f)
+                (columnWidth / aspect).roundToInt().coerceAtLeast(dp(160))
+            }
+            val tops = IntArray(count)
+            val lefts = IntArray(count)
+            val columnTops = intArrayOf(paddingTop, paddingTop)
+            val leftBase = paddingLeft
+            for (i in 0 until count) {
+                // 瀑布流：每张卡片放进当前较矮的一列，顶部不对齐。
+                val column = if (columnTops[0] <= columnTops[1]) 0 else 1
+                tops[i] = columnTops[column]
+                lefts[i] = leftBase + column * (columnWidth + gap)
+                columnTops[column] += heights[i] + gap
+            }
+            val contentBottom = maxOf(columnTops[0], columnTops[1]) - gap
+            val lastBottom = contentBottom.coerceAtLeast(paddingTop)
+            val contentHeight = (lastBottom - paddingTop).coerceAtLeast(availableHeight)
+            portraitContentHeight = contentHeight
+            portraitItemTops = tops
+            portraitItemHeights = heights
+            portraitItemLefts = lefts
+            portraitItemWidths = IntArray(count) { columnWidth }
+
+            val maxOffset = (contentHeight - availableHeight).coerceAtLeast(0)
+            pendingVisibleWindow?.let { pending ->
+                if (pending in 0 until count) {
+                    val itemTop = tops[pending]
+                    val itemBottom = itemTop + heights[pending]
+                    scrollOffset = when {
+                        itemTop - scrollOffset < paddingTop ->
+                            itemTop - paddingTop
+
+                        itemBottom - scrollOffset > height - paddingBottom ->
+                            itemBottom - (height - paddingBottom)
+
+                        else -> scrollOffset
+                    }
+                }
+                pendingVisibleWindow = null
+            }
+            scrollOffset = scrollOffset.coerceIn(0, maxOffset)
+
+            for (i in 0 until count) {
+                val view = recycler.getViewForPosition(i)
+                addView(view)
+                val left = portraitItemLefts[i]
+                val top = tops[i] - scrollOffset
+                measureExact(view, columnWidth, heights[i])
+                layoutDecoratedWithMargins(
+                    view,
+                    left,
+                    top,
+                    left + columnWidth,
+                    top + heights[i]
+                )
+            }
+        }
+
         private fun measureExact(view: View, width: Int, height: Int) {
             view.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -1428,7 +1672,22 @@ class WindowBoardView @JvmOverloads constructor(
             )
         }
 
-        override fun canScrollVertically(): Boolean = false
+        override fun canScrollVertically(): Boolean =
+            isPortraitGrid() && maxScrollOffset() > 0
+
+        override fun scrollVerticallyBy(
+            dy: Int,
+            recycler: RecyclerView.Recycler,
+            state: RecyclerView.State
+        ): Int {
+            if (!isPortraitGrid()) return 0
+            val before = scrollOffset
+            scrollOffset = (scrollOffset + dy).coerceIn(0, maxScrollOffset())
+            if (scrollOffset != before) {
+                requestLayout()
+            }
+            return scrollOffset - before
+        }
 
         override fun canScrollHorizontally(): Boolean = false
 
@@ -1592,6 +1851,10 @@ class WindowBoardView @JvmOverloads constructor(
 
         override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
             if (fullscreenIndex != null || parent.childCount == 0) return
+            if (isPortraitGrid()) {
+                drawPortraitHandles(c, parent)
+                return
+            }
             val gap = dpFloat(6f)
             val length = min(
                 (if (orientationVertical) parent.width else parent.height) * 0.32f,
@@ -1647,8 +1910,56 @@ class WindowBoardView @JvmOverloads constructor(
             }
         }
 
+        private fun drawPortraitHandles(c: Canvas, parent: RecyclerView) {
+            val length = dpFloat(40f)
+            val thickness = dpFloat(4f)
+            for (index in 0 until parent.childCount) {
+                val child = parent.getChildAt(index) ?: continue
+                val position = parent.getChildAdapterPosition(child)
+                if (position == RecyclerView.NO_POSITION) continue
+                val active = resizingIndex == position
+                paint.style = Paint.Style.FILL
+                paint.color = ContextCompat.getColor(
+                    context,
+                    if (active) R.color.accent_cyan else R.color.text_secondary
+                )
+                paint.alpha = if (active) 255 else 140
+                val cx = child.left + child.width / 2f
+                val y = child.bottom + dpFloat(2f)
+                c.drawRoundRect(
+                    RectF(
+                        cx - length / 2f,
+                        y,
+                        cx + length / 2f,
+                        y + thickness
+                    ),
+                    thickness / 2f,
+                    thickness / 2f,
+                    paint
+                )
+            }
+            paint.alpha = 255
+        }
+
         fun findResizeIndex(x: Float, y: Float): Int {
             if (fullscreenIndex != null) return -1
+            if (isPortraitGrid()) {
+                val length = dpFloat(40f)
+                val hit = dpFloat(10f)
+                for (index in 0 until recycler.childCount) {
+                    val child = recycler.getChildAt(index) ?: continue
+                    val position = recycler.getChildAdapterPosition(child)
+                    if (position == RecyclerView.NO_POSITION) continue
+                    val cx = child.left + child.width / 2f
+                    val handleY = child.bottom + dpFloat(2f)
+                    if (abs(x - cx) <= length / 2f + hit &&
+                        abs(y - handleY) <= hit
+                    ) {
+                        return position
+                    }
+                }
+                return -1
+            }
             val gap = dpFloat(6f)
             val hit = dpFloat(6f)
             val length = min(
@@ -1708,6 +2019,26 @@ class WindowBoardView @JvmOverloads constructor(
                             resizeLongPress = null
                             resizePendingIndex = -1
                         }
+                        return
+                    }
+                    if (isPortraitGrid()) {
+                        val columnWidth = portraitResizeColumnWidth.coerceAtLeast(1)
+                        val minHeight =
+                            (columnWidth / WindowLayoutSpec.MAX_WIDTH_RATIO).roundToInt()
+                                .coerceAtLeast(1)
+                        val maxHeight =
+                            (columnWidth / WindowLayoutSpec.MIN_WIDTH_RATIO).roundToInt()
+                                .coerceAtLeast(minHeight)
+                        val newHeight = (portraitResizeStartHeight + (e.y - resizeStartY))
+                            .roundToInt()
+                            .coerceIn(minHeight, maxHeight)
+                        portraitAspectRatios[resizingIndex] =
+                            (columnWidth.toFloat() / newHeight.toFloat())
+                                .coerceIn(
+                                    WindowLayoutSpec.MIN_WIDTH_RATIO,
+                                    WindowLayoutSpec.MAX_WIDTH_RATIO
+                                )
+                        recycler.requestLayout()
                         return
                     }
                     val available = if (orientationVertical) {

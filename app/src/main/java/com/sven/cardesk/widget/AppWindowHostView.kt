@@ -73,6 +73,9 @@ class AppWindowHostView @JvmOverloads constructor(
      */
     private var forwardingTouchGesture = false
 
+    /** RecyclerView 旋转重排会短暂 detach / attach 窗口；延迟释放虚拟屏，避免 APP 重载。 */
+    private var pendingDetachRelease: Runnable? = null
+
     private val contentHelper = WindowContentUiHelper(
         context = context,
         hostView = this,
@@ -272,6 +275,9 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // 旋转 / 布局重排后快速重新 attach：取消待释放，保留原虚拟屏和 APP。
+        pendingDetachRelease?.let { mainHandler.removeCallbacks(it) }
+        pendingDetachRelease = null
         displayController.onAttachedToWindow()
     }
 
@@ -280,7 +286,13 @@ class AppWindowHostView @JvmOverloads constructor(
         // 手势进行到一半时窗口被移除 / 重建：复位转发状态，避免下一条手势
         // 误以为仍属于虚拟屏。
         forwardingTouchGesture = false
-        displayController.onDetachedFromWindow()
+        pendingDetachRelease?.let { mainHandler.removeCallbacks(it) }
+        val release = Runnable {
+            pendingDetachRelease = null
+            displayController.onDetachedFromWindow()
+        }
+        pendingDetachRelease = release
+        mainHandler.postDelayed(release, DETACH_RELEASE_DELAY_MS)
     }
 
     /**
@@ -425,5 +437,10 @@ class AppWindowHostView @JvmOverloads constructor(
 
     override fun showOrderAssistantTip(text: String?, highlight: Boolean) {
         overlayHelper.showTip(text, highlight)
+    }
+
+    private companion object {
+        /** detach 后等待重新 attach 的时间；旋转重排通常在同一帧内完成。 */
+        const val DETACH_RELEASE_DELAY_MS = 350L
     }
 }

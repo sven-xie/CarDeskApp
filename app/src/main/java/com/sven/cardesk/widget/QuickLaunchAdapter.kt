@@ -11,7 +11,7 @@ import com.sven.cardesk.utils.IconUtils
 
 class QuickLaunchAdapter(
     private val onClick: (AppInfo) -> Unit,
-    private val vertical: Boolean = false,
+    private var vertical: Boolean = false,
     private val onLongClick: ((AppInfo) -> Unit)? = null
 ) : RecyclerView.Adapter<QuickLaunchAdapter.ViewHolder>() {
 
@@ -21,6 +21,12 @@ class QuickLaunchAdapter(
     private var itemHeight = ViewGroup.LayoutParams.WRAP_CONTENT
     private var itemPadding = DisplayUtils.dip2px(6f)
     private var gap = DisplayUtils.dip2px(10f)
+
+    fun setVertical(value: Boolean) {
+        if (vertical == value) return
+        vertical = value
+        notifyDataSetChanged()
+    }
 
     fun submit(newApps: List<AppInfo>) {
         // 高度变化会反复触发重算，列表未变化时避免重复刷新造成抖动。
@@ -84,7 +90,11 @@ class QuickLaunchAdapter(
         item.root.layoutParams = (item.root.layoutParams as? RecyclerView.LayoutParams
             ?: RecyclerView.LayoutParams(itemWidth, ViewGroup.LayoutParams.WRAP_CONTENT)).apply {
             width = itemWidth
-            height = if (vertical) itemHeight else ViewGroup.LayoutParams.WRAP_CONTENT
+            height = if (itemHeight != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                itemHeight
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
             if (vertical) {
                 marginStart = 0
                 topMargin = if (position == 0) 0 else gap
