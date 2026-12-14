@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.95（竖屏 Dock 垂直居中修正）
+> - 文档版本：v2.96（横屏窗口分隔号不再贴屏幕右侧）
+>
+> **v2.96 变更记录**：① 修复横屏最右侧一直显示窗口分隔号：`ResizeDecoration.onDrawOver()` 原来把窗口右边缘的拖动分隔号 `coerceAtMost(parent.width - 2dp)` 钳制到屏幕右边；当第 4 个窗口右侧在屏幕外时，它会在屏幕最右侧画出一条固定分隔号。现在只有在分隔号位置仍位于窗口可视范围内才绘制（`x in 0..parent.width-2dp`），窗口右侧滑出屏幕时直接跳过；第五个 / 第 4 个窗口滑入可视区后分隔号自然跟随该窗口右边缘。② `findResizeIndex()` 同步改为跳过屏幕外分隔号，避免右侧不可见分隔号仍可命中拖动。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.95 变更记录**：① 修复竖屏 Dock item 不垂直居中：`applyScale()` 的横屏上下 margin 标签只在横屏生效，竖屏不再把旧 margin 应用到新布局，快捷应用、右侧按钮、时间电量等全部按 `Gravity.CENTER_VERTICAL` 居中。实测 Dock 中心 y=1868，Logo / 按钮 / 快捷图标 / 时间电量组合中心均在 1867~1868。② 竖屏底栏高度使用 `preferences.bottomBarWidthDp`（与横屏 Dock 宽度一致，实测均为 104px）；竖屏横向 item 间距统一 10dp。③ 竖屏恢复按钮改为布局中原有的 `dockRestoreBottom`（底部居中、贴底），横屏使用 `dockRestore`。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

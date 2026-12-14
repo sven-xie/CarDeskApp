@@ -1880,7 +1880,8 @@ class WindowBoardView @JvmOverloads constructor(
                 val thickness = dpFloat(4f)
                 if (orientationVertical) {
                     val x = parent.width / 2f
-                    val y = (child.bottom + gap / 2f).coerceAtMost(parent.height - dpFloat(2f))
+                    val y = child.bottom + gap / 2f
+                    if (y > parent.height - dpFloat(2f)) continue
                     c.drawRoundRect(
                         RectF(
                             x - thickness / 2f,
@@ -1893,7 +1894,10 @@ class WindowBoardView @JvmOverloads constructor(
                         paint
                     )
                 } else {
-                    val x = (child.right + gap / 2f).coerceAtMost(parent.width - dpFloat(2f))
+                    val x = child.right + gap / 2f
+                    // 分隔号必须跟随窗口右边缘；窗口右侧已经在屏幕外时直接不画，
+                    // 不要钳制到屏幕右边，否则会一直贴在屏幕右侧像多出一个分隔号。
+                    if (x < 0f || x > parent.width - dpFloat(2f)) continue
                     val y = (child.top + child.bottom) / 2f
                     c.drawRoundRect(
                         RectF(
@@ -1972,14 +1976,14 @@ class WindowBoardView @JvmOverloads constructor(
                 if (position == RecyclerView.NO_POSITION) continue
                 if (items.getOrNull(position)?.landscape == true) continue
                 if (orientationVertical) {
-                    val handleY =
-                        (child.bottom + gap / 2f).coerceAtMost(recycler.height - dpFloat(2f))
+                    val handleY = child.bottom + gap / 2f
+                    if (handleY > recycler.height - dpFloat(2f)) continue
                     if (abs(y - handleY) <= hit &&
                         abs(x - recycler.width / 2f) <= length / 2f
                     ) return index
                 } else {
-                    val handleX =
-                        (child.right + gap / 2f).coerceAtMost(recycler.width - dpFloat(2f))
+                    val handleX = child.right + gap / 2f
+                    if (handleX < 0f || handleX > recycler.width - dpFloat(2f)) continue
                     val handleY = (child.top + child.bottom) / 2f
                     if (abs(x - handleX) <= hit &&
                         abs(y - handleY) <= length / 2f
