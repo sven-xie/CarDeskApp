@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.100（竖屏拖拽提示 / 四指 / 排序保持）
+> - 文档版本：v2.101（竖屏三点拖动支持左右换列）
+>
+> **v2.101 变更记录**：① 修复竖屏长按三点不能与左右窗口交换位置：`DragCallback.getMovementFlags()` 竖屏由只允许 UP/DOWN 改为同时允许 `UP | DOWN | LEFT | RIGHT`，拖动可以跨越左右两列触发 `onMove()` 交换 adapter position。② 拖动结束继续同步 `items`、`ratios`、`portraitAspectRatios` 并 `persistOrder()`；实机竖屏将左侧窗口拖到右侧后窗口包名顺序交换，随后切横屏仍保持新顺序。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.100 变更记录**：① 竖屏长按底部比例横条时与横屏一致：`activateResize()` / `finishResize()` 调用 `setResizeHighlight()`，拖动中的窗口显示白色背景、APP 图标和“上下拖动调整窗口大小”文案；提示文案根据竖屏网格选择 vertical。② 竖屏顶部三点支持长按拖动排序：移除 `startWindowDrag()` 中的竖屏禁用，`DragCallback` 竖屏使用 UP|DOWN 方向；`WindowAdapter.moveItem()` 同步移动 `portraitAspectRatios`，拖拽结束调用 `persistOrder()`，切换横屏后窗口顺序和宽高比继续生效。③ 竖屏瀑布流底部预留滚动空间，最后一个应用窗口的比例横条可完整显示；“猜你想要”空窗口不显示比例横条。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

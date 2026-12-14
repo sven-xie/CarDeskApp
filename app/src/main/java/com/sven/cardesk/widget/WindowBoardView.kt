@@ -1781,7 +1781,11 @@ class WindowBoardView @JvmOverloads constructor(
             viewHolder: RecyclerView.ViewHolder
         ): Int {
             if (isQuickLaunchIndex(viewHolder.bindingAdapterPosition)) return 0
-            val drag = if (isPortraitGrid() || orientationVertical) {
+            val drag = if (isPortraitGrid()) {
+                // 竖屏瀑布流既要支持上下换位，也要支持左右两列互换。
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                        ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+            } else if (orientationVertical) {
                 ItemTouchHelper.UP or ItemTouchHelper.DOWN
             } else {
                 ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
