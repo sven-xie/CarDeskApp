@@ -36,8 +36,8 @@ fun signingValue(key: String): String? =
     keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
 /** 版本号，同时用于 APK 产物命名。 */
-val appVersionCode = 105
-val appVersionName = "1.0.5"
+val appVersionCode = 106
+val appVersionName = "1.0.6"
 
 val releaseSigningConfigured =
     listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
