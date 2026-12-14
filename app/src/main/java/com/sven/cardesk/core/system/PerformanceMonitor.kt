@@ -80,7 +80,7 @@ class PerformanceMonitor(context: Context) {
                 if (lastCpuTotal > 0 && total > lastCpuTotal) {
                     result = (((active - lastCpuActive) * 100.0) / (total - lastCpuTotal))
                         .roundToInt()
-                        .coerceIn(0, 100)
+                        .coerceIn(0, 95)
                 }
                 lastCpuActive = active
                 lastCpuTotal = total
@@ -102,7 +102,7 @@ class PerformanceMonitor(context: Context) {
         if (lastAppWall > 0 && wall > lastAppWall) {
             result = (((cpu - lastAppCpu) * 100.0) / (wall - lastAppWall))
                 .roundToInt()
-                .coerceIn(0, 100)
+                .coerceIn(0, 95)
         }
         lastAppCpu = cpu
         lastAppWall = wall
@@ -124,7 +124,7 @@ class PerformanceMonitor(context: Context) {
         if (lastProcTotal > 0 && total > lastProcTotal) {
             result = (100.0 - (idle - lastProcIdle) * 100.0 / (total - lastProcTotal))
                 .roundToInt()
-                .coerceIn(0, 100)
+                .coerceIn(0, 95)
         }
         lastProcTotal = total
         lastProcIdle = idle
@@ -141,7 +141,7 @@ class PerformanceMonitor(context: Context) {
         if (ok && info.totalMem > 0) {
             return (((info.totalMem - info.availMem) * 100.0) / info.totalMem)
                 .roundToInt()
-                .coerceIn(0, 100)
+                .coerceIn(0, 95)
         }
         return readProcMemory()
     }
@@ -164,7 +164,7 @@ class PerformanceMonitor(context: Context) {
         if (total <= 0) return null
         return (((total - available) * 100.0) / total)
             .roundToInt()
-            .coerceIn(0, 100)
+            .coerceIn(0, 95)
     }
 
     private fun readTemperature(): Float? {
