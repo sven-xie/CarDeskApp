@@ -398,9 +398,9 @@ class ActionBarUiManager(
             dockHiddenByOrientation[previous] = dockHidden
         }
         lastOrientationPortrait = portrait
-        // 每次进入竖屏都强制收起操作栏；横屏恢复该方向上次的状态。
+        // 横屏切到竖屏时操作栏默认显示；横屏恢复该方向上次的状态。
         val target = if (portrait) {
-            true
+            false
         } else {
             dockHiddenByOrientation.getOrPut(false) { false }
         }

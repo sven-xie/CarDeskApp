@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.98（猜你喜欢不显示三点 / 四指拖动窗口）
+> - 文档版本：v2.99（横屏切竖屏默认显示操作栏）
+>
+> **v2.99 变更记录**：① 横屏切换到竖屏时操作栏默认显示：`ActionBarUiManager.applyOrientationDockState()` 的 `portrait` 分支目标改为 `false`（显示 Dock），不再强制隐藏；横屏仍恢复横屏方向上次的隐藏 / 显示状态。② 竖屏用户手动隐藏后，同方向内保持隐藏；再次从横屏进入竖屏会重新默认显示。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.98 变更记录**：① “猜你想要”快捷窗口始终隐藏顶部三点手柄：`updateDragHandleVisibility()` 判断 `empty && items.lastOrNull() === item`，只有最后一个空快捷窗口隐藏；其它空窗口仍显示三点并可关闭。`updateQuickLaunchVisibility()` 在窗口增删 / 排序时同步刷新手柄。② 窗口板拖动从三指改为四指：`WindowBoardView.dispatchTouchEvent()` 的横屏左右翻页与竖屏上下滚动都改为 `pointerCount >= 4`；引导文案同步改为“四指左右滑动 / 重播四指滑动演示”。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
