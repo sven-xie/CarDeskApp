@@ -136,7 +136,8 @@ class TopBarUiManager(
             visibleIf(preferences.topBarShowTemperature && !portrait)
 
         // 分隔线只在前后都有内容时显示，避免出现孤立的分隔线。
-        binding.topBar.topDistanceDivider.visibility = visibleIf(showDistance)
+        binding.topBar.topDistanceDivider.visibility =
+            visibleIf(showDistance && showWeather)
         binding.topBar.topSpeedDivider.visibility =
             visibleIf(showSpeed && showDistance)
         binding.topBar.topTrafficDivider.visibility =
