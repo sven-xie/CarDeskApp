@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.99（横屏切竖屏默认显示操作栏）
+> - 文档版本：v2.100（竖屏拖拽提示 / 四指 / 排序保持）
+>
+> **v2.100 变更记录**：① 竖屏长按底部比例横条时与横屏一致：`activateResize()` / `finishResize()` 调用 `setResizeHighlight()`，拖动中的窗口显示白色背景、APP 图标和“上下拖动调整窗口大小”文案；提示文案根据竖屏网格选择 vertical。② 竖屏顶部三点支持长按拖动排序：移除 `startWindowDrag()` 中的竖屏禁用，`DragCallback` 竖屏使用 UP|DOWN 方向；`WindowAdapter.moveItem()` 同步移动 `portraitAspectRatios`，拖拽结束调用 `persistOrder()`，切换横屏后窗口顺序和宽高比继续生效。③ 竖屏瀑布流底部预留滚动空间，最后一个应用窗口的比例横条可完整显示；“猜你想要”空窗口不显示比例横条。④ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.99 变更记录**：① 横屏切换到竖屏时操作栏默认显示：`ActionBarUiManager.applyOrientationDockState()` 的 `portrait` 分支目标改为 `false`（显示 Dock），不再强制隐藏；横屏仍恢复横屏方向上次的隐藏 / 显示状态。② 竖屏用户手动隐藏后，同方向内保持隐藏；再次从横屏进入竖屏会重新默认显示。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >

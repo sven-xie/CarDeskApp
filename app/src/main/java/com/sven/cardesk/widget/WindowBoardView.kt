@@ -1149,7 +1149,7 @@ class WindowBoardView @JvmOverloads constructor(
 
     private fun setResizeHighlight(active: Boolean) {
         val hint = context.getString(
-            if (orientationVertical) {
+            if (isPortraitGrid() || orientationVertical) {
                 R.string.window_resize_hint_vertical
             } else {
                 R.string.window_resize_hint_horizontal
@@ -1174,6 +1174,7 @@ class WindowBoardView @JvmOverloads constructor(
             portraitResizeStartHeight = portraitItemHeights.getOrElse(index) { 0 }
             portraitResizeColumnWidth = portraitItemWidths.getOrElse(index) { 0 }
             items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(true)
+            setResizeHighlight(true)
             AppLog.logI("WindowBoardView 竖屏窗口比例调整开始 index=$index")
             recycler.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             recycler.invalidateItemDecorations()
@@ -1209,6 +1210,7 @@ class WindowBoardView @JvmOverloads constructor(
             resizingIndex = -1
             if (isPortraitGrid()) {
                 items.getOrNull(index)?.binding?.appWindowHost?.setResizeDeferred(false)
+                setResizeHighlight(false)
                 recycler.requestLayout()
                 recycler.invalidateItemDecorations()
                 AppLog.logI(
@@ -1277,7 +1279,7 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun startWindowDrag(item: WindowItem): Boolean {
-        if (fullscreenIndex != null || dragging || isPortraitGrid()) return false
+        if (fullscreenIndex != null || dragging) return false
         val position = items.indexOf(item)
         if (isQuickLaunchIndex(position)) return false
         val holder = recycler.findViewHolderForAdapterPosition(position) ?: return false
@@ -1749,6 +1751,19 @@ class WindowBoardView @JvmOverloads constructor(
                 }
                 ratios[to] = ratio
             }
+            if (portraitAspectRatios.size == items.size) {
+                val aspect = portraitAspectRatios[from]
+                if (from < to) {
+                    for (index in from until to) {
+                        portraitAspectRatios[index] = portraitAspectRatios[index + 1]
+                    }
+                } else if (from > to) {
+                    for (index in from downTo to + 1) {
+                        portraitAspectRatios[index] = portraitAspectRatios[index - 1]
+                    }
+                }
+                portraitAspectRatios[to] = aspect
+            }
             updateQuickLaunchVisibility()
             notifyItemMoved(from, to)
             recycler.requestLayout()
@@ -1766,7 +1781,7 @@ class WindowBoardView @JvmOverloads constructor(
             viewHolder: RecyclerView.ViewHolder
         ): Int {
             if (isQuickLaunchIndex(viewHolder.bindingAdapterPosition)) return 0
-            val drag = if (orientationVertical) {
+            val drag = if (isPortraitGrid() || orientationVertical) {
                 ItemTouchHelper.UP or ItemTouchHelper.DOWN
             } else {
                 ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
