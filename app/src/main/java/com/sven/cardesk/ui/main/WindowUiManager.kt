@@ -670,21 +670,24 @@ class WindowUiManager(
     }
 
     private fun showWindowMenu(index: Int, window: WindowAppBinding) {
-        val packageName = window.appWindowHost.currentPackageName
-        if (packageName.isNullOrBlank()) return
-        val icon = runCatching {
-            val raw = activity.packageManager.getApplicationIcon(packageName)
-            IconUtils.roundedForDisplay(activity, raw)
-        }.getOrNull()
-        val label = window.appWindowHost.currentLabel ?: runCatching {
-            activity.packageManager.getApplicationLabel(
-                activity.packageManager.getApplicationInfo(packageName, 0)
-            ).toString()
-        }.getOrNull()
+        val packageName = window.appWindowHost.currentPackageName?.takeIf { it.isNotBlank() }
+        val icon = packageName?.let { pkg ->
+            runCatching {
+                val raw = activity.packageManager.getApplicationIcon(pkg)
+                IconUtils.roundedForDisplay(activity, raw)
+            }.getOrNull()
+        }
+        val label = window.appWindowHost.currentLabel ?: packageName?.let { pkg ->
+            runCatching {
+                activity.packageManager.getApplicationLabel(
+                    activity.packageManager.getApplicationInfo(pkg, 0)
+                ).toString()
+            }.getOrNull()
+        }
         val portrait = activity.resources.configuration.orientation ==
                 Configuration.ORIENTATION_PORTRAIT
         val actions = mutableListOf<WindowAction>()
-        if (!portrait) {
+        if (!portrait && packageName != null) {
             actions += WindowAction(
                 label = activity.getString(R.string.window_height_title),
                 iconRes = R.drawable.ic_window_height,

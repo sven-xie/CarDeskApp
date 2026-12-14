@@ -391,7 +391,7 @@ class WindowBoardView @JvmOverloads constructor(
                 handleVerticalGesture(event)
                 return true
             }
-            if (event.pointerCount >= 3 && maxScrollOffset() > 0) {
+            if (event.pointerCount >= 4 && maxScrollOffset() > 0) {
                 val cancel = MotionEvent.obtain(event)
                 cancel.action = MotionEvent.ACTION_CANCEL
                 super.dispatchTouchEvent(cancel)
@@ -405,7 +405,7 @@ class WindowBoardView @JvmOverloads constructor(
             handlePageGesture(event)
             return true
         }
-        if (event.pointerCount >= 3 && canPage()) {
+        if (event.pointerCount >= 4 && canPage()) {
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
             super.dispatchTouchEvent(cancel)
@@ -642,7 +642,6 @@ class WindowBoardView @JvmOverloads constructor(
 
     fun closeWindow(index: Int) {
         if (index !in items.indices) return
-        if (items[index].binding.appWindowHost.currentPackageName == null) return
         cancelThreeFingerSwipeDemo(restore = true)
         removeWindowItem(index)
         if (items.none { it.binding.appWindowHost.currentPackageName == null }) {
@@ -1372,6 +1371,7 @@ class WindowBoardView @JvmOverloads constructor(
         val lastIndex = items.lastIndex
         items.forEachIndexed { index, item ->
             item.binding.appWindowHost.setQuickLaunchEnabled(index == lastIndex)
+            updateDragHandleVisibility(item)
         }
     }
 
@@ -1413,8 +1413,11 @@ class WindowBoardView @JvmOverloads constructor(
     }
 
     private fun updateDragHandleVisibility(item: WindowItem) {
+        // “猜你想要”快捷窗口始终不显示三点手柄；其它空窗口仍然显示，可关闭。
         val empty = item.binding.appWindowHost.currentPackageName == null
-        item.binding.windowDragHandle.visibility = if (empty) View.GONE else View.VISIBLE
+        val quickLaunchWindow = empty && items.lastOrNull() === item
+        item.binding.windowDragHandle.visibility =
+            if (quickLaunchWindow) View.GONE else View.VISIBLE
         // 窗口不再叠加磨砂 / 半透明背景，直接完整展示应用画面。
         item.binding.root.setCardBackgroundColor(Color.TRANSPARENT)
     }
@@ -1623,7 +1626,10 @@ class WindowBoardView @JvmOverloads constructor(
             }
             val contentBottom = maxOf(columnTops[0], columnTops[1]) - gap
             val lastBottom = contentBottom.coerceAtLeast(paddingTop)
-            val contentHeight = (lastBottom - paddingTop).coerceAtLeast(availableHeight)
+            // 底部多留一点滚动空间，保证最后一个窗口下面的比例横条能完整露出。
+            val handleSpace = dp(14)
+            val contentHeight = (lastBottom - paddingTop + handleSpace)
+                .coerceAtLeast(availableHeight)
             portraitContentHeight = contentHeight
             portraitItemTops = tops
             portraitItemHeights = heights
@@ -1921,6 +1927,10 @@ class WindowBoardView @JvmOverloads constructor(
                 val child = parent.getChildAt(index) ?: continue
                 val position = parent.getChildAdapterPosition(child)
                 if (position == RecyclerView.NO_POSITION) continue
+                // “猜你想要”空窗口不显示比例横条。
+                if (items.getOrNull(position)
+                        ?.binding?.appWindowHost?.currentPackageName == null
+                ) continue
                 val active = resizingIndex == position
                 paint.style = Paint.Style.FILL
                 paint.color = ContextCompat.getColor(
@@ -1954,6 +1964,9 @@ class WindowBoardView @JvmOverloads constructor(
                     val child = recycler.getChildAt(index) ?: continue
                     val position = recycler.getChildAdapterPosition(child)
                     if (position == RecyclerView.NO_POSITION) continue
+                    if (items.getOrNull(position)
+                            ?.binding?.appWindowHost?.currentPackageName == null
+                    ) continue
                     val cx = child.left + child.width / 2f
                     val handleY = child.bottom + dpFloat(2f)
                     if (abs(x - cx) <= length / 2f + hit &&

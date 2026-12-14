@@ -8,7 +8,11 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.96（横屏窗口分隔号不再贴屏幕右侧）
+> - 文档版本：v2.98（猜你喜欢不显示三点 / 四指拖动窗口）
+>
+> **v2.98 变更记录**：① “猜你想要”快捷窗口始终隐藏顶部三点手柄：`updateDragHandleVisibility()` 判断 `empty && items.lastOrNull() === item`，只有最后一个空快捷窗口隐藏；其它空窗口仍显示三点并可关闭。`updateQuickLaunchVisibility()` 在窗口增删 / 排序时同步刷新手柄。② 窗口板拖动从三指改为四指：`WindowBoardView.dispatchTouchEvent()` 的横屏左右翻页与竖屏上下滚动都改为 `pointerCount >= 4`；引导文案同步改为“四指左右滑动 / 重播四指滑动演示”。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
+>
+> **v2.97 变更记录**：① 竖屏瀑布流底部多预留 14dp 滚动空间（`handleSpace`），最后一个窗口的比例横条可以完整滚入可视区。② “猜你想要”空窗口（`currentPackageName == null`）不再绘制底部比例横条，也不会命中长按调比例。③ 空窗口恢复显示顶部三个点手柄：`updateDragHandleVisibility()` 对所有窗口都设为 VISIBLE；`WindowUiManager.showWindowMenu()` 不再因为窗口没有 APP 而直接返回，空窗口菜单至少提供“关闭窗口”，`WindowBoardView.closeWindow()` 也允许关闭空窗口。④ 空窗口不会显示“窗口高度”入口（横屏也只在有 APP 时显示），避免对空占位做无意义高度调整。⑤ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
 > **v2.96 变更记录**：① 修复横屏最右侧一直显示窗口分隔号：`ResizeDecoration.onDrawOver()` 原来把窗口右边缘的拖动分隔号 `coerceAtMost(parent.width - 2dp)` 钳制到屏幕右边；当第 4 个窗口右侧在屏幕外时，它会在屏幕最右侧画出一条固定分隔号。现在只有在分隔号位置仍位于窗口可视范围内才绘制（`x in 0..parent.width-2dp`），窗口右侧滑出屏幕时直接跳过；第五个 / 第 4 个窗口滑入可视区后分隔号自然跟随该窗口右边缘。② `findResizeIndex()` 同步改为跳过屏幕外分隔号，避免右侧不可见分隔号仍可命中拖动。③ 验证：`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 >
