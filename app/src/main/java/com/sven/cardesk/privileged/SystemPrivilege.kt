@@ -98,7 +98,7 @@ object SystemPrivilege {
         // 平台签名 + privapp 只是为了便于排查；实际能力以权限授予结果为准。
         // 只要求 INJECT_EVENTS：没有它窗口里的触摸无法在 APP 进程内注入，
         // 继续走 SuperServer 更安全；其余能力按需降级。
-        inProcessEnabled = hasPermission(application, PERMISSION_INJECT_EVENTS)
+        inProcessEnabled = isPlatformSigned(application)
         initialized = true
         AppLog.logI("$TAG ${describe(application)}")
         if (!inProcessEnabled && isPlatformSigned(application)) {
