@@ -1,6 +1,22 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(key: String): String? =
+    keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
+
+val releaseSigningConfigured =
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .all { signingValue(it) != null }
 
 android {
     namespace = "com.sven.cardesk.superserver"
@@ -21,8 +37,27 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                // 与业务 APP 共用同一套签名配置（keystore.properties），
+                // 打包出的 MySuperServer.apk / superserver.jar 与 APP 签名一致。
+                storeFile = rootProject.file(signingValue("storeFile")!!)
+                storePassword = signingValue("storePassword")
+                keyAlias = signingValue("keyAlias")
+                keyPassword = signingValue("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
             // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
             // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
@@ -40,6 +75,9 @@ android {
             )
         }
         release {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // 开启 R8：代码裁剪 + 混淆 + 资源裁剪。
             // 基础规则使用 SDK 默认的 proguard-android.txt（-dontoptimize），
             // 规避 Android 14 上 Kotlin 集合字节码优化引发的 IllegalAccessError。
@@ -79,6 +117,10 @@ dependencies {
     implementation("dev.rikka.tools.refine:runtime:4.4.0")
 }
 
+val releaseApkFileName =
+    if (releaseSigningConfigured) "superserver-release.apk"
+    else "superserver-release-unsigned.apk"
+
 /**
  * 服务端最终以 APK（zip + classes.dex）形式作为 Jar 使用，
  * 复制到 app 的 raw 资源中。root 设备上由 RootSuperServerManager 部署到
@@ -87,28 +129,21 @@ dependencies {
  */
 tasks.register<Copy>("copyServerJar") {
     dependsOn("assembleRelease")
-    from(layout.buildDirectory.dir("outputs/apk/release")) {
-        include("*-release-unsigned.apk")
-        include("*-release.apk")
-    }
+    from(layout.buildDirectory.file("outputs/apk/release/$releaseApkFileName"))
     into(rootProject.file("app/src/main/res/raw"))
     rename { "superserver.jar" }
-
     // 每次 APP 构建/运行前都重新检查并复制，避免使用上次残留的旧 jar。
-    // assembleRelease 本身仍由 Gradle 增量判断，只有复制动作强制执行。
     outputs.upToDateWhen { false }
 }
 
 /**
- * 生成可交给设备厂商的独立 SuperServer APP APK（未签名，厂商使用平台证书签名后
- * 预置到 /system/priv-app/MySuperServer/MySuperServer.apk）。
+ * 生成独立 SuperServer APP APK，使用与业务 APP 相同的签名配置。
+ * 厂商可直接预置到 /system/priv-app/MySuperServer/MySuperServer.apk；
+ * AOSP 集成时也可在 Android.bp 中按平台证书重新签名。
  */
 tasks.register<Copy>("packageSystemApk") {
     dependsOn("assembleRelease")
-    from(layout.buildDirectory.dir("outputs/apk/release")) {
-        include("*-release-unsigned.apk")
-        include("*-release.apk")
-    }
+    from(layout.buildDirectory.file("outputs/apk/release/$releaseApkFileName"))
     into(rootProject.file("system"))
     rename { "MySuperServer.apk" }
     outputs.upToDateWhen { false }

@@ -48,13 +48,19 @@ SuperServer APP com.sven.cardesk.superserver（平台签名 + priv-app）
 ```bash
 cd CarDesktopApp
 
-# 生成独立 SuperServer APP（未签名，release）
+# 生成独立 SuperServer APP（release，使用与业务 APP 相同的签名配置）
 ./gradlew :superserver:packageSystemApk
 # 产物：system/MySuperServer.apk
 
-# 如需本地调试签名：
+# 调试构建同样沿用 release 签名配置（与 app 模块一致）
 ./gradlew :superserver:assembleDebug
 ```
+
+`superserver/build.gradle.kts` 与 `app/build.gradle.kts` 读取同一份根目录
+`keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`），
+`packageSystemApk` 和 `copyServerJar` 都会优先复制已签名的 `superserver-release.apk`；
+未配置 `keystore.properties` 时自动回退为 `superserver-release-unsigned.apk`。
+可用 `apksigner verify --print-certs system/MySuperServer.apk` 确认证书与业务 APP 一致。
 
 厂商侧二选一：
 
