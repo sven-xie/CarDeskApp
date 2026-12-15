@@ -33,6 +33,7 @@ class SettingsNavigationHelper(
         sidebar.navAppearance,
         sidebar.navTopBar,
         sidebar.navDock,
+        sidebar.navAdb,
         sidebar.navAbout
     )
 

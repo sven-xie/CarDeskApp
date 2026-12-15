@@ -218,14 +218,30 @@ object MySuperServerClient {
 
             // 2. 非 root 调试设备：保留原来的本地 ADB 启动路径作为降级。
             AppLog.logW("$TAG root 不可用，尝试旧 ADB 启动路径")
-            return ensureStartedViaAdb(applicationContext, timeoutMs)
+            return ensureStartedViaAdbLocked(applicationContext, timeoutMs)
+        }
+    }
+
+    /**
+     * 通过本地 127.0.0.1:5555 的 ADB shell 流启动 MySuperServer。
+     *
+     * <p>供设置页 ADB 模块在完成无线调试配对并激活 5555 端口后调用；
+     * 不依赖 root，服务端以 shell 身份运行并通过 ContentProvider 回传 Binder。</p>
+     */
+    fun ensureStartedViaAdb(context: Context, timeoutMs: Long = SERVER_START_TIMEOUT_MS): Boolean {
+        if (SystemPrivilege.isEnabled(context)) return true
+        synchronized(attemptLock) {
+            val applicationContext = context.applicationContext
+            appContext = applicationContext
+            if (isConnected()) return true
+            return ensureStartedViaAdbLocked(applicationContext, timeoutMs)
         }
     }
 
     /**
      * 旧的非 root 启动路径。设备已经 root 时不会走到这里。
      */
-    private fun ensureStartedViaAdb(
+    private fun ensureStartedViaAdbLocked(
         applicationContext: Context,
         timeoutMs: Long
     ): Boolean {

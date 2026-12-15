@@ -153,6 +153,19 @@
 # 本地 ADB Host：虽然全部是直接引用，保留类名便于日志定位问题。
 -keep class com.sven.cardesk.adb.** { *; }
 
+# libadb-android（无线调试配对 / TLS 连接）与 sun-security-android（自签证书）。
+# PairingConnectionCtx / SslUtils 内部使用反射与提供商查找，保留整个包避免 R8 裁剪。
+-keep class io.github.muntashirakon.adb.** { *; }
+-keep class io.github.muntashirakon.crypto.spake2.** { *; }
+-keep class android.sun.** { *; }
+# 兼容 Android 14+ 的 Conscrypt 外壳：libadb 通过反射按类名加载
+# org.conscrypt.OpenSSLProvider / org.conscrypt.Conscrypt.exportKeyingMaterial，不能混淆裁剪。
+-keep class org.conscrypt.** { *; }
+-dontwarn android.sun.**
+-dontwarn io.github.muntashirakon.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+
 # rikka.hidden.compat：系统服务 Binder 的创建逻辑依赖隐藏 API 存根，
 # 存根只以 compileOnly 参与编译，不能被打进 APK；compat 本身保留类名，
 # 避免 R8 依据存根实现做返回值替换（IActivityManager 等会变成 null）。

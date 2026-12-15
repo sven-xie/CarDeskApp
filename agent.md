@@ -8,7 +8,11 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.106（公签 + sharedUserId=android.uid.system 机制确认）
+> - 文档版本：v2.108（修复 Android 14+ 无线调试配对失败）
+
+> **v2.108 变更记录**：修复 Android 15（SDK 35）真机 T1160 上输入六位配对码始终提示“配对码错误或已过期”的问题。根因：libadb-android 3.0.0 在 Android 14+ 仍反射平台内部方法 `com.android.org.conscrypt.Conscrypt.exportKeyingMaterial(SSLSocket, String, byte[], int)`，而 Android 15 已移除该内部方法（迁移到公开 API `android.net.ssl.SSLSockets.exportKeyingMaterial` + `android.net.ssl.SSLSockets.isSupportedSocket`），启动配对即抛 `NoSuchMethodException`，被上层统一当成配对失败。修复：新增 `org.conscrypt.OpenSSLProvider`（将 TLSv1.3 SSLContext 委托给系统默认 Conscrypt）与 `org.conscrypt.Conscrypt.exportKeyingMaterial` 兼容外壳，libadb 检测到 `org.conscrypt.OpenSSLProvider` 后走 custom 分支；API 31+ 通过公开 `SSLSockets.exportKeyingMaterial` 导出 Keying Material，低版本回退旧平台方法；ProGuard 保留 `org.conscrypt.**`。验证：`:app:assembleDebug`、`:app:assembleRelease`、`:app:lintDebug`、`:app:testDebugUnitTest` 通过；完整无线配对流程待真机复测。
+
+> **v2.107 变更记录**：设置页新增“ADB”设置分组（`settings_section_adb.xml` + `AdbSettingsHelper`），并拆分为“配对 → 返回设置页激活 5555 → 启动 SuperServer”三步。① 点击“开始激活”先检查开发者选项与 USB 调试：未开启时弹窗引导并跳转“关于平板 / 开发者选项”开启，不再直接进入配对流程；已开启时弹出常驻前台通知（含三步操作文案与“打开无线调试”按钮）并打开无线调试页面。② 参考 CarPhoneExtention 的 `AdbPairService` + `AdbMdns` 与 libadb-android 3.0.0（`CardeskAdbManager`），通过 NsdManager 发现本机 `_adb-tls-pairing._tcp` 端口，通知更新为带 RemoteInput 的“输入配对码”按钮，用户输入 6 位配对码并发送后完成 SPAKE2 配对。③ 配对成功后不再自动切 5555：通知提示“请返回「车小伴」设置页点击「激活 5555 端口」”，设置卡片进入“无线调试已配对”状态；用户点击“激活 5555 端口”后由 `AdbPairService.startActivate5555()` 发现 `_adb-tls-connect._tcp` 端口、TLS 连接并发送 `tcpip:5555`，等待并校验 127.0.0.1:5555 后调用 `MySuperServerClient.ensureStartedViaAdb()` 通过 shell 进程启动 MySuperServer。④ 新增 `AdbIdentityStore`：TLS 配对与本地 5555 传统 RSA 认证共用同一套 RSA 密钥（沿用 `adb_private_key` / `adb_public_key`，首次需要 TLS 时生成自签证书 `adb_cert.pem`），避免切换 5555 后再次弹出“允许 USB 调试”授权框；`LocalAdbClient` 改为复用该密钥。⑤ 设置卡片提供实时状态徽标、三步引导、开始 / 取消 / 重新激活 / 激活 5555 端口、打开无线调试设置、通知权限提醒、“启动 SuperServer”重试按钮，以及“收不到配对通知？手动输入端口和配对码”兜底入口。⑥ Manifest 新增 `AdbPairService`（dataSync 前台服务）与 `FOREGROUND_SERVICE_DATA_SYNC` / `CHANGE_WIFI_MULTICAST_STATE` 权限；ProGuard 保留 `io.github.muntashirakon.adb.**` / `android.sun.**`。⑦ 验证：`:app:assembleDebug`、`:app:assembleRelease`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；真机无线调试配对流程仍需在 Android 11+ 设备上按实际 ROM 验证。
 >
 > **v2.106 变更记录**：核对参考 APK `YecaiLauncher-platform-latest.apk`（包名 `cn.wayecai.launcher`）：其签名证书为 AOSP 公签（`CN=Android, android@android.com`，SHA-256 `c8a2e9bc...`），Manifest 声明 `android:sharedUserId="android.uid.system"`，并申请 `INSTALL_PACKAGES / SET_MEDIA_KEY_LISTENER / INJECT_EVENTS / ADD_TRUSTED_DISPLAY / WRITE_SECURE_SETTINGS / BLUETOOTH_PRIVILEGED` 等权限；它不在 priv-app 且无 signature-permissions 白名单却能正常获取。① 根因：`android.uid.system` 让 APP 以 `uid=1000 (system)` 运行；`android.app.ActivityManager.checkComponentPermission()` 的 `canAccessUnexportedComponents(uid)` 对 `appId == 0 || appId == 1000` 直接返回 true 并跳过权限状态/allowlist 检查，直接返回 `PERMISSION_GRANTED`；`Context.checkSelfPermission` / `checkCallingPermission` / `PermissionManager.checkPermission` 均走该路径；DMS `createVirtualDisplayInternal` 也有 `callingUid == 1000` 跳过 SECURE/TRUSTED 权限检查；SELinux 进入 `user=system seinfo=platform domain=system_app`。这不是“继承 SystemUI 权限”，而是系统 UID 身份本身。② 之前尝试的 `sharedUserId="android.uid.systemui"`（uid 10188）没有 1000 的硬编码放行、仍受 allowlist 与包级授予约束，是错误方向；v2.105 的“完全不推荐 sharedUserId”结论对 systemui 成立，但对 `android.uid.system` + 匹配平台签名不成立。③ 本工程恢复 manifestPlaceholder `android:sharedUserId="${cardeskSharedUserId}"`（默认空字符串被 PackageParser 忽略），支持 `./gradlew :app:assembleRelease -PcardeskSharedUserId=android.uid.system` 或 `local.properties` 的 `cardesk.sharedUserId=android.uid.system`；必须由与 ROM platform 证书完全一致的密钥签名，且先卸载旧包（uid 变化）。④ 新增兼容：`sharedUserId=android.uid.system` 时进程与 Settings/Telecom 共享 uid 1000，`AppExit.forceStopSelf` 检测到 `Process.myUid() == Process.SYSTEM_UID` 时跳过 `forceStopPackage`（避免连带停止其他系统包），直接 kill 本进程兜底。⑤ `SystemPrivilege` allowlist 诊断提示补充该方案；`system/SIGNATURE_PERMISSIONS.md` 方案 D 改写为 `android.uid.system` 公签/平台签名方案并记录 YecaiLauncher 证据、限制与验证方法（`uid=1000 sharedUid=android.uid.system inProcess=true inject=true ... secureDisplay=true mediaKeys=true`）。⑥ 验证：`-PcardeskSharedUserId=android.uid.system` 与默认参数分别检查合并清单得到 `android.uid.system` / `""`；构建、单测、lint 通过。
 >
@@ -1203,6 +1207,15 @@ interface DisplayRouter {
 ### 8.9 Dock 收起 / 展开
 
 - 已移除。操作栏保持常驻显示，不再提供收起、隐藏按钮和 `dockToggle`。
+
+### 8.11 ADB 设置
+
+- 设置页左侧导航新增“ADB”，右侧卡片包含状态徽标、状态说明、三步操作引导与操作按钮。
+- 点击“开始激活”先检查开发者选项与 USB 调试：未开启时弹窗引导跳转开启；已开启时弹出常驻通知并打开无线调试页面。
+- 配对流程：`AdbPairService` 前台通知（含操作步骤与“打开无线调试”按钮）+ mDNS `_adb-tls-pairing._tcp` 发现配对端口 → 通知栏 RemoteInput「输入配对码」输入 6 位配对码 → `CardeskAdbManager.pairDevice()` 配对 → 配对成功通知引导返回设置页，卡片进入“已配对”状态。
+- 激活流程：用户在设置页点击「激活 5555 端口」→ `AdbPairService.startActivate5555()` 通过 mDNS 发现 `_adb-tls-connect._tcp` 连接端口 → TLS 连接并 `tcpip:5555` → `AdbProbe` 校验 5555 → `MySuperServerClient.ensureStartedViaAdb()` 通过 shell 启动 SuperServer。
+- 配对 TLS 与 5555 传统认证共用 `AdbIdentityStore` 密钥，避免重复授权；通知权限未开启时卡片提示跳转系统通知设置；支持卡片内手动输入端口 + 配对码兜底。
+- Android 11 以下仅显示不支持提示，不启动配对流程。
 
 ### 8.10 微信登录
 

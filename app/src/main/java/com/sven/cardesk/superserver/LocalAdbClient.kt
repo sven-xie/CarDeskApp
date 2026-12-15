@@ -323,25 +323,10 @@ internal class LocalAdbClient(private val context: Context) {
 
     private fun loadOrCreateCrypto(): AdbCrypto {
         adbCrypto?.let { return it }
-        val base64 = MyAdbBase64()
-        val privateKey = File(context.filesDir, "adb_private_key")
-        val publicKey = File(context.filesDir, "adb_public_key")
-
-        if (privateKey.exists() && publicKey.exists()) {
-            runCatching {
-                AdbCrypto.loadAdbKeyPair(base64, privateKey, publicKey)
-            }.onSuccess {
-                adbCrypto = it
-                return it
-            }.onFailure {
-                AppLog.logW("$TAG 读取 ADB 密钥失败，将重新生成：${it.message}")
-            }
-        }
-
-        val crypto = AdbCrypto.generateAdbKeyPair(base64)
-        crypto.saveAdbKeyPair(privateKey, publicKey)
+        // 与无线调试配对（CardeskAdbManager）共用同一套 RSA 密钥和证书：
+        // 配对阶段 adbd 记录的公钥与 5555 端口传统认证使用的公钥完全一致。
+        val crypto = com.sven.cardesk.adb.AdbIdentityStore.getCrypto(context)
         adbCrypto = crypto
-        AppLog.logI("$TAG 已生成 ADB 密钥：${privateKey.absolutePath}")
         return crypto
     }
 }

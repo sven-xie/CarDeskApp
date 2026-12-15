@@ -265,6 +265,9 @@ dependencies {
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
     implementation("com.tencent.bugly:crashreport:4.1.9")
+    // 无线调试配对（SPAKE2 + TLS）与 tcpip 端口激活，参考 CarPhoneExtention 接入方式。
+    implementation("com.github.MuntashirAkon:libadb-android:3.0.0")
+    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
     implementation("com.umeng.umsdk:common:9.5.0")
     implementation("com.umeng.umsdk:asms:1.4.1")
     implementation("org.greenrobot:eventbus:3.3.1")

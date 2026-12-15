@@ -14,12 +14,14 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.LoginStateChangedEvent
 import com.sven.cardesk.databinding.ActivitySettingsBinding
 import com.sven.cardesk.databinding.SettingsSectionAboutBinding
+import com.sven.cardesk.databinding.SettingsSectionAdbBinding
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
 import com.sven.cardesk.databinding.SettingsSectionDockBinding
 import com.sven.cardesk.databinding.SettingsSectionTopBarBinding
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.ui.settings.AboutSettingsHelper
 import com.sven.cardesk.ui.settings.AccountSettingsHelper
+import com.sven.cardesk.ui.settings.AdbSettingsHelper
 import com.sven.cardesk.ui.settings.AppearanceSettingsHelper
 import com.sven.cardesk.ui.settings.DockSettingsHelper
 import com.sven.cardesk.ui.settings.SettingsAppListHelper
@@ -58,6 +60,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var topBarSectionBinding: SettingsSectionTopBarBinding
     private lateinit var dockSectionBinding: SettingsSectionDockBinding
     private lateinit var aboutSectionBinding: SettingsSectionAboutBinding
+    private lateinit var adbSectionBinding: SettingsSectionAdbBinding
+    private var adbSettingsHelper: AdbSettingsHelper? = null
 
     private var allSectionsInflated = false
     private var accountReady = false
@@ -93,7 +97,7 @@ class SettingsActivity : AppCompatActivity() {
             sectionsProvider = { sectionViews() },
             ensureAllSections = { ensureAllSections() }
         )
-        navigationHelper.bind(listOf(0, 1, 2, 3, 4))
+        navigationHelper.bind(listOf(0, 1, 2, 3, 4, 5))
         accountHelper = AccountSettingsHelper(this, binding.sectionAccount)
 
         // 外观需要在 onStart 之前注册 ActivityResult，
@@ -143,7 +147,8 @@ class SettingsActivity : AppCompatActivity() {
             1 -> inflateAppearanceSection()
             2 -> inflateTopBarSection()
             3 -> inflateDockSection()
-            4 -> {
+            4 -> inflateAdbSection()
+            5 -> {
                 inflateAboutSection()
                 allSectionsInflated = true
                 return
@@ -177,6 +182,17 @@ class SettingsActivity : AppCompatActivity() {
         ShortcutAppsSettingsHelper(this, dockSectionBinding, appListHelper).setup()
     }
 
+    private fun inflateAdbSection() {
+        if (adbSettingsHelper != null) return
+        adbSectionBinding = SettingsSectionAdbBinding.bind(
+            binding.stubSectionAdb.inflate()
+        )
+        val helper = AdbSettingsHelper(this, adbSectionBinding)
+        adbSettingsHelper = helper
+        helper.setup()
+        helper.onResume()
+    }
+
     private fun inflateAboutSection() {
         if (::aboutSectionBinding.isInitialized) return
         aboutSectionBinding = SettingsSectionAboutBinding.bind(
@@ -190,6 +206,7 @@ class SettingsActivity : AppCompatActivity() {
         if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null,
         if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null,
         if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null,
+        if (::adbSectionBinding.isInitialized) adbSectionBinding.root else null,
         if (::aboutSectionBinding.isInitialized) aboutSectionBinding.root else null
     )
 
@@ -204,6 +221,7 @@ class SettingsActivity : AppCompatActivity() {
         inflateAppearanceSection()
         inflateTopBarSection()
         inflateDockSection()
+        inflateAdbSection()
         inflateAboutSection()
         allSectionsInflated = true
     }
@@ -250,6 +268,7 @@ class SettingsActivity : AppCompatActivity() {
         if (!privacyReady) return
         if (::appearanceSectionBinding.isInitialized) appearanceHelper.onResume()
         if (accountReady) accountHelper.onResume()
+        adbSettingsHelper?.onResume()
         AppUpdatePrompt.onActivityResumed(this)
     }
 
@@ -263,6 +282,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onPause()
         if (!privacyReady) return
         if (::appearanceSectionBinding.isInitialized) appearanceHelper.onPause()
+        adbSettingsHelper?.onPause()
     }
 
     override fun onDestroy() {
