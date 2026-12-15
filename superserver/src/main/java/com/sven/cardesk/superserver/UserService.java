@@ -26,8 +26,26 @@ public final class UserService {
 
     private static volatile Object sActivityThread;
     private static volatile Context sSystemContext;
+    private static volatile Context sHostContext;
 
     private UserService() {
+    }
+
+    /**
+     * 独立 SuperServer APP 进程设置自己的 Application Context。
+     * app_process 模式（root / shell）不设置，保持原 shell/root 逻辑。
+     */
+    public static void setHostContext(Context context) {
+        if (context == null) {
+            sHostContext = null;
+            return;
+        }
+        Context app = context.getApplicationContext();
+        sHostContext = app != null ? app : context;
+    }
+
+    public static boolean isStandaloneAppProcess() {
+        return sHostContext != null;
     }
 
     /**
@@ -37,6 +55,28 @@ public final class UserService {
      * @param uid         调用方 UID，用于创建对应 user 的包上下文
      */
     public static IBinder create(String packageName, String apkPath, String className, int uid) {
+        return create(packageName, apkPath, className, uid, null);
+    }
+
+    /**
+     * @param hostContext 非空时表示运行在独立 SuperServer APP 进程中，直接使用本 APP 的
+     *                    Context 作为 UserService 的服务上下文（保留本 APP 的包名与权限身份）。
+     */
+    public static IBinder create(
+            String packageName,
+            String apkPath,
+            String className,
+            int uid,
+            Context hostContext
+    ) {
+        if (hostContext != null) {
+            MyLogUtils.logI("UserService.create standalone package=" + packageName
+                    + " class=" + className + " uid=" + uid
+                    + " hostPkg=" + hostContext.getPackageName());
+            Context appContext = hostContext.getApplicationContext();
+            Context serviceContext = appContext != null ? appContext : hostContext;
+            return createInHostProcess(packageName, apkPath, className, serviceContext);
+        }
         MyLogUtils.logI("UserService.create package=" + packageName
                 + " class=" + className + " uid=" + uid);
 
@@ -86,6 +126,43 @@ public final class UserService {
             return binder;
         } catch (Throwable throwable) {
             MyLogUtils.logE("UserService.create failed: " + className, throwable);
+            return null;
+        }
+    }
+
+    /**
+     * 独立 SuperServer APP 进程：从业务 APP APK 新建 PathClassLoader 加载 UserService 实现，
+     * 用 SuperServer APP 自己的 Context 实例化，使 UserService 以 SuperServer APP 的
+     * UID / 包名 / 已授予特权权限运行。
+     */
+    private static IBinder createInHostProcess(
+            String packageName,
+            String apkPath,
+            String className,
+            Context serviceContext
+    ) {
+        try {
+            ClassLoader parent = UserService.class.getClassLoader();
+            PathClassLoader classLoader = new PathClassLoader(apkPath, parent);
+            Class<?> serviceClass = Class.forName(className, true, classLoader);
+            IBinder binder = instantiate(serviceClass, serviceContext);
+            MyLogUtils.logI("UserService.create standalone success via fresh PathClassLoader: " + binder);
+            return binder;
+        } catch (Throwable throwable) {
+            MyLogUtils.logW("UserService.create standalone via fresh PathClassLoader failed", throwable);
+        }
+        try {
+            Context packageContext = serviceContext.createPackageContext(
+                    packageName,
+                    Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY
+            );
+            Class<?> serviceClass = Class.forName(
+                    className, true, packageContext.getClassLoader());
+            IBinder binder = instantiate(serviceClass, serviceContext);
+            MyLogUtils.logI("UserService.create standalone success via package context: " + binder);
+            return binder;
+        } catch (Throwable throwable) {
+            MyLogUtils.logE("UserService.create standalone failed: " + className, throwable);
             return null;
         }
     }

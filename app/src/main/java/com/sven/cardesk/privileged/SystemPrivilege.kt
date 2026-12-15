@@ -7,6 +7,8 @@ import android.os.Process
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.BuildConfig
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.superserver.SuperServerAppClient
+import com.sven.cardesk.superserver.SuperServerConstants
 
 /**
  * 判断当前 APP 是否可以直接在自身进程内使用系统能力。
@@ -66,7 +68,11 @@ object SystemPrivilege {
     @Volatile
     private var ownProcess = false
 
-    /** 进入 APP 进程内 MyUserService 的最小条件：能注入输入事件。 */
+    /** 是否运行在独立 SuperServer APP 进程（com.sven.cardesk.superserver）中。 */
+    @Volatile
+    private var superServerProcess = false
+
+    /** 当前进程是否具备可直接执行特权系统 API 的系统签名身份。 */
     @Volatile
     private var inProcessEnabled = false
 
@@ -83,22 +89,42 @@ object SystemPrivilege {
         val application = context.applicationContext ?: context
         appContext = application
         // 这些类也会被加载到 MySuperServer / app_process 中执行 MyUserService；
-        // 只有真正的 APP 进程（包名、uid 都对应自身）才允许切到进程内模式。
-        ownProcess = application.packageName == BuildConfig.APPLICATION_ID &&
-                Process.myUid() == application.applicationInfo.uid
-        if (!ownProcess) {
+        // 只有真正的 APP 进程或独立 SuperServer APP 进程（包名、uid 都对应自身）
+        // 才允许走进程内系统权限模式。
+        val pkg = application.packageName
+        val uid = Process.myUid()
+        val sameUid = uid == application.applicationInfo.uid
+        ownProcess = sameUid && pkg == BuildConfig.APPLICATION_ID
+        superServerProcess = sameUid &&
+                pkg == SuperServerConstants.SUPERSERVER_PACKAGE
+        if (!ownProcess && !superServerProcess) {
             inProcessEnabled = false
             initialized = true
             AppLog.logI(
-                "$TAG 非 APP 进程（pkg=${application.packageName} uid=${Process.myUid()}），" +
+                "$TAG 非 APP 进程（pkg=${application.packageName} uid=$uid），" +
                         "使用原有 SuperServer 路径"
             )
             return
         }
+        if (ownProcess && SuperServerAppClient.isAvailable(application)) {
+            // 设备已预置系统签名的独立 SuperServer APP：即使业务 APP 自身也是
+            // 平台签名，也统一把特权操作隔离到 SuperServer 进程内执行，
+            // 保证只有一条 UserService 路径，避免 APP 升级 / 签名变化造成分叉。
+            inProcessEnabled = false
+            initialized = true
+            AppLog.logI(
+                "$TAG 检测到独立 SuperServer APP，APP 进程内特权模式关闭，" +
+                        "所有特权能力通过 SuperServer 进程内 UserService 获取"
+            )
+            return
+        }
         // 平台签名 + privapp 只是为了便于排查；实际能力以权限授予结果为准。
-        // 只要求 INJECT_EVENTS：没有它窗口里的触摸无法在 APP 进程内注入，
-        // 继续走 SuperServer 更安全；其余能力按需降级。
-        inProcessEnabled = isPlatformSigned(application)
+        // 独立 SuperServer APP 必须由厂商系统签名并预置 priv-app；业务 APP
+        // 自身平台签名模式作为未预置 SuperServer APP 时的兼容路径保留，
+        // 但必须真的拿到了 INJECT_EVENTS（否则特权 manifest 未生效，继续走
+        // SuperServer / root / ADB 路径）。
+        inProcessEnabled = isPlatformSigned(application) &&
+                hasPermission(application, PERMISSION_INJECT_EVENTS)
         initialized = true
         AppLog.logI("$TAG ${describe(application)}")
         if (!inProcessEnabled && isPlatformSigned(application)) {
@@ -106,17 +132,19 @@ object SystemPrivilege {
                 "$TAG 平台签名已匹配但 INJECT_EVENTS 等 signature 权限未授予：" +
                         "Android 15+ 开启了 signature permission allowlist" +
                         "（device_config permissions android.permission.flags.signature_permission_allowlist_enabled）。" +
-                        "若 APK 由与 ROM 平台完全相同的证书签名（公签/厂商平台签名），可加 " +
-                        "-PcardeskSharedUserId=android.uid.system 以 uid=1000(system) 安装，绕过该白名单；" +
-                        "否则需预置 system/signature-permissions-mycardesk.xml 或 /system/app，或由系统服务提供 IPC；" +
-                        "设备允许 ADB 时也可回退 MySuperServer(shell) 路径。"
+                        "推荐方案：预置系统签名 + priv-app 的 MySuperServer.apk，让特权权限集中在 " +
+                        "SuperServer APP manifest 声明；业务 APP 独立签名，通过绑定 SuperServerService " +
+                        "把 UserService 运行在 SuperServer 进程内。" +
+                        "旧兼容方式：预置 system/signature-permissions-mycardesk.xml 或 /system/app，" +
+                        "或设备允许 ADB 时回退 MySuperServer(shell) 路径。"
             )
         }
     }
 
     fun isEnabled(): Boolean {
         if (!initialized) {
-            val context = runCatching { com.sven.cardesk.utils.Utils.getContext() }.getOrNull()
+            val context = appContext
+                ?: runCatching { com.sven.cardesk.utils.Utils.getContext() }.getOrNull()
             if (context != null) init(context)
         }
         return inProcessEnabled
@@ -129,10 +157,17 @@ object SystemPrivilege {
 
     fun isOwnProcess(context: Context): Boolean {
         // 同 init：shellContext 的 applicationContext 可能为 null。
+        // 独立 SuperServer APP 进程也视为“自己的特权宿主进程”，
+        // MyUserService 的权限降级 / 进程监听判断都以它为本地宿主。
         val application = context.applicationContext ?: context
-        return application.packageName == BuildConfig.APPLICATION_ID &&
-                Process.myUid() == application.applicationInfo.uid
+        val pkg = application.packageName
+        return Process.myUid() == application.applicationInfo.uid &&
+                (pkg == BuildConfig.APPLICATION_ID ||
+                        pkg == SuperServerConstants.SUPERSERVER_PACKAGE)
     }
+
+    /** 当前是否运行在独立 SuperServer APP 进程中。 */
+    fun isSuperServerProcess(): Boolean = superServerProcess
 
     fun isPlatformSigned(context: Context): Boolean = runCatching {
         context.packageManager.checkSignatures(
@@ -201,6 +236,7 @@ object SystemPrivilege {
 
     fun describe(context: Context): String = buildString {
         append("SystemPrivilege ownProcess=").append(ownProcess)
+        append(" superServerProcess=").append(superServerProcess)
         append(" inProcess=").append(inProcessEnabled)
         append(" uid=").append(context.applicationInfo.uid)
         append(" sharedUid=").append(runCatching {

@@ -114,4 +114,16 @@ interface IMyUserService {
      * @return 参数是否已应用。
      */
     boolean updateAppConfig(in String json) = 18;
+
+    /**
+     * 在 SuperServer 进程内开关 WiFi（使用 SuperServer APP 的 NETWORK_SETTINGS /
+     * CHANGE_WIFI_STATE 权限），业务 APP 自身无需系统签名权限。
+     */
+    boolean setWifiEnabled(in boolean enable) = 19;
+
+    /**
+     * 在 SuperServer 进程内开关蓝牙（使用 SuperServer APP 的
+     * BLUETOOTH_PRIVILEGED / BLUETOOTH_CONNECT 权限）。
+     */
+    boolean setBluetoothEnabled(in boolean enable) = 20;
 }

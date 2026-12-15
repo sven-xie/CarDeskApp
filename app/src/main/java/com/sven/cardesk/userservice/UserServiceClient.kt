@@ -23,7 +23,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 8
+    private const val USER_SERVICE_VERSION = 9
 
     private val lock = Any()
 
@@ -279,6 +279,23 @@ object UserServiceClient {
         return runCatching { service?.getDiaplayInfo(displayId) }
             .onFailure { AppLog.logW("$TAG getDisplayInfo error: ${it.message}") }
             .getOrDefault(null)
+    }
+
+    /** 开关 WiFi：在 SuperServer 进程内调用，使用 SuperServer APP 的权限。 */
+    fun setWifiEnabled(context: Context, enable: Boolean): Boolean {
+        // 只在已有连接时调用，避免在语音回调主线程上同步等待绑定 / 冷启动。
+        val userService = get() ?: return false
+        return runCatching { userService.setWifiEnabled(enable) }
+            .onFailure { AppLog.logW("$TAG setWifiEnabled error: ${it.message}") }
+            .getOrDefault(false)
+    }
+
+    /** 开关蓝牙：在 SuperServer 进程内调用，使用 SuperServer APP 的权限。 */
+    fun setBluetoothEnabled(context: Context, enable: Boolean): Boolean {
+        val userService = get() ?: return false
+        return runCatching { userService.setBluetoothEnabled(enable) }
+            .onFailure { AppLog.logW("$TAG setBluetoothEnabled error: ${it.message}") }
+            .getOrDefault(false)
     }
 
     /** 销毁 UserService 并清空缓存。 */

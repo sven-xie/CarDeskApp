@@ -71,6 +71,10 @@ object MySuperServerClient {
     @Volatile
     private var rootMode = false
 
+    /** 是否运行在独立系统签名 SuperServer APP 绑定模式。 */
+    @Volatile
+    private var superServerAppMode = false
+
     /** 当前 APP 进程是否已经做过一次 root 服务端版本同步。 */
     @Volatile
     private var rootVersionSynced = false
@@ -81,20 +85,33 @@ object MySuperServerClient {
 
     private val deathRecipient = IBinder.DeathRecipient {
         AppLog.logW("$TAG MySuperServer Binder 已断开")
+        handleRemoteBinderLost()
+    }
+
+    private fun handleRemoteBinderLost() {
         synchronized(startLock) {
             remoteBinder = null
             remoteService = null
         }
         // 系统签名模式不依赖外部服务端，不要让旧服务端退出影响窗口。
-        if (SystemPrivilege.isEnabled()) return@DeathRecipient
+        if (SystemPrivilege.isEnabled()) return
         notifyDisconnected()
         if (autoRestart) {
             scheduleRestart()
         }
     }
 
+    /** 供 SuperServerAppClient 的 ServiceConnection 回调使用。 */
+    @JvmStatic
+    fun onRemoteBinderLost() {
+        handleRemoteBinderLost()
+    }
+
     /** 当前进程是否已经通过 root 常驻模式运行 MySuperServer。 */
     fun isRootModeActive(): Boolean = rootMode
+
+    /** 当前是否通过独立系统签名 SuperServer APP 的绑定 Service 连接。 */
+    fun isSuperServerAppMode(): Boolean = superServerAppMode
 
     /** 是否已经拿到可用的服务端 Binder；系统签名模式下进程内即视为就绪。 */
     fun isConnected(): Boolean {
@@ -161,6 +178,37 @@ object MySuperServerClient {
         synchronized(attemptLock) {
             val applicationContext = context.applicationContext
             appContext = applicationContext
+
+            // -1. 独立系统签名 SuperServer APP 模式（推荐）：业务 APP 以普通
+            //     独立签名安装，绑定 SuperServerService，把 UserService 加载到
+            //     SuperServer 进程内执行，特权权限集中声明在 SuperServer APP。
+            if (SuperServerAppClient.isAvailable(applicationContext)) {
+                rootMode = false
+                superServerAppMode = true
+                if (isConnected()) {
+                    rootVersionSynced = true
+                    return true
+                }
+                AppLog.logI("$TAG 绑定独立 SuperServer APP 服务")
+                if (!SuperServerAppClient.ensureBound(applicationContext)) {
+                    AppLog.logW("$TAG 绑定独立 SuperServer APP 失败")
+                    return false
+                }
+                if (awaitBinder(timeoutMs)) {
+                    rootVersionSynced = true
+                    return true
+                }
+                // 连接可能卡在旧绑定上：强制解绑重绑后再等待一次。
+                if (SuperServerAppClient.forceRebind(applicationContext) &&
+                    awaitBinder(timeoutMs)
+                ) {
+                    rootVersionSynced = true
+                    return true
+                }
+                AppLog.logW("$TAG 等待独立 SuperServer APP Binder 超时")
+                return false
+            }
+            superServerAppMode = false
 
             // 0. Magisk 模块内置模式：服务端由开机 watchdog 拉起，APP 即使
             //    没有 su 权限也能通过 ContentProvider 接收 Binder。APP 卸载 /
@@ -233,6 +281,9 @@ object MySuperServerClient {
      */
     fun ensureStartedViaAdb(context: Context, timeoutMs: Long = SERVER_START_TIMEOUT_MS): Boolean {
         if (SystemPrivilege.isEnabled(context)) return true
+        if (SuperServerAppClient.isAvailable(context)) {
+            return ensureStarted(context, timeoutMs)
+        }
         synchronized(attemptLock) {
             val applicationContext = context.applicationContext
             appContext = applicationContext
@@ -456,6 +507,9 @@ object MySuperServerClient {
             adbClient?.close()
             adbClient = null
         }
+        if (superServerAppMode) {
+            runCatching { appContext?.let { SuperServerAppClient.unbind(it) } }
+        }
     }
 
     /** 允许/禁止 Binder 断开后自动重启。 */
@@ -486,6 +540,16 @@ object MySuperServerClient {
     /** 由 [MySuperServerBinderProvider] 在收到 Binder 后调用。 */
     @JvmStatic
     fun onBinderRegistered(binder: IBinder) {
+        onBinderRegistered(binder, false)
+    }
+
+    /**
+     * @param fromSuperServerApp true 表示来自独立 SuperServer APP 的
+     *                           ServiceConnection；false 表示来自旧 root/ADB
+     *                           ContentProvider 回传。
+     */
+    @JvmStatic
+    fun onBinderRegistered(binder: IBinder, fromSuperServerApp: Boolean) {
         // 系统签名模式所有能力都在 APP 进程内完成，不再依赖 MySuperServer。
         // 已刷过旧 root / Magisk 模块的设备上，旧的 superServer 仍可能主动回传
         // Binder；如果这里接受，服务端退出时会触发 onDisconnected，把本来正常
@@ -493,6 +557,19 @@ object MySuperServerClient {
         if (SystemPrivilege.isEnabled()) {
             AppLog.logI("$TAG 系统签名模式，忽略外部 MySuperServer Binder 注册")
             return
+        }
+        val context = appContext
+        if (!fromSuperServerApp && context != null &&
+            SuperServerAppClient.isAvailable(context)
+        ) {
+            // 设备已安装独立 SuperServer APP：优先使用绑定 Service，忽略旧
+            // root/ADB Provider 回传的 Binder，避免两个服务端互相覆盖。
+            AppLog.logI("$TAG 已启用独立 SuperServer APP，忽略旧 Provider Binder 注册")
+            return
+        }
+        if (fromSuperServerApp) {
+            superServerAppMode = true
+            rootMode = false
         }
         synchronized(startLock) {
             if (remoteBinder === binder) {

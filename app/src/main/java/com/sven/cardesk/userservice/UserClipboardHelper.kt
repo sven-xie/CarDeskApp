@@ -35,6 +35,9 @@ object UserClipboardHelper {
     /** 调用 IClipboard 时使用的包名（shell 进程 uid=2000 拥有该包）。 */
     private const val SHELL_PACKAGE = "com.android.shell"
 
+    /** 独立 SuperServer APP 包名：该进程 uid 拥有自己的包名。 */
+    private const val SUPERSERVER_PACKAGE = "com.sven.cardesk.superserver"
+
     /** com.android.shell 的 uid。只有该 uid 才能安全读回剪贴板。 */
     private const val SHELL_UID = 2000
 
@@ -56,12 +59,13 @@ object UserClipboardHelper {
     fun write(context: Context?, text: String, userId: Int): Boolean {
         val targetUserId = userId.coerceAtLeast(0)
         val uid = Process.myUid()
-        val binderWritten = writeViaBinder(text, targetUserId)
+        val callingPackage = resolveCallingPackage(context)
+        val binderWritten = writeViaBinder(text, targetUserId, callingPackage)
 
         if (uid == SHELL_UID) {
             // shell 进程读回是安全的：callingPackage 与 uid 一致，
             // ClipboardService.addActiveOwnerLocked 的包名校验能通过。
-            val readBack = if (binderWritten) readViaBinder(targetUserId) else null
+            val readBack = if (binderWritten) readViaBinder(targetUserId, callingPackage) else null
             val match = readBack == text
             UserMyLogUtils.logI(
                 TAG,
@@ -125,12 +129,12 @@ object UserClipboardHelper {
      *   (ClipData, pkg, attributionTag, userId, deviceId)
      * </pre>
      */
-    private fun writeViaBinder(text: String, userId: Int): Boolean {
+    private fun writeViaBinder(text: String, userId: Int, callingPackage: String): Boolean {
         val service = clipboardProxy() ?: return false
         val clip = ClipData.newPlainText(null, text)
         for (method in service.javaClass.methods) {
             if (method.name != "setPrimaryClip") continue
-            val args = buildArgs(method.parameterTypes, clip, userId) ?: continue
+            val args = buildArgs(method.parameterTypes, clip, userId, callingPackage) ?: continue
             val result = runCatching { method.invoke(service, *args) }
             val error = result.exceptionOrNull()
             if (error == null) {
@@ -150,11 +154,11 @@ object UserClipboardHelper {
     }
 
     /** 通过 IClipboard 读回剪贴板文本（调用方必须先确认是 shell uid）。 */
-    private fun readViaBinder(userId: Int): String? {
+    private fun readViaBinder(userId: Int, callingPackage: String): String? {
         val service = clipboardProxy() ?: return null
         for (method in service.javaClass.methods) {
             if (method.name != "getPrimaryClip") continue
-            val args = buildArgs(method.parameterTypes, null, userId) ?: continue
+            val args = buildArgs(method.parameterTypes, null, userId, callingPackage) ?: continue
             val result = runCatching { method.invoke(service, *args) }
             val error = result.exceptionOrNull()
             if (error != null) {
@@ -194,10 +198,20 @@ object UserClipboardHelper {
      * 第一个 String = callingPackage，第二个 String = attributionTag，
      * 第一个 int = userId，第二个 int = deviceId。
      */
+    /**
+     * 独立 SuperServer APP 进程使用自己的包名调用 IClipboard（系统按 uid 校验
+     * 包名归属）；app_process shell/root 模式继续使用 com.android.shell。
+     */
+    private fun resolveCallingPackage(context: Context?): String {
+        val pkg = context?.packageName
+        return if (pkg == SUPERSERVER_PACKAGE) pkg else SHELL_PACKAGE
+    }
+
     private fun buildArgs(
         types: Array<Class<*>>,
         clip: ClipData?,
-        userId: Int
+        userId: Int,
+        callingPackage: String
     ): Array<Any?>? {
         val args = arrayOfNulls<Any?>(types.size)
         var stringIndex = 0
@@ -210,7 +224,7 @@ object UserClipboardHelper {
                 }
 
                 String::class.java -> {
-                    args[index] = if (stringIndex++ == 0) SHELL_PACKAGE else null
+                    args[index] = if (stringIndex++ == 0) callingPackage else null
                 }
 
                 Int::class.javaPrimitiveType -> {

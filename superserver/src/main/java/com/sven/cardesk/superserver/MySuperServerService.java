@@ -1,5 +1,6 @@
 package com.sven.cardesk.superserver;
 
+import android.content.Context;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -30,12 +31,40 @@ public final class MySuperServerService extends IMySuperServer.Stub {
 
     private static final String TAG = SuperServerConstants.PROCESS_NAME;
     private final String expectedPackage;
+    private final Context hostContext;
+    private final boolean standaloneApp;
     private final Map<String, IBinder> userServices = new ConcurrentHashMap<>();
 
     private volatile IBinder appBinder;
 
     public MySuperServerService(int expectedUid, String expectedPackage) {
+        this(expectedUid, expectedPackage, null, false);
+    }
+
+    /**
+     * @param hostContext    独立 SuperServer APP 进程的 Context；app_process 模式传 null
+     * @param standaloneApp  true 表示运行在独立安装的 SuperServer APP 进程中
+     */
+    public MySuperServerService(
+            int expectedUid,
+            String expectedPackage,
+            Context hostContext,
+            boolean standaloneApp
+    ) {
         this.expectedPackage = expectedPackage;
+        this.hostContext = hostContext;
+        this.standaloneApp = standaloneApp;
+    }
+
+    private void enforceAllowedCaller() {
+        if (!standaloneApp || hostContext == null) {
+            return;
+        }
+        int uid = Binder.getCallingUid();
+        if (!SuperServerAccessControl.isAllowedCaller(hostContext, uid)) {
+            MyLogUtils.logW("MySuperServerService denied caller uid=" + uid);
+            throw new SecurityException("SuperServer denied caller uid=" + uid);
+        }
     }
 
     @Override
@@ -91,6 +120,12 @@ public final class MySuperServerService extends IMySuperServer.Stub {
 
     @Override
     public void destroy() {
+        if (standaloneApp) {
+            // 独立 SuperServer APP 由系统托管，业务 APP 调用 destroy 不能杀掉
+            // 共享的特权服务进程（其它绑定方 / 系统仍在使用）。
+            MyLogUtils.logI("destroy called in standalone SuperServer APP, ignored");
+            return;
+        }
         MyLogUtils.logI("destroy called, exiting MySuperServer");
         MySuperServer.requestQuit();
     }
@@ -108,6 +143,15 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         }
         if (className == null || className.isEmpty()) {
             throw new IllegalArgumentException("className is empty");
+        }
+        if (standaloneApp) {
+            int callerUid = Binder.getCallingUid();
+            if (!SuperServerAccessControl.isAllowedUserServiceRequest(
+                    hostContext, callerUid, packageName, apkPath)) {
+                throw new SecurityException(
+                        "createUserService denied package=" + packageName
+                                + " apk=" + apkPath + " callerUid=" + callerUid);
+            }
         }
 
         String key = packageName + ":" + className + ":" + versionCode;
@@ -127,7 +171,8 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             }
         }
 
-        IBinder binder = createUserServiceOnMainThread(packageName, apkPath, className, uid);
+        IBinder binder = createUserServiceOnMainThread(
+                packageName, apkPath, className, uid, hostContext);
         if (binder == null) {
             throw new RemoteException("UserService.create returned null for " + className);
         }
@@ -145,8 +190,15 @@ public final class MySuperServerService extends IMySuperServer.Stub {
             String packageName,
             String apkPath,
             String className,
-            int uid
+            int uid,
+            Context hostContext
     ) throws RemoteException {
+        // 独立 SuperServer APP 进程已经拥有正常的 Application / Looper，
+        // UserService.create 直接使用本 APP 的 Context 实例化即可，不需要
+        // ActivityThread.systemMain()。
+        if (hostContext != null) {
+            return UserService.create(packageName, apkPath, className, uid, hostContext);
+        }
         Handler mainHandler = MySuperServer.mainHandler;
         if (mainHandler == null) {
             return UserService.create(packageName, apkPath, className, uid);
@@ -223,6 +275,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     @Override
     public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
             throws RemoteException {
+        enforceAllowedCaller();
         if (code != SuperServerConstants.TRANSACT_PROXY) {
             return super.onTransact(code, data, reply, flags);
         }

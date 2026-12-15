@@ -1,9 +1,12 @@
 package com.sven.cardesk.userservice
 
 import android.app.ActivityOptions
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Binder
 import android.os.Handler
@@ -20,6 +23,7 @@ import com.sven.cardesk.privileged.InProcessInputHelper
 import com.sven.cardesk.privileged.InProcessSystem
 import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.DisplayFlagHelper
+import com.sven.cardesk.superserver.SuperServerConstants
 import com.sven.cardesk.userservice.scrcpy.ActivityManager
 import com.sven.cardesk.userservice.scrcpy.DisplayManager
 import org.json.JSONObject
@@ -44,7 +48,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 16
+        const val SERVICE_IMPL_VERSION = 17
 
         const val TASK_QUERY_MAX = 30
 
@@ -68,10 +72,25 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
     }
 
     init {
+        configureHostLogDir()
         UserMyLogUtils.logI(
             TAG,
             "MyUserService impl=$SERVICE_IMPL_VERSION loader=${javaClass.classLoader}"
         )
+    }
+
+    /**
+     * 独立 SuperServer APP 进程的日志写到自己 APP 的外部文件目录，
+     * 不能写业务 APP 的 Android/data 目录（跨 UID 会被 Scoped Storage 拒绝）。
+     */
+    private fun configureHostLogDir() {
+        val ctx = context ?: return
+        val app = ctx.applicationContext ?: ctx
+        if (app.packageName != SuperServerConstants.SUPERSERVER_PACKAGE) return
+        runCatching {
+            val dir = app.getExternalFilesDir("log") ?: return@runCatching
+            UserMyLogUtils.setLogDir(dir.absolutePath)
+        }
     }
 
     constructor() : this(null)
@@ -438,9 +457,11 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
      */
     override fun setClipboardText(text: String): Boolean {
         if (context != null && SystemPrivilege.isEnabled(context)) {
-            // 系统签名模式：APP 进程自身即可写剪贴板，避免 IClipboard 的
-            // callingPackage=com.android.shell 与 APP uid 不匹配。
-            return AppClipboard.writeText(context, text)
+            // 系统签名 / 独立 SuperServer APP 进程：优先用自身 Context 写剪贴板，
+            // 避免 IClipboard 的 callingPackage 与当前 uid 不匹配。
+            if (AppClipboard.writeText(context, text)) {
+                return true
+            }
         }
         return UserClipboardHelper.write(context, text, targetUserId)
     }
@@ -519,6 +540,47 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
 
     override fun releaseVirtualDisplay(displayId: Int) {
         UserDisplayHelper.releaseVirtualDisplay(displayId)
+    }
+
+    override fun setWifiEnabled(enable: Boolean): Boolean {
+        val ctx = context ?: return false
+        val manager = runCatching { ctx.getSystemService(WifiManager::class.java) }.getOrNull()
+        if (manager == null) {
+            UserMyLogUtils.logW("$TAG setWifiEnabled unavailable: WifiManager null")
+            return false
+        }
+        val result = runCatching {
+            @Suppress("DEPRECATION")
+            manager.setWifiEnabled(enable)
+        }.onFailure {
+            UserMyLogUtils.logW("$TAG setWifiEnabled error: ${it.message}")
+        }.getOrDefault(false)
+        UserMyLogUtils.logI(
+            "$TAG setWifiEnabled enable=$enable result=$result uid=${Process.myUid()}"
+        )
+        return result
+    }
+
+    override fun setBluetoothEnabled(enable: Boolean): Boolean {
+        val ctx = context ?: return false
+        val adapter = runCatching {
+            ctx.getSystemService(BluetoothManager::class.java)?.adapter
+                ?: BluetoothAdapter.getDefaultAdapter()
+        }.getOrNull()
+        if (adapter == null) {
+            UserMyLogUtils.logW("$TAG setBluetoothEnabled unavailable: adapter null")
+            return false
+        }
+        val result = runCatching {
+            @Suppress("DEPRECATION")
+            if (enable) adapter.enable() else adapter.disable()
+        }.onFailure {
+            UserMyLogUtils.logW("$TAG setBluetoothEnabled error: ${it.message}")
+        }.getOrDefault(false)
+        UserMyLogUtils.logI(
+            "$TAG setBluetoothEnabled enable=$enable result=$result uid=${Process.myUid()}"
+        )
+        return result
     }
 
     override fun destroy() {

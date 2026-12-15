@@ -60,3 +60,27 @@ LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/default-permissions
 LOCAL_MODULE_STEM := default-permissions-mycardesk.xml
 LOCAL_SRC_FILES := default-permissions-mycardesk.xml
 include $(BUILD_PREBUILT)
+
+# 独立系统签名 SuperServer APP（com.sven.cardesk.superserver）：
+# 集中声明特权权限，运行 UserService 隔离特权操作。
+include $(CLEAR_VARS)
+LOCAL_MODULE := MySuperServer
+LOCAL_MODULE_TAGS := optional
+LOCAL_SRC_FILES := MySuperServer.apk
+LOCAL_MODULE_CLASS := APPS
+LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
+LOCAL_CERTIFICATE := platform
+LOCAL_PRIVILEGED_MODULE := true
+LOCAL_MODULE_PATH := $(TARGET_OUT_APPS_PRIVILEGED)
+LOCAL_DEX_PREOPT := false
+LOCAL_REQUIRED_MODULES := privapp-permissions-superserver
+include $(BUILD_PREBUILT)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := privapp-permissions-superserver
+LOCAL_MODULE_TAGS := optional
+LOCAL_MODULE_CLASS := ETC
+LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/permissions
+LOCAL_MODULE_STEM := privapp-permissions-superserver.xml
+LOCAL_SRC_FILES := privapp-permissions-superserver.xml
+include $(BUILD_PREBUILT)

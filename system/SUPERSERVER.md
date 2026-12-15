@@ -1,5 +1,10 @@
 # CarDesk MySuperServer（Magisk / KernelSU 内置 root 服务）
 
+> 如果设备厂商可以用平台证书签名并预置系统 APP，推荐使用独立系统签名
+> SuperServer APP 方式（权限集中声明在 SuperServer APP，业务 APP 独立签名，
+> UserService 运行在 SuperServer 进程内隔离执行），详见
+> [`SUPERSERVER_APP.md`](SUPERSERVER_APP.md)。本文档介绍 root / Magisk 兼容方式。
+
 这个模块只把 **MySuperServer** 内置到 Magisk，不包含 CarDesk APK。
 
 - 车小伴 APP 仍按普通 APK 安装、卸载、重装；

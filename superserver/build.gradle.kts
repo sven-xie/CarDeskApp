@@ -18,6 +18,7 @@ android {
 
     buildFeatures {
         aidl = true
+        buildConfig = true
     }
 
     buildTypes {
@@ -95,5 +96,20 @@ tasks.register<Copy>("copyServerJar") {
 
     // 每次 APP 构建/运行前都重新检查并复制，避免使用上次残留的旧 jar。
     // assembleRelease 本身仍由 Gradle 增量判断，只有复制动作强制执行。
+    outputs.upToDateWhen { false }
+}
+
+/**
+ * 生成可交给设备厂商的独立 SuperServer APP APK（未签名，厂商使用平台证书签名后
+ * 预置到 /system/priv-app/MySuperServer/MySuperServer.apk）。
+ */
+tasks.register<Copy>("packageSystemApk") {
+    dependsOn("assembleRelease")
+    from(layout.buildDirectory.dir("outputs/apk/release")) {
+        include("*-release-unsigned.apk")
+        include("*-release.apk")
+    }
+    into(rootProject.file("system"))
+    rename { "MySuperServer.apk" }
     outputs.upToDateWhen { false }
 }

@@ -7,6 +7,13 @@ package com.sven.cardesk.superserver;
  */
 public final class SuperServerConstants {
 
+    /** 独立 SuperServer APP 的包名（由设备厂商系统签名并预置到 priv-app）。 */
+    public static final String SUPERSERVER_PACKAGE = "com.sven.cardesk.superserver";
+
+    /** 独立 SuperServer APP 暴露的绑定 Service 类名。 */
+    public static final String SUPERSERVER_SERVICE_CLASS =
+            "com.sven.cardesk.superserver.SuperServerService";
+
     /** app_process 入口类。 */
     public static final String SERVER_CLASS = "com.sven.cardesk.superserver.MySuperServer";
 

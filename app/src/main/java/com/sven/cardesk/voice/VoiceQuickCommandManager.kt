@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.location.CityResolver
 import com.sven.cardesk.core.log.AppLog
+import com.sven.cardesk.userservice.UserServiceClient
 import com.sven.cardesk.core.text.TraditionalChineseConverter
 import com.sven.cardesk.core.transport.TransportArrivalData
 import com.sven.cardesk.core.transport.TransportArrivalRepository
@@ -367,6 +368,12 @@ class VoiceQuickCommandManager(
     }
 
     private fun setBluetooth(enable: Boolean): String {
+        // 优先走 SuperServer 进程内 UserService（独立系统签名 SuperServer APP
+        // 持有 BLUETOOTH_PRIVILEGED / BLUETOOTH_CONNECT 权限），业务 APP 无需
+        // 系统签名权限；SuperServer 未连接时再回退当前进程直接调用。
+        if (UserServiceClient.setBluetoothEnabled(context, enable)) {
+            return if (enable) "正在打开蓝牙" else "正在关闭蓝牙"
+        }
         val adapter = runCatching {
             context.getSystemService(BluetoothManager::class.java)?.adapter
         }.getOrNull() ?: BluetoothAdapter.getDefaultAdapter()
@@ -388,6 +395,11 @@ class VoiceQuickCommandManager(
     }
 
     private fun setWifi(enable: Boolean): String {
+        // 优先走 SuperServer 进程内 UserService（使用 SuperServer APP 的
+        // NETWORK_SETTINGS / CHANGE_WIFI_STATE 权限）。
+        if (UserServiceClient.setWifiEnabled(context, enable)) {
+            return if (enable) "正在打开 WiFi" else "正在关闭 WiFi"
+        }
         val manager = context.applicationContext.getSystemService(WifiManager::class.java)
         if (manager == null) {
             openSystemSettings(Settings.ACTION_WIFI_SETTINGS)

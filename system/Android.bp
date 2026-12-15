@@ -10,6 +10,14 @@ prebuilt_etc {
     filename_from_src: true,
 }
 
+// 独立系统签名 SuperServer APP 的特权权限白名单。
+prebuilt_etc {
+    name: "privapp-permissions-superserver",
+    src: "privapp-permissions-superserver.xml",
+    sub_dir: "permissions",
+    filename_from_src: true,
+}
+
 prebuilt_etc {
     name: "default-permissions-mycardesk",
     src: "default-permissions-mycardesk.xml",
@@ -36,6 +44,20 @@ android_app_import {
         "default-permissions-mycardesk",
         "signature-permissions-mycardesk",
     ],
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+// 独立 SuperServer APP（com.sven.cardesk.superserver）：
+// 厂商平台签名并预置到 /system/priv-app/MySuperServer/。
+// 业务 APP MyCarDesk 可以正常独立签名、普通安装 / 升级。
+android_app_import {
+    name: "MySuperServer",
+    apk: "MySuperServer.apk",
+    certificate: "platform",
+    privileged: true,
+    required: ["privapp-permissions-superserver"],
     dex_preopt: {
         enabled: false,
     },
