@@ -25,17 +25,18 @@ class SettingsNavigationHelper(
     private val scrollView: ScrollView,
     private val content: View,
     private val sectionsProvider: () -> List<View?>,
-    private val ensureAllSections: () -> Unit
+    private val ensureAllSections: () -> Unit,
+    includeAdb: Boolean = true
 ) : SettingsSectionHelper(activity) {
 
-    private val navs = listOf(
-        sidebar.navAccount,
-        sidebar.navAppearance,
-        sidebar.navTopBar,
-        sidebar.navDock,
-        sidebar.navAdb,
-        sidebar.navAbout
-    )
+    private val navs = buildList {
+        add(sidebar.navAccount)
+        add(sidebar.navAppearance)
+        add(sidebar.navTopBar)
+        add(sidebar.navDock)
+        if (includeAdb) add(sidebar.navAdb)
+        add(sidebar.navAbout)
+    }
 
     private var navSectionIndexes: List<Int> = emptyList()
     private var pendingNavIndex: Int? = null

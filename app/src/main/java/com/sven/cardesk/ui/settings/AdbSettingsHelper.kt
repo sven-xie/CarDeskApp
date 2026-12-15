@@ -39,7 +39,6 @@ class AdbSettingsHelper(
 
     fun setup() {
         binding.adbActivateButton.setOnClickListener { onPrimaryButtonClick() }
-        binding.adbOpenSettingsButton.setOnClickListener { openWirelessSettings() }
         binding.adbStartServerButton.setOnClickListener {
             AdbActivationManager.startSuperServerAsync(activity)
         }
@@ -96,20 +95,12 @@ class AdbSettingsHelper(
             )
             return
         }
-        if (!AdbSystemSettings.isUsbDebuggingEnabled(activity)) {
-            showGuideDialog(
-                titleRes = R.string.settings_adb_need_usb_debug_title,
-                messageRes = R.string.settings_adb_need_usb_debug_message,
-                onOpen = { AdbSystemSettings.openDeveloperSettings(activity) }
-            )
-            return
-        }
         if (!AdbSystemSettings.areNotificationsEnabled(activity, AdbPairService.CHANNEL_ID)) {
             toast(activity.getString(R.string.settings_adb_need_notification))
             AdbSystemSettings.openNotificationSettings(activity)
             return
         }
-        // 先弹出常驻通知，再打开无线调试页面；通知会持续引导用户开启无线调试并输入配对码。
+        // 打开常驻通知，同时跳转开发者页面，由通知内容引导用户找到并打开无线调试。
         AdbPairService.start(activity)
         val opened = AdbSystemSettings.openWirelessDebugging(activity)
         if (!opened) {
@@ -133,19 +124,6 @@ class AdbSettingsHelper(
                 }
             }
         )
-    }
-
-    private fun openWirelessSettings() {
-        if (!AdbSystemSettings.isSupported()) {
-            toast(activity.getString(R.string.settings_adb_unsupported))
-            return
-        }
-        val developerEnabled = AdbSystemSettings.isDeveloperOptionsEnabled(activity)
-        if (!AdbSystemSettings.openWirelessDebugging(activity)) {
-            toast(activity.getString(R.string.settings_adb_not_open_settings))
-        } else if (!developerEnabled) {
-            toast(activity.getString(R.string.settings_adb_dev_options_off))
-        }
     }
 
     private fun showManualPairDialog() {
@@ -213,14 +191,9 @@ class AdbSettingsHelper(
                 danger = false
             )
             binding.adbStartServerButton.visibility = View.GONE
-            binding.adbOpenSettingsButton.isEnabled = false
-            binding.adbOpenSettingsButton.alpha = DISABLED_ALPHA
             binding.adbManualPairButton.visibility = View.GONE
             return
         }
-
-        binding.adbOpenSettingsButton.isEnabled = true
-        binding.adbOpenSettingsButton.alpha = 1f
 
         when {
             startingServer -> {
@@ -344,6 +317,13 @@ class AdbSettingsHelper(
 
     private fun renderFlowStage(stage: AdbActivationManager.Stage, message: String) {
         when (stage) {
+            AdbActivationManager.Stage.WAITING_PAIR_DIALOG -> {
+                binding.adbStatusTitle.setText(R.string.settings_adb_status_waiting_pair_dialog)
+                binding.adbStatusDetail.text = message.ifBlank {
+                    activity.getString(R.string.settings_adb_status_waiting_pair_dialog_detail)
+                }
+            }
+
             AdbActivationManager.Stage.WAITING_CODE -> {
                 binding.adbStatusTitle.setText(R.string.settings_adb_status_waiting_code)
                 binding.adbStatusDetail.text = message.ifBlank {
@@ -392,10 +372,17 @@ class AdbSettingsHelper(
             this.text = text
             isEnabled = enabled
             alpha = if (enabled) 1f else DISABLED_ALPHA
+            // 普通激活按钮与「账号管理」按钮配色一致：card_surface_alt + text_primary。
             backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(
                     activity,
-                    if (danger) R.color.accent_red else R.color.common_main_btn_bg
+                    if (danger) R.color.accent_red else R.color.card_surface_alt
+                )
+            )
+            setTextColor(
+                ContextCompat.getColor(
+                    activity,
+                    if (danger) R.color.white else R.color.text_primary
                 )
             )
         }

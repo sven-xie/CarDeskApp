@@ -43,7 +43,7 @@ internal object AdbIdentityStore {
 
     private const val TAG = "AdbIdentityStore"
     private const val ALGORITHM = "SHA512withRSA"
-    private const val DEVICE_NAME = "CarDesk"
+    private const val DEVICE_NAME = "车小伴"
     private const val CERT_VALID_YEARS = 10
 
     private val lock = Any()
@@ -92,10 +92,16 @@ internal object AdbIdentityStore {
                 X509EncodedKeySpec(publicFile.readBytes())
             )
             var certificate = readCertificate(certFile)
+            val certificateMatchesName = certificate?.let { cert ->
+                runCatching {
+                    cert.subjectX500Principal.name.contains(DEVICE_NAME)
+                }.getOrDefault(false)
+            } ?: false
             if (certificate == null ||
+                !certificateMatchesName ||
                 !certificate.publicKey.encoded.contentEquals(publicKey.encoded)
             ) {
-                AppLog.logI("$TAG 生成 ADB TLS 证书")
+                AppLog.logI("$TAG 生成 ADB TLS 证书（CN=$DEVICE_NAME）")
                 certificate = generateCertificate(privateKey, publicKey)
                 writeCertificate(certFile, certificate)
             }

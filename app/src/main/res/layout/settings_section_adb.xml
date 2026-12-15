@@ -261,58 +261,36 @@
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/adbButtonRow"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/adbActivateButton"
+            style="@style/Widget.MyCarDesk.Button"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_marginTop="18dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/adbActivateButton"
-                style="@style/Widget.MyCarDesk.Button"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:text="@string/settings_adb_btn_start"
-                android:textAllCaps="false"
-                android:textColor="@color/white"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                app:cornerRadius="@dimen/button_corner_radius" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/adbOpenSettingsButton"
-                style="@style/Widget.MyCarDesk.Button.Outlined"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingHorizontal="8dp"
-                android:text="@string/settings_adb_btn_open_settings"
-                android:textAllCaps="false"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                app:cornerRadius="@dimen/button_corner_radius"
-                app:strokeColor="@color/card_stroke" />
-        </LinearLayout>
+            android:minWidth="0dp"
+            android:text="@string/settings_adb_btn_start"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/card_surface_alt"
+            app:cornerRadius="@dimen/button_corner_radius" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/adbStartServerButton"
-            style="@style/Widget.MyCarDesk.Button.Outlined"
+            style="@style/Widget.MyCarDesk.Button"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_marginTop="10dp"
             android:minWidth="0dp"
             android:text="@string/settings_adb_btn_start_server"
             android:textAllCaps="false"
-            android:textColor="@color/accent_cyan"
-            android:textSize="14sp"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold"
             android:visibility="gone"
-            app:cornerRadius="@dimen/button_corner_radius"
-            app:strokeColor="@color/accent_cyan" />
+            app:backgroundTint="@color/card_surface_alt"
+            app:cornerRadius="@dimen/button_corner_radius" />
 
         <TextView
             android:id="@+id/adbManualPairButton"

@@ -93,6 +93,9 @@ object MySuperServerClient {
         }
     }
 
+    /** 当前进程是否已经通过 root 常驻模式运行 MySuperServer。 */
+    fun isRootModeActive(): Boolean = rootMode
+
     /** 是否已经拿到可用的服务端 Binder；系统签名模式下进程内即视为就绪。 */
     fun isConnected(): Boolean {
         if (SystemPrivilege.isEnabled()) return true

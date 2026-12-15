@@ -24,8 +24,10 @@ object AdbActivationManager {
     enum class Stage {
         /** 空闲，尚未开始或已取消。 */
         IDLE,
-        /** 已启动前台服务，等待用户在系统无线调试页面打开配对弹窗。 */
+        /** 已启动前台服务，等待用户去系统设置打开无线调试开关。 */
         WAITING_SETTINGS,
+        /** 已检测到无线调试开启，等待用户点击“使用配对码配对设备”并输入配对码。 */
+        WAITING_PAIR_DIALOG,
         /** 已发现配对端口，等待用户在通知栏输入六位配对码。 */
         WAITING_CODE,
         /** 正在配对。 */

@@ -3,6 +3,7 @@ package com.sven.cardesk.ui.helper
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.sven.cardesk.adb.AdbPairService
 
 /**
  * APP 前后台状态监听。
@@ -30,7 +31,13 @@ object AppForegroundTracker {
                     }
                 }
 
-                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) {
+                    // 无线调试配对完成后，用户回到 APP 时自动收起配对结果通知；
+                    // 配对流程进行中时该方法会保留常驻通知。
+                    runCatching {
+                        AdbPairService.dismissResultNotificationIfNeeded(activity.applicationContext)
+                    }
+                }
 
                 override fun onActivityPaused(activity: Activity) = Unit
 

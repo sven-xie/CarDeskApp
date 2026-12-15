@@ -43,6 +43,9 @@ internal object RootShell {
     )
 
     /** root 可用后缓存结果；失败结果也短暂缓存，过期后重新检测。 */
+    /** 只读取已缓存的 root 判定结果，不触发 su 进程，供 UI 层快速判断是否隐藏 ADB 设置。 */
+    fun isAvailableCached(): Boolean = available
+
     fun isAvailable(): Boolean {
         if (available) {
             return true

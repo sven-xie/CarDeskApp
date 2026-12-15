@@ -222,9 +222,11 @@ public class AdbCrypto {
 		byte[] convertedKey = convertRsaPublicKeyToAdbFormat((RSAPublicKey)keyPair.getPublic());
 		StringBuilder keyString = new StringBuilder(720);
 
-		/* The key is base64 encoded with a user@host suffix and terminated with a NUL */
+		/* The key is base64 encoded with a user@host suffix and terminated with a NUL。
+		 * 与无线调试配对保持同一名称，避免 5555 端口授权时在系统“已配对的设备”里
+		 * 额外出现 unknown@unknown 条目。 */
 		keyString.append(base64.encodeToString(convertedKey));
-		keyString.append(" unknown@unknown");
+		keyString.append(" 车小伴");
 		keyString.append('\0');
 
 		return keyString.toString().getBytes("UTF-8");

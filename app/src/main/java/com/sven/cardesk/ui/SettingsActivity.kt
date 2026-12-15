@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.sven.cardesk.adb.AdbSettingsAvailability
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.LoginStateChangedEvent
@@ -65,6 +66,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var allSectionsInflated = false
     private var accountReady = false
+    private var adbSettingsEnabled = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,15 +91,27 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         appListHelper = SettingsAppListHelper(this)
+        adbSettingsEnabled = AdbSettingsAvailability.shouldShow(this)
+        if (!adbSettingsEnabled) {
+            binding.settingsSidebar.navAdb.visibility = View.GONE
+            binding.stubSectionAdb.visibility = View.GONE
+        }
         navigationHelper = SettingsNavigationHelper(
             this,
             binding.settingsSidebar,
             binding.settingsScroll,
             binding.settingsContent,
             sectionsProvider = { sectionViews() },
-            ensureAllSections = { ensureAllSections() }
+            ensureAllSections = { ensureAllSections() },
+            includeAdb = adbSettingsEnabled
         )
-        navigationHelper.bind(listOf(0, 1, 2, 3, 4, 5))
+        navigationHelper.bind(
+            if (adbSettingsEnabled) {
+                listOf(0, 1, 2, 3, 4, 5)
+            } else {
+                listOf(0, 1, 2, 3, 4)
+            }
+        )
         accountHelper = AccountSettingsHelper(this, binding.sectionAccount)
 
         // 外观需要在 onStart 之前注册 ActivityResult，
@@ -183,7 +197,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun inflateAdbSection() {
-        if (adbSettingsHelper != null) return
+        if (!adbSettingsEnabled || adbSettingsHelper != null) return
         adbSectionBinding = SettingsSectionAdbBinding.bind(
             binding.stubSectionAdb.inflate()
         )
@@ -201,14 +215,16 @@ class SettingsActivity : AppCompatActivity() {
         AboutSettingsHelper(this, aboutSectionBinding).setup()
     }
 
-    private fun sectionViews(): List<View?> = listOf(
-        binding.sectionAccount.root,
-        if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null,
-        if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null,
-        if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null,
-        if (::adbSectionBinding.isInitialized) adbSectionBinding.root else null,
-        if (::aboutSectionBinding.isInitialized) aboutSectionBinding.root else null
-    )
+    private fun sectionViews(): List<View?> = buildList {
+        add(binding.sectionAccount.root)
+        add(if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null)
+        add(if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null)
+        add(if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null)
+        if (adbSettingsEnabled) {
+            add(if (::adbSectionBinding.isInitialized) adbSectionBinding.root else null)
+        }
+        add(if (::aboutSectionBinding.isInitialized) aboutSectionBinding.root else null)
+    }
 
     /** 导航点击时立即补齐所有分组，保证滚动定位准确。 */
     private fun ensureAllSections() {

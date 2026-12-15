@@ -57,6 +57,8 @@ class AdbPairService : Service() {
         private const val DISCOVERY_RETRY_MS = 15_000L
         private const val DISCOVERY_RESTART_DELAY_MS = 600L
         private const val CONNECT_PORT_TIMEOUT_MS = 20_000L
+        private const val WIRELESS_POLL_MS = 700L
+        private const val PENDING_CODE_TIMEOUT_MS = 10_000L
 
         /** 启动配对流程：前台服务会持续更新通知，用户按提示在系统设置里打开配对弹窗。 */
         fun start(context: Context) {
@@ -65,11 +67,23 @@ class AdbPairService : Service() {
                 .onFailure { AppLog.logW("$TAG 启动配对服务失败：${it.message}") }
         }
 
-        /** 配对完成后，由用户在设置页点击“激活 5555 端口”触发。 */
+        /** 配对完成后，由用户在设置页点击“启动 ADB 服务”触发；启动过程不再显示通知。 */
         fun startActivate5555(context: Context) {
             val intent = Intent(context, AdbPairService::class.java).setAction(ACTION_ACTIVATE_PORT)
-            runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { AppLog.logW("$TAG 启动 5555 端口激活服务失败：${it.message}") }
+            // 在设置页前台触发，使用普通后台 Service 即可，无需前台通知；
+            // 若使用 startForegroundService 则必须在 5 秒内展示通知，不符合“启动过程不显示通知”。
+            runCatching { context.startService(intent) }
+                .onFailure { AppLog.logW("$TAG 启动 ADB 服务失败：${it.message}") }
+        }
+
+        /** 用户回到 APP 后收起配对结果/失败通知（配对流程进行中时保留常驻通知）。 */
+        fun dismissResultNotificationIfNeeded(context: Context) {
+            if (AdbActivationManager.isFlowBusy()) return
+            runCatching {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                        as? NotificationManager
+                manager?.cancel(NOTIFICATION_ID)
+            }
         }
 
         /** 取消当前激活流程并移除通知。 */
@@ -104,6 +118,8 @@ class AdbPairService : Service() {
     private var pairRetryRunnable: Runnable? = null
     private var connectRetryRunnable: Runnable? = null
     private var connectTimeoutRunnable: Runnable? = null
+    private var wirelessMonitorRunnable: Runnable? = null
+    private var pendingCodeTimeoutRunnable: Runnable? = null
 
     @Volatile
     private var currentPairPort = -1
@@ -116,6 +132,16 @@ class AdbPairService : Service() {
 
     @Volatile
     private var pairingFromManual = false
+
+    @Volatile
+    private var pendingCode: String? = null
+
+    @Volatile
+    private var wirelessDebuggingEnabled = false
+
+    /** 当前会话是否处于配对阶段（配对阶段显示常驻通知；启动 ADB 服务阶段不显示通知）。 */
+    @Volatile
+    private var pairingNotificationActive = false
 
     @Volatile
     private var connectPhaseActive = false
@@ -162,68 +188,57 @@ class AdbPairService : Service() {
 
     private fun startFlow() {
         finishedCleanly = false
+        pairingNotificationActive = true
         sessionId++
         val session = sessionId
         resetSessionState()
         AdbActivationManager.beginFlow()
         showNotification(buildSearchingNotification())
         startPairDiscovery(session)
+        startWirelessMonitor(session)
     }
 
-    /** 配对已完成，用户返回设置页点击“激活 5555 端口”后的流程。 */
+    /** 配对已完成，用户返回设置页点击“启动 ADB 服务”后的流程；不显示任何通知。 */
     private fun startActivation5555Flow() {
         finishedCleanly = false
+        pairingNotificationActive = false
         sessionId++
         val session = sessionId
         resetSessionState()
+        stopForegroundCompat(keepNotification = false)
         connectPhaseActive = true
         AdbActivationManager.beginActivation()
-        showNotification(
-            buildProgressNotification(getString(R.string.adb_notification_searching_connect_port))
-        )
         startConnectDiscovery(session)
         scheduleConnectTimeout(session)
     }
 
     private fun handlePairCodeAction(intent: Intent) {
         if (!AdbActivationManager.serviceRunning) {
-            beginFlowFromExternalAction()
+            startFlow()
         }
-        val port = intent.getIntExtra(EXTRA_PORT, currentPairPort)
         val code = RemoteInput.getResultsFromIntent(intent)
             ?.getCharSequence(REMOTE_INPUT_KEY)
             ?.toString()
             ?.trim()
             .orEmpty()
-        AppLog.logI("$TAG 收到通知栏配对码 port=$port codeLength=${code.length}")
+        AppLog.logI("$TAG 收到通知栏配对码 port=$currentPairPort codeLength=${code.length}")
         pairingFromManual = false
-        beginPairing(port, code, fromManual = false)
+        beginPairing(currentPairPort, code, fromManual = false)
     }
 
     private fun handleManualPairAction(intent: Intent) {
         if (!AdbActivationManager.serviceRunning) {
-            beginFlowFromExternalAction()
+            startFlow()
         }
         val port = intent.getIntExtra(EXTRA_PORT, -1)
         val code = intent.getStringExtra(EXTRA_CODE).orEmpty().trim()
         AppLog.logI("$TAG 收到手动配对 port=$port codeLength=${code.length}")
+        pairingNotificationActive = true
         sessionId++
-        val session = sessionId
         resetSessionState()
-        stopPairDiscovery()
         AdbActivationManager.updateStage(AdbActivationManager.Stage.WAITING_CODE, "")
         pairingFromManual = true
         beginPairing(port, code, fromManual = true)
-    }
-
-    private fun beginFlowFromExternalAction() {
-        finishedCleanly = false
-        sessionId++
-        resetSessionState()
-        AdbActivationManager.beginFlow()
-        showNotification(
-            buildProgressNotification(getString(R.string.adb_notification_pairing))
-        )
     }
 
     private fun resetSessionState() {
@@ -231,8 +246,12 @@ class AdbPairService : Service() {
         lastNotifiedPairPort = -1
         pairingInProgress = false
         pairingFromManual = false
+        pendingCode = null
+        wirelessDebuggingEnabled = false
         connectPhaseActive = false
         activationInProgress = false
+        cancelPendingCodeTimeout()
+        stopWirelessMonitor()
         stopPairDiscovery()
         stopConnectDiscovery()
         cancelConnectTimeout()
@@ -281,8 +300,60 @@ class AdbPairService : Service() {
         mainHandler.postDelayed(runnable, DISCOVERY_RETRY_MS)
     }
 
+    private fun startWirelessMonitor(session: Int) {
+        stopWirelessMonitor()
+        wirelessDebuggingEnabled =
+            AdbSystemSettings.isWirelessDebuggingEnabled(applicationContext)
+        if (wirelessDebuggingEnabled) {
+            onWirelessDebuggingStateChanged(true, session)
+        }
+        val runnable = object : Runnable {
+            override fun run() {
+                if (session != sessionId || !AdbActivationManager.serviceRunning ||
+                    connectPhaseActive
+                ) {
+                    return
+                }
+                val enabled =
+                    AdbSystemSettings.isWirelessDebuggingEnabled(applicationContext)
+                if (enabled != wirelessDebuggingEnabled) {
+                    wirelessDebuggingEnabled = enabled
+                    onWirelessDebuggingStateChanged(enabled, session)
+                }
+                mainHandler.postDelayed(this, WIRELESS_POLL_MS)
+            }
+        }
+        wirelessMonitorRunnable = runnable
+        mainHandler.postDelayed(runnable, WIRELESS_POLL_MS)
+    }
+
+    private fun onWirelessDebuggingStateChanged(enabled: Boolean, session: Int) {
+        if (session != sessionId || pairingInProgress || connectPhaseActive) return
+        if (enabled) {
+            if (currentPairPort <= 0) {
+                AdbActivationManager.updateStage(
+                    AdbActivationManager.Stage.WAITING_PAIR_DIALOG,
+                    ""
+                )
+                showNotification(buildWirelessOnNotification())
+            }
+            ToastUtils.show(this, R.string.adb_toast_wireless_on)
+        } else {
+            currentPairPort = -1
+            lastNotifiedPairPort = -1
+            pendingCode = null
+            cancelPendingCodeTimeout()
+            AdbActivationManager.updateStage(
+                AdbActivationManager.Stage.WAITING_SETTINGS,
+                ""
+            )
+            showNotification(buildSearchingNotification())
+        }
+    }
+
     private fun onPairPortFound(port: Int) {
         if (pairingInProgress || connectPhaseActive) return
+        wirelessDebuggingEnabled = true
         val changed = port != currentPairPort
         currentPairPort = port
         if (!changed &&
@@ -292,11 +363,22 @@ class AdbPairService : Service() {
             return
         }
         lastNotifiedPairPort = port
+        val waitingCode = pendingCode
+        if (waitingCode != null) {
+            pendingCode = null
+            cancelPendingCodeTimeout()
+            AdbActivationManager.updateStage(
+                AdbActivationManager.Stage.WAITING_CODE,
+                getString(R.string.adb_status_waiting_code, port)
+            )
+            beginPairing(port, waitingCode, fromManual = false)
+            return
+        }
         AdbActivationManager.updateStage(
             AdbActivationManager.Stage.WAITING_CODE,
             getString(R.string.adb_status_waiting_code, port)
         )
-        showNotification(buildInputNotification(port, null))
+        showNotification(buildWaitingCodeNotification(port, null))
         ToastUtils.show(this, R.string.adb_toast_input_code)
     }
 
@@ -306,7 +388,12 @@ class AdbPairService : Service() {
             if (fromManual) {
                 finishWithFailure(getString(R.string.adb_error_invalid_code))
             } else {
-                showInputNotification(port, getString(R.string.adb_notification_invalid_code))
+                showNotification(
+                    buildWaitingCodeNotification(
+                        currentPairPort,
+                        getString(R.string.adb_notification_invalid_code)
+                    )
+                )
                 ToastUtils.show(this, R.string.adb_error_invalid_code)
             }
             return
@@ -315,18 +402,20 @@ class AdbPairService : Service() {
             if (fromManual) {
                 finishWithFailure(getString(R.string.adb_error_port_missing))
             } else {
+                // 用户可能提前在通知栏输入了配对码：先记住配对码并等待配对弹窗端口出现。
+                pendingCode = code
                 AdbActivationManager.updateStage(
-                    AdbActivationManager.Stage.WAITING_SETTINGS,
-                    getString(R.string.adb_error_pair_port_missing)
+                    AdbActivationManager.Stage.WAITING_PAIR_DIALOG,
+                    getString(R.string.settings_adb_status_waiting_pair_dialog_detail)
                 )
-                showNotification(
-                    buildProgressNotification(getString(R.string.adb_error_pair_port_missing))
-                )
+                showNotification(buildWaitingPairServiceNotification())
                 startPairDiscovery(sessionId)
+                schedulePendingCodeTimeout(sessionId)
             }
             return
         }
-
+        pendingCode = null
+        cancelPendingCodeTimeout()
         pairingInProgress = true
         val session = sessionId
         AdbActivationManager.updateStage(
@@ -353,11 +442,39 @@ class AdbPairService : Service() {
         }
     }
 
+    private fun schedulePendingCodeTimeout(session: Int) {
+        cancelPendingCodeTimeout()
+        val runnable = Runnable {
+            if (session != sessionId || pairingInProgress) return@Runnable
+            if (pendingCode != null) {
+                pendingCode = null
+                if (AdbActivationManager.stage != AdbActivationManager.Stage.WAITING_SETTINGS) {
+                    AdbActivationManager.updateStage(
+                        AdbActivationManager.Stage.WAITING_PAIR_DIALOG,
+                        ""
+                    )
+                }
+                showNotification(
+                    buildWaitingCodeNotification(
+                        currentPairPort,
+                        getString(R.string.adb_notification_pair_port_timeout)
+                    )
+                )
+                ToastUtils.show(this, R.string.adb_notification_pair_port_timeout)
+            }
+        }
+        pendingCodeTimeoutRunnable = runnable
+        mainHandler.postDelayed(runnable, PENDING_CODE_TIMEOUT_MS)
+    }
+
     private fun onPairSucceeded(session: Int) {
         currentPairPort = -1
         lastNotifiedPairPort = -1
+        pendingCode = null
+        cancelPendingCodeTimeout()
         stopPairDiscovery()
         stopConnectDiscovery()
+        stopWirelessMonitor()
         connectPhaseActive = false
         activationInProgress = false
         cancelConnectTimeout()
@@ -370,6 +487,11 @@ class AdbPairService : Service() {
             .setOngoing(false)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
+            .addAction(
+                R.drawable.ic_adb_notification,
+                getString(R.string.adb_notification_return_app),
+                settingsPendingIntent()
+            )
             .build()
         finishWithNotification(notification)
     }
@@ -385,7 +507,12 @@ class AdbPairService : Service() {
             AdbActivationManager.Stage.WAITING_CODE,
             getString(R.string.adb_status_pair_failed, retryPort)
         )
-        showInputNotification(retryPort, getString(R.string.adb_notification_pair_failed))
+        showNotification(
+            buildWaitingCodeNotification(
+                retryPort,
+                getString(R.string.adb_notification_pair_failed)
+            )
+        )
         ToastUtils.show(this, R.string.adb_toast_pair_failed)
     }
 
@@ -548,6 +675,11 @@ class AdbPairService : Service() {
             .setOngoing(false)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
+            .addAction(
+                R.drawable.ic_adb_notification,
+                getString(R.string.adb_notification_return_app),
+                settingsPendingIntent()
+            )
             .build()
         finishWithNotification(notification)
     }
@@ -579,9 +711,13 @@ class AdbPairService : Service() {
     private fun finishWithNotification(notification: Notification) {
         finishedCleanly = true
         cleanupDiscoveries()
-        stopForegroundCompat(keepNotification = true)
-        runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
-            .onFailure { AppLog.logW("$TAG 更新结果通知失败：${it.message}") }
+        if (pairingNotificationActive) {
+            stopForegroundCompat(keepNotification = true)
+            runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+                .onFailure { AppLog.logW("$TAG 更新结果通知失败：${it.message}") }
+        } else {
+            stopForegroundCompat(keepNotification = false)
+        }
         stopSelf()
     }
 
@@ -627,27 +763,6 @@ class AdbPairService : Service() {
             .setContentIntent(settingsPendingIntent())
     }
 
-    private fun buildSearchingNotification(): Notification {
-        return baseNotificationBuilder(
-            getString(R.string.adb_notification_title),
-            getString(R.string.adb_notification_searching)
-        )
-            .setOngoing(true)
-            .setOnlyAlertOnce(false)
-            .setAutoCancel(false)
-            .addAction(
-                R.drawable.ic_adb_notification,
-                getString(R.string.adb_notification_open_wireless),
-                openDevSettingsPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_adb_notification,
-                getString(R.string.adb_notification_cancel),
-                cancelPendingIntent()
-            )
-            .build()
-    }
-
     private fun buildProgressNotification(text: String): Notification {
         return baseNotificationBuilder(getString(R.string.adb_notification_title), text)
             .setOngoing(true)
@@ -661,28 +776,71 @@ class AdbPairService : Service() {
             .build()
     }
 
-    private fun buildInputNotification(port: Int, error: String?): Notification {
-        val hint = getString(R.string.adb_notification_waiting_code_text, port)
-        val fullText = if (error.isNullOrBlank()) hint else "$error\n$hint"
-        val builder = baseNotificationBuilder(
-            title = getString(R.string.adb_notification_waiting_code_title),
-            text = fullText
-        )
+    /** 配对阶段通知：底部始终保留「输入配对码」按钮；点击通知可打开开发者选项页。 */
+    private fun buildPairingNotification(
+        title: String,
+        text: String,
+        error: String? = null
+    ): Notification {
+        val fullText = if (error.isNullOrBlank()) text else "$error\n$text"
+        return baseNotificationBuilder(title, fullText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(fullText))
+            .setContentIntent(openDevSettingsPendingIntent())
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setOnlyAlertOnce(false)
             .setAutoCancel(false)
-            .addAction(buildPairInputAction(port))
-        return builder.build()
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(
+                R.drawable.ic_adb_notification,
+                getString(R.string.adb_notification_cancel),
+                cancelPendingIntent()
+            )
+            .addAction(buildPairInputAction())
+            .build()
     }
 
-    private fun buildPairInputAction(port: Int): NotificationCompat.Action {
+    private fun buildSearchingNotification(): Notification {
+        return buildPairingNotification(
+            title = getString(R.string.adb_notification_title),
+            text = getString(R.string.adb_notification_searching)
+        )
+    }
+
+    private fun buildWirelessOnNotification(): Notification {
+        return buildPairingNotification(
+            title = getString(R.string.adb_notification_wireless_on_title),
+            text = getString(R.string.adb_notification_wireless_on_text)
+        )
+    }
+
+    private fun buildWaitingCodeNotification(port: Int, error: String?): Notification {
+        val hint = if (port > 0) {
+            getString(R.string.adb_notification_waiting_code_text, port)
+        } else {
+            getString(R.string.adb_notification_waiting_code_text_no_port)
+        }
+        return buildPairingNotification(
+            title = getString(R.string.adb_notification_waiting_code_title),
+            text = hint,
+            error = error
+        )
+    }
+
+    private fun buildWaitingPairServiceNotification(): Notification {
+        return buildPairingNotification(
+            title = getString(R.string.adb_notification_waiting_pair_service_title),
+            text = getString(R.string.adb_notification_waiting_pair_service_text)
+        )
+    }
+
+    private fun buildPairInputAction(): NotificationCompat.Action {
         val remoteInput = RemoteInput.Builder(REMOTE_INPUT_KEY)
             .setLabel(getString(R.string.adb_notification_pair_input_hint))
             .setAllowFreeFormInput(true)
             .build()
         val intent = Intent(this, AdbPairService::class.java)
             .setAction(ACTION_PAIR_CODE)
-            .putExtra(EXTRA_PORT, port)
         val pendingIntent = PendingIntent.getService(
             this,
             REQUEST_PAIR_CODE,
@@ -699,12 +857,9 @@ class AdbPairService : Service() {
             .build()
     }
 
-    private fun showInputNotification(port: Int, error: String?) {
-        lastNotifiedPairPort = port
-        showNotification(buildInputNotification(port, error))
-    }
-
     private fun showNotification(notification: Notification) {
+        // 仅配对阶段显示通知；启动 ADB 服务阶段静默在后台执行，不弹通知。
+        if (!pairingNotificationActive) return
         foregroundShown.set(true)
         runCatching { startForeground(NOTIFICATION_ID, notification) }
             .onFailure {
@@ -765,9 +920,21 @@ class AdbPairService : Service() {
         cancelPairRetry()
         cancelConnectRetry()
         cancelConnectTimeout()
+        cancelPendingCodeTimeout()
+        stopWirelessMonitor()
         stopPairDiscovery()
         stopConnectDiscovery()
         mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun stopWirelessMonitor() {
+        wirelessMonitorRunnable?.let { mainHandler.removeCallbacks(it) }
+        wirelessMonitorRunnable = null
+    }
+
+    private fun cancelPendingCodeTimeout() {
+        pendingCodeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingCodeTimeoutRunnable = null
     }
 
     private fun stopPairDiscovery() {

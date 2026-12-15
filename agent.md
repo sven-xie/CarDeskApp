@@ -8,7 +8,15 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.108（修复 Android 14+ 无线调试配对失败）
+> - 文档版本：v2.112（统一 ADB 配对设备名称为「车小伴」）
+
+> **v2.112 变更记录**：修复系统「无线调试 → 已配对的设备」出现 `车小伴 / CarDesk / unknown@unknown` 多条记录的问题。原因：旧版本配对时 `getDeviceName()` 使用过 `CarDesk`，而 `LocalAdbClient` 的 `AdbCrypto.getAdbPublicKeyPayload()` 仍把 5555 传统认证公钥后缀硬编码为 `unknown@unknown`，历史授权/配对记录累积在系统已配对列表；旧证书 `CN` 也仍可能是 `CarDesk`。修复：① `AdbIdentityStore.DEVICE_NAME` 统一为「车小伴」，并在读取已有证书时校验 `CN` 包含「车小伴」，不匹配则用同一 RSA 密钥重签证书 `adb_cert.pem`；② `AdbCrypto.getAdbPublicKeyPayload()` 公钥后缀由 `unknown@unknown` 改为「车小伴」，使 TLS 配对与 5555 传统认证使用同一密钥、同一名称。说明：系统「已配对的设备」中已经存在历史旧条目无法由普通 APP 删除，需用户在系统无线调试页面手动取消保存旧条目后重新配对一次，之后只会生成一个「车小伴」。验证：`:app:assembleDebug`、`:app:lintDebug` 通过。
+
+> **v2.111 变更记录**：① 无线调试配对成功后保留结果通知直到用户回到 APP；`AppForegroundTracker.onActivityResumed` 调用 `AdbPairService.dismissResultNotificationIfNeeded()`，在非流程进行中（配对完成 / 失败）自动取消通知。② 配对成功后的「启动 ADB 服务」流程改为普通后台 `startService`，`pairingNotificationActive=false`，整个 5555 激活与 SuperServer 启动过程不再展示任何通知（仅在设置页卡片与 Toast 反馈）。③ 设置页 ADB 激活按钮 / 启动 ADB 服务按钮配色改为与「账号管理」按钮一致：`card_surface_alt` 背景 + `text_primary` 文字（取消激活仍为红色强调）。④ 设置页导航项与卡片标题由「ADB / ADB 设置」更名为「ADB服务」。⑤ 验证：`:app:assembleDebug`、`:app:lintDebug` 通过。
+
+> **v2.110 变更记录**：① 点击「开始激活」在开发者选项已开启时：先启动 `AdbPairService` 弹出置顶常驻通知（`PRIORITY_MAX` + `setOngoing(true)` + `BigTextStyle` 完整展示全部提示文案，底部始终保留「输入配对码」RemoteInput 按钮），同时跳转系统开发者页面（优先无线调试页面，失败回退开发者选项）。② 通知默认文案改为引导用户「请打开系统设置 → 开发者选项，找到并打开『无线调试』开关；开启后本通知会提示下一步操作」。③ 检测到 `adb_wifi_enabled=1` 后通知标题改为「无线调试已开启」，文案改为「请点击【使用配对码配对设备】，查看系统显示的六位配对码；再点击下方【输入配对码】，输入六位配对码并发送」，底部输入按钮保持显示。④ 验证：`:app:assembleDebug`、`:app:lintDebug` 通过。
+
+> **v2.109 变更记录**：① 设置页 ADB 卡片移除「打开无线调试设置」按钮，仅保留主操作按钮（开始激活 / 取消激活 / 重新激活 / 启动 ADB 服务）。② 点击「开始激活」仅校验开发者选项是否开启；未开启时弹窗引导「系统设置 → 关于本机 → 版本号」，快速连续点击版本号直到提示「已开启开发者模式」，点击「去开启」跳转系统「关于本机」页面；不再校验 USB 调试，也不再自动跳转无线调试页。③ 已开启开发者选项时直接弹出常驻前台通知，通知底部始终保留「输入配对码」RemoteInput 按钮（点击后出现输入框，支持输入 6 位配对码并发送）；服务每 700ms 检测 `adb_wifi_enabled`：无线调试未开启时通知引导「系统设置 → 开发者选项 → 无线调试」打开开关；检测到无线调试开启后通知改为引导点击「使用配对码配对设备」并输入配对码；配对端口尚未出现时先缓存用户输入的配对码，mDNS 发现配对端口后自动完成配对（10 秒超时提示重新输入）；配对失败保持输入按钮并提示重新输入。④ 配对成功通知引导「返回设置页」并点击「启动 ADB 服务」；对用户统一称 MySuperServer 为「ADB 服务」（状态、按钮、通知与错误提示全部改为 ADB 服务）。⑤ 新增 `AdbSettingsAvailability`：当设备为平台/系统签名（`SystemPrivilege.isPlatformSigned`）或 root（`RootShell.isAvailableCached` / Magisk 模块标记 / root 模式 / su 与 root 管理器路径存在）时，设置页隐藏「ADB」导航项且不装配 ADB 卡片；`RootShell.isAvailableCached()` 与 `MySuperServerClient.isRootModeActive()` 提供无 su 副作用的快速判断。⑥ 验证：`:app:assembleDebug`、`:app:assembleRelease`、`:app:lintDebug`、`:app:testDebugUnitTest` 通过。
 
 > **v2.108 变更记录**：修复 Android 15（SDK 35）真机 T1160 上输入六位配对码始终提示“配对码错误或已过期”的问题。根因：libadb-android 3.0.0 在 Android 14+ 仍反射平台内部方法 `com.android.org.conscrypt.Conscrypt.exportKeyingMaterial(SSLSocket, String, byte[], int)`，而 Android 15 已移除该内部方法（迁移到公开 API `android.net.ssl.SSLSockets.exportKeyingMaterial` + `android.net.ssl.SSLSockets.isSupportedSocket`），启动配对即抛 `NoSuchMethodException`，被上层统一当成配对失败。修复：新增 `org.conscrypt.OpenSSLProvider`（将 TLSv1.3 SSLContext 委托给系统默认 Conscrypt）与 `org.conscrypt.Conscrypt.exportKeyingMaterial` 兼容外壳，libadb 检测到 `org.conscrypt.OpenSSLProvider` 后走 custom 分支；API 31+ 通过公开 `SSLSockets.exportKeyingMaterial` 导出 Keying Material，低版本回退旧平台方法；ProGuard 保留 `org.conscrypt.**`。验证：`:app:assembleDebug`、`:app:assembleRelease`、`:app:lintDebug`、`:app:testDebugUnitTest` 通过；完整无线配对流程待真机复测。
 
@@ -1211,9 +1219,10 @@ interface DisplayRouter {
 ### 8.11 ADB 设置
 
 - 设置页左侧导航新增“ADB”，右侧卡片包含状态徽标、状态说明、三步操作引导与操作按钮。
-- 点击“开始激活”先检查开发者选项与 USB 调试：未开启时弹窗引导跳转开启；已开启时弹出常驻通知并打开无线调试页面。
-- 配对流程：`AdbPairService` 前台通知（含操作步骤与“打开无线调试”按钮）+ mDNS `_adb-tls-pairing._tcp` 发现配对端口 → 通知栏 RemoteInput「输入配对码」输入 6 位配对码 → `CardeskAdbManager.pairDevice()` 配对 → 配对成功通知引导返回设置页，卡片进入“已配对”状态。
-- 激活流程：用户在设置页点击「激活 5555 端口」→ `AdbPairService.startActivate5555()` 通过 mDNS 发现 `_adb-tls-connect._tcp` 连接端口 → TLS 连接并 `tcpip:5555` → `AdbProbe` 校验 5555 → `MySuperServerClient.ensureStartedViaAdb()` 通过 shell 启动 SuperServer。
+- 仅非 root、非系统签名设备显示 ADB 设置；`AdbSettingsAvailability.shouldShow()` 判断平台签名 / root / Magisk 模块 / su 路径，命中时隐藏导航项与卡片。
+- 点击「开始激活」仅校验开发者选项：未开启时弹窗引导「系统设置 → 关于本机 → 版本号」快速点击开启；已开启时弹出常驻通知，不自动跳转系统页面。
+- 配对流程：通知底部始终保留「输入配对码」RemoteInput 按钮；服务轮询 `adb_wifi_enabled`，未开启时通知引导打开无线调试，开启后通知改为引导点击「使用配对码配对设备」并输入 6 位配对码；mDNS `_adb-tls-pairing._tcp` 发现配对端口后（支持提前输入并缓存配对码）调用 `CardeskAdbManager.pairDevice()` 配对 → 配对成功通知引导返回设置页，卡片进入“已配对”状态。
+- 激活流程：用户在设置页点击「启动 ADB 服务」→ `AdbPairService.startActivate5555()` 通过 mDNS 发现 `_adb-tls-connect._tcp` 连接端口 → TLS 连接并 `tcpip:5555` → `AdbProbe` 校验 5555 → `MySuperServerClient.ensureStartedViaAdb()` 通过 shell 启动 ADB 服务（MySuperServer）。对用户统一显示为「ADB 服务」。
 - 配对 TLS 与 5555 传统认证共用 `AdbIdentityStore` 密钥，避免重复授权；通知权限未开启时卡片提示跳转系统通知设置；支持卡片内手动输入端口 + 配对码兜底。
 - Android 11 以下仅显示不支持提示，不启动配对流程。
 
