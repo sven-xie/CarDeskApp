@@ -144,3 +144,21 @@ adb logcat -d | grep -E "SuperServerAppClient|SuperServerService|MyUserService i
 
 旧交付方式（Magisk / root 模块、无 SuperServer APP 时的 ADB shell 降级）仍保留，
 见 `system/SUPERSERVER.md`。
+
+## 后台保活（前台服务 + 电池优化白名单）
+
+SuperServer APP 作为系统特权常驻服务，额外做了以下保活：
+
+- `SuperServerService` 启动后立即 `startForeground`，显示低优先级常驻通知
+  （渠道 `cardesk_superserver_foreground`，通知 ID `10001`）；
+- `onStartCommand` 返回 `START_STICKY`，进程被系统回收后自动重建；
+- `SuperServerBootReceiver` 监听 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`，
+  开机 / 升级后自动启动前台服务；
+- `SuperServerKeepAlive.applyBatteryWhitelist()` 通过隐藏 DeviceIdleController
+  接口把 `com.sven.cardesk.superserver` 加入电池优化白名单；
+  Magisk 模块 `service.sh` 同时执行
+  `cmd deviceidle whitelist +com.sven.cardesk.superserver` 与
+  `am start-foreground-service -n com.sven.cardesk.superserver/.SuperServerService` 兜底；
+- 车小伴绑定 Service 时使用 `BIND_AUTO_CREATE | BIND_IMPORTANT`，提升服务进程优先级。
+- 即使车小伴被划掉 / force-stop，SuperServer 前台服务与 root helper 仍保持运行，
+  车小伴重新打开后可立即重新绑定。

@@ -43,8 +43,8 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     }
 
     /**
-     * @param hostContext    独立 SuperServer APP 进程的 Context；app_process 模式传 null
-     * @param standaloneApp  true 表示运行在独立安装的 SuperServer APP 进程中
+     * @param hostContext   独立 SuperServer APP 进程的 Context；app_process 模式传 null
+     * @param standaloneApp true 表示运行在独立安装的 SuperServer APP 进程中
      */
     public MySuperServerService(
             int expectedUid,

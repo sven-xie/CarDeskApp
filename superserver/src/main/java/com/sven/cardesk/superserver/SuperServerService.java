@@ -35,6 +35,22 @@ public class SuperServerService extends Service {
         );
         MyLogUtils.logI(TAG + " onCreate pkg=" + app.getPackageName()
                 + " uid=" + android.os.Process.myUid());
+        // 绑定模式启动后立即转为前台常驻 Service，即使车小伴进程退出也保留。
+        SuperServerKeepAlive.ensureForeground(this);
+        SuperServerKeepAlive.applyBatteryWhitelist(app);
+        try {
+            // 自启动为 started + START_STICKY 服务，避免解绑后被系统回收。
+            Intent self = new Intent(this, SuperServerService.class);
+            startService(self);
+        } catch (Throwable throwable) {
+            MyLogUtils.logW(TAG + " self startService failed: " + throwable);
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        SuperServerKeepAlive.ensureForeground(this);
+        return START_STICKY;
     }
 
     @Override

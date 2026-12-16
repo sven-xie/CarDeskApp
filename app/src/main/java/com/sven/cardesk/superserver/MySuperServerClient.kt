@@ -11,7 +11,6 @@ import com.sven.cardesk.R
 import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.privileged.SystemPrivilege
-import com.sven.cardesk.userservice.MyUserService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

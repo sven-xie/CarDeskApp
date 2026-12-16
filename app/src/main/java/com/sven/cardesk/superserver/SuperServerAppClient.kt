@@ -183,7 +183,11 @@ internal object SuperServerAppClient {
                 )
             }
             val started = runCatching {
-                appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+                appContext.bindService(
+                    intent,
+                    conn,
+                    Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
+                )
             }.onFailure {
                 AppLog.logW("$TAG bindService 失败：${it.message}")
             }.getOrDefault(false)
