@@ -363,6 +363,32 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         }
         keyboardExecutor.execute {
             try {
+                // 优先在 UserService 进程内直接注入按键 / 文本（与系统签名模式
+                // 共用 InProcessInputHelper）：shell / root 模式下此前每次输入
+                // 都要启动一次 `sh -c input ...` 子进程，连续删除 / 输入时排队
+                // 明显卡顿，长按删除甚至看起来没有生效。直接注入失败（例如
+                // 某些 ROM 未授予注入权限）再回退到原来的 `input` 命令。
+                if (displayId >= 0) {
+                    val direct = InProcessInputHelper.injectDirect(
+                        content, keyCode, displayId
+                    ) { value -> setClipboardText(value) }
+                    if (direct.success) {
+                        UserMyLogUtils.logI(
+                            TAG,
+                            "MyUserService keyboardInput direct success " +
+                                    "content=$content keyCode=$keyCode displayId=$displayId"
+                        )
+                        return@execute
+                    }
+                    if (direct.anyEventInjected) {
+                        UserMyLogUtils.logW(
+                            TAG + " MyUserService keyboardInput direct partial " +
+                                    "content=$content keyCode=$keyCode displayId=$displayId, " +
+                                    "skip shell fallback"
+                        )
+                        return@execute
+                    }
+                }
                 // `input` 默认注入到主屏；虚拟屏窗口必须显式带 -d，
                 // 否则文字 / 粘贴键会落到桌面而不是窗口里的应用。
                 val displayArg = if (displayId >= 0) "-d $displayId " else ""

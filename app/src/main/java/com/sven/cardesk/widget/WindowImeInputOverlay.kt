@@ -18,6 +18,8 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -40,6 +42,11 @@ import kotlin.math.min
  * 一个可获焦的悬浮输入条，让系统键盘正常显示在主屏；每次文本变化通过
  * [UserServiceClient.keyboardInput] 在 shell 进程执行
  * {@code input -d <displayId> text/keyevent}，把内容注入窗口里的应用。</p>
+ *
+ * <p>悬浮输入条里的 EditText 只是本地镜像：输入法发出的删除 / 回车按键必须
+ * 通过 [OverlayEditText] 的 InputConnection 直接转成目标 display 的按键事件。
+ * 仅依赖 TextWatcher 差分时，本地镜像为空（目标输入框已有内容、或已经删完本次
+ * 输入的字）按删除键不会触发任何回调，表现为键盘删除键无效。</p>
  */
 @SuppressLint("StaticFieldLeak")
 object WindowImeInputOverlay {
@@ -49,6 +56,7 @@ object WindowImeInputOverlay {
     /** 与服务端 KEYCODE_INPUT_TEXT 保持一致（见 MyUserService）。 */
     private const val KEYCODE_INPUT_TEXT = -2
     private const val KEYCODE_DEL = 67
+    private const val KEYCODE_FORWARD_DEL = 112
     private const val KEYCODE_ENTER = 66
 
     /** android.view.Display.FLAG_TRUSTED（隐藏常量，数值固定为 1 << 7）。 */
@@ -145,7 +153,7 @@ object WindowImeInputOverlay {
         lastText = ""
         suppressWatcher = false
 
-        val edit = EditText(context).apply {
+        val edit = OverlayEditText(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             hint = context.getString(com.sven.cardesk.R.string.window_ime_input_hint)
             setSingleLine(true)
@@ -158,22 +166,37 @@ object WindowImeInputOverlay {
             isFocusableInTouchMode = true
             imeOptions = EditorInfo.IME_ACTION_DONE
             setPadding(dp(4), dp(6), dp(4), dp(6))
+
+            isComposingProvider = { hasActiveComposing(text) }
+            suppressLocalWatcher = { block -> withSuppressedWatcher(block) }
+            onDeleteBefore = { count -> forwardKeyTap(context, KEYCODE_DEL, count) }
+            onDeleteAfter = { count -> forwardKeyTap(context, KEYCODE_FORWARD_DEL, count) }
+            onEnterKey = { forwardKeyTap(context, KEYCODE_ENTER) }
         }
         val backspace = actionLabel(context, "⌫", dp(6)).apply {
             contentDescription = context.getString(com.sven.cardesk.R.string.window_ime_backspace)
             setOnClickListener {
                 if (suppressWatcher) return@setOnClickListener
                 val current = edit.text?.toString().orEmpty()
+                if (hasActiveComposing(edit.text)) {
+                    // 组词期间退格只修改本地拼音，不能把删除键发给目标应用。
+                    if (current.isNotEmpty()) {
+                        withSuppressedWatcher {
+                            edit.text?.delete(current.length - 1, current.length)
+                            edit.setSelection(edit.text.length)
+                        }
+                    }
+                    return@setOnClickListener
+                }
                 if (current.isNotEmpty()) {
-                    // 本地镜像同步删除，避免 TextWatcher 再发一次 DEL。
-                    suppressWatcher = true
-                    edit.setText(current.substring(0, current.length - 1))
-                    edit.setSelection(edit.text.length)
-                    lastText = edit.text.toString()
-                    suppressWatcher = false
+                    val deleteStart = lastCodePointStart(current)
+                    withSuppressedWatcher {
+                        edit.text?.delete(deleteStart, current.length)
+                        edit.setSelection(edit.text.length)
+                    }
                 }
                 // 本地镜像为空时仍然发 DEL：目标输入框里可能有用户原本输入的内容。
-                UserServiceClient.keyboardInput(context, "", KEYCODE_DEL, targetDisplayId)
+                forwardKeyTap(context, KEYCODE_DEL)
             }
         }
         val close = actionLabel(context, "关闭", dp(2)).apply {
@@ -191,7 +214,7 @@ object WindowImeInputOverlay {
                     (event != null && action == KeyEvent.ACTION_UP &&
                             event.keyCode == KeyEvent.KEYCODE_ENTER)
             if (enter) {
-                UserServiceClient.keyboardInput(context, "", KEYCODE_ENTER, targetDisplayId)
+                forwardKeyTap(context, KEYCODE_ENTER)
                 true
             } else {
                 false
@@ -213,14 +236,7 @@ object WindowImeInputOverlay {
                 if (suppressWatcher || s == null) return
                 // 中文 / 拼音输入法在组词期间会不断修改 EditText，必须等 composing
                 // 区间结束后再发送，否则会把拼音字母也注入到目标应用。
-                val spannable = s as? Spannable
-                if (spannable != null) {
-                    val composingStart = BaseInputConnection.getComposingSpanStart(spannable)
-                    val composingEnd = BaseInputConnection.getComposingSpanEnd(spannable)
-                    if (composingStart >= 0 && composingEnd >= 0 && composingStart != composingEnd) {
-                        return
-                    }
-                }
+                if (hasActiveComposing(s)) return
                 sendDiff(context, s.toString())
             }
 
@@ -245,8 +261,8 @@ object WindowImeInputOverlay {
         val screenWidth = context.resources.displayMetrics.widthPixels
         val width = min((screenWidth * 0.64f).toInt(), dp(760))
         val params = WindowManager.LayoutParams(
-            1,
-            1,
+            width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -254,7 +270,6 @@ object WindowImeInputOverlay {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             // 贴在屏幕顶部：系统键盘在主屏底部弹出，输入条不会被键盘遮住。
-//            y = dp(96)
             y = 0
             title = "MyCarDeskImeInput"
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
@@ -286,7 +301,7 @@ object WindowImeInputOverlay {
         }, 500)
         AppLog.logI(
             "$TAG 显示悬浮输入条 displayId=$displayId pkg=$packageName " +
-                    "sdk=${Build.VERSION.SDK_INT}"
+                    "sdk=${Build.VERSION.SDK_INT} width=$width"
         )
     }
 
@@ -308,7 +323,8 @@ object WindowImeInputOverlay {
      * 把 EditText 的增量同步到目标应用。
      *
      * <p>插入走 {@code input -d <id> text}（ASCII）或剪贴板 + 粘贴（中文）；
-     * 删除按删除字符数补发 DEL。目标输入框的已有内容不会被本地镜像覆盖。</p>
+     * 删除由 [OverlayEditText] 的 InputConnection 直接按删除键转发，避免本地
+     * 镜像为空时静默丢键。目标输入框的已有内容不会被本地镜像覆盖。</p>
      */
     private fun sendDiff(context: Context, newText: String) {
         val oldText = lastText
@@ -328,8 +344,8 @@ object WindowImeInputOverlay {
         val removed = oldText.length - prefix - suffix
         val inserted = newText.substring(prefix, newText.length - suffix)
         lastText = newText
-        repeat(removed) {
-            UserServiceClient.keyboardInput(context, "", KEYCODE_DEL, targetDisplayId)
+        if (removed > 0) {
+            forwardKeyTap(context, KEYCODE_DEL, removed)
         }
         if (inserted.isNotEmpty()) {
             UserServiceClient.keyboardInput(
@@ -342,11 +358,58 @@ object WindowImeInputOverlay {
         )
     }
 
+    /** 向目标 display 发送按键；shell / root 模式下由 MyUserService 直接注入。 */
+    private fun forwardKeyTap(context: Context, keyCode: Int, repeatCount: Int = 1) {
+        val displayId = targetDisplayId
+        if (displayId <= 0) return
+        val count = repeatCount.coerceAtLeast(1)
+        repeat(count) {
+            UserServiceClient.keyboardInput(context, "", keyCode, displayId)
+        }
+        AppLog.logI(
+            "$TAG forwardKey displayId=$displayId keyCode=$keyCode count=$count " +
+                    "localLength=${editText?.text?.length ?: 0}"
+        )
+    }
+
     private fun showIme(edit: EditText?) {
         edit ?: return
         val imm = edit.context.getSystemService(Context.INPUT_METHOD_SERVICE)
                 as? InputMethodManager ?: return
         imm.showSoftInput(edit, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    /**
+     * 在抑制 TextWatcher 的情况下修改本地镜像，修改后同步 [lastText]，
+     * 避免差分逻辑重复发送删除 / 插入。
+     */
+    private fun withSuppressedWatcher(block: () -> Unit) {
+        val previous = suppressWatcher
+        suppressWatcher = true
+        try {
+            block()
+        } finally {
+            suppressWatcher = previous
+            if (!previous) {
+                lastText = editText?.text?.toString().orEmpty()
+            }
+        }
+    }
+
+    private fun hasActiveComposing(text: CharSequence?): Boolean {
+        val spannable = text as? Spannable ?: return false
+        val composingStart = BaseInputConnection.getComposingSpanStart(spannable)
+        val composingEnd = BaseInputConnection.getComposingSpanEnd(spannable)
+        return composingStart >= 0 && composingEnd >= 0 && composingStart != composingEnd
+    }
+
+    private fun lastCodePointStart(text: String): Int {
+        if (text.length >= 2 &&
+            Character.isSurrogatePair(text[text.length - 2], text[text.length - 1])
+        ) {
+            return text.length - 2
+        }
+        return text.length - 1
     }
 
     private fun dismiss() {
@@ -375,5 +438,122 @@ object WindowImeInputOverlay {
         lastText = ""
         suppressWatcher = false
         lastDismissedAt = System.currentTimeMillis()
+    }
+
+    /**
+     * 悬浮输入条的 EditText：拦截输入法的删除 / 回车操作。
+     *
+     * <p>输入法按退格时通常走 {@code deleteSurroundingText} 或 {@code sendKeyEvent}，
+     * 只有本地 EditText 真的删掉了字符才会触发 TextWatcher；本地镜像为空时目标
+     * 输入框里已有的内容就永远收不到 DEL。这里在 InputConnection 层直接捕获这些
+     * 按键并转发给目标 display，本地镜像只做同步展示。</p>
+     */
+    private class OverlayEditText(context: Context) : EditText(context) {
+
+        var isComposingProvider: (() -> Boolean)? = null
+        var suppressLocalWatcher: ((() -> Unit) -> Unit)? = null
+        var onDeleteBefore: ((Int) -> Unit)? = null
+        var onDeleteAfter: ((Int) -> Unit)? = null
+        var onEnterKey: (() -> Unit)? = null
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            val delegate = super.onCreateInputConnection(outAttrs) ?: return null
+            return object : InputConnectionWrapper(delegate, true) {
+                override fun deleteSurroundingText(
+                    beforeLength: Int,
+                    afterLength: Int
+                ): Boolean {
+                    if (isComposingProvider?.invoke() == true) {
+                        return delegate.deleteSurroundingText(beforeLength, afterLength)
+                    }
+                    val guard = suppressLocalWatcher
+                    if (guard != null) {
+                        guard {
+                            delegate.deleteSurroundingText(beforeLength, afterLength)
+                        }
+                    } else {
+                        delegate.deleteSurroundingText(beforeLength, afterLength)
+                    }
+                    if (beforeLength > 0) onDeleteBefore?.invoke(beforeLength)
+                    if (afterLength > 0) onDeleteAfter?.invoke(afterLength)
+                    return true
+                }
+
+                override fun deleteSurroundingTextInCodePoints(
+                    beforeLength: Int,
+                    afterLength: Int
+                ): Boolean {
+                    if (isComposingProvider?.invoke() == true) {
+                        return delegate.deleteSurroundingTextInCodePoints(
+                            beforeLength, afterLength
+                        )
+                    }
+                    val guard = suppressLocalWatcher
+                    if (guard != null) {
+                        guard {
+                            delegate.deleteSurroundingTextInCodePoints(
+                                beforeLength, afterLength
+                            )
+                        }
+                    } else {
+                        delegate.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+                    }
+                    if (beforeLength > 0) onDeleteBefore?.invoke(beforeLength)
+                    if (afterLength > 0) onDeleteAfter?.invoke(afterLength)
+                    return true
+                }
+
+                override fun sendKeyEvent(event: KeyEvent?): Boolean {
+                    event ?: return false
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> {
+                            if (isComposingProvider?.invoke() == true) {
+                                return delegate.sendKeyEvent(event)
+                            }
+                            if (event.action == KeyEvent.ACTION_DOWN) {
+                                // 本地镜像同步删除，但不触发 TextWatcher 差分。
+                                val guard = suppressLocalWatcher
+                                if (guard != null) {
+                                    guard { delegate.sendKeyEvent(event) }
+                                } else {
+                                    delegate.sendKeyEvent(event)
+                                }
+                                if (event.keyCode == KeyEvent.KEYCODE_DEL) {
+                                    onDeleteBefore?.invoke(1)
+                                } else {
+                                    onDeleteAfter?.invoke(1)
+                                }
+                            }
+                            return true
+                        }
+
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (event.action == KeyEvent.ACTION_DOWN) {
+                                onEnterKey?.invoke()
+                            }
+                            return true
+                        }
+
+                        else -> return delegate.sendKeyEvent(event)
+                    }
+                }
+
+                override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    // 部分输入法回车键不是走 performEditorAction，而是提交换行符；
+                    // 单行 EditText 会吞掉或替换它，这里直接转成目标应用的 ENTER。
+                    if (!text.isNullOrEmpty() &&
+                        isLineBreaksOnly(text) &&
+                        isComposingProvider?.invoke() != true
+                    ) {
+                        onEnterKey?.invoke()
+                        return true
+                    }
+                    return delegate.commitText(text, newCursorPosition)
+                }
+            }
+        }
+
+        private fun isLineBreaksOnly(text: CharSequence): Boolean =
+            text.all { it == '\n' || it == '\r' }
     }
 }

@@ -124,6 +124,21 @@ object UserDisplayHelper {
         var display = createVirtualDisplayWithFlags(
             context, name, width, height, dpi, surface, effectiveFlags
         )
+        if (display == null && preferredFlags != DisplayFlagHelper.getDisplayFlagForTrustedWithoutOwnFocus() &&
+            DisplayFlagHelper.getDisplayFlagForTrustedWithoutOwnFocus() != DisplayFlagHelper.getDisplayFlag()
+        ) {
+            // trusted 成功、但个别 ROM 不接受 OWN_FOCUS / DEVICE_DISPLAY_GROUP 时，
+            // 先退回不带 OWN_FOCUS 的 trusted flags，保留系统输入法进入虚拟屏的能力。
+            effectiveFlags = DisplayFlagHelper.getDisplayFlagForTrustedWithoutOwnFocus()
+            UserMyLogUtils.logI(
+                TAG,
+                "createVirtualDisplayWithFlags retry trusted without ownFocus " +
+                        "uid=${Process.myUid()} flags=0x${effectiveFlags.toString(16)}"
+            )
+            display = createVirtualDisplayWithFlags(
+                context, name, width, height, dpi, surface, effectiveFlags
+            )
+        }
         if (display == null && preferredFlags != DisplayFlagHelper.getDisplayFlag()) {
             // 部分 ROM 上 shell 虽然声明了 ADD_TRUSTED_DISPLAY，实际并未授予；
             // 第一次带 trusted 创建会 SecurityException，这里降级为基础 flags，

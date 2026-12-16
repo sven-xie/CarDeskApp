@@ -13,11 +13,12 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * 系统签名模式下的输入注入与键盘输入。
+ * 进程内输入注入与键盘输入。
  *
- * <p>系统签名模式下 MyUserService 仍在 APP 进程内，但 shell 的 `input`
+ * <p>系统签名模式下 MyUserService 在 APP 进程内运行，shell 的 `input`
  * 命令无法以 APP uid 执行；这里用 INJECT_EVENTS + UserTouchHelper 提供等价
- * 的键盘注入。</p>
+ * 的键盘注入。MySuperServer 的 shell / root 进程也复用同一套直接注入逻辑，
+ * 避免每个按键 / 字符都启动一次 `sh -c input ...` 子进程。</p>
  */
 object InProcessInputHelper {
 
@@ -27,6 +28,14 @@ object InProcessInputHelper {
 
     /** 按键按下到抬起的间隔；与 WindowInputHelper 的点击节奏一致。 */
     private const val KEY_TAP_DURATION_MS = 20L
+
+    /**
+     * 一次直接注入的结果。
+     *
+     * <p>[anyEventInjected] 为 true 表示已经有事件被 InputManager 接收，
+     * 即使后续事件失败也不能再用 shell `input` 命令重试，否则会重复输入。</p>
+     */
+    class InjectResult(val success: Boolean, val anyEventInjected: Boolean)
 
     private val keyboardExecutor: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
@@ -48,72 +57,131 @@ object InProcessInputHelper {
         if (displayId < 0) return false
         val content = text
         if (content.isEmpty() && keyCode < 0) return false
+        val appContext = context.applicationContext ?: context
         keyboardExecutor.execute {
-            runCatching {
-                when {
-                    content.isNotEmpty() && isAsciiInput(content) -> typeAscii(content, displayId)
-                    content.isNotEmpty() -> pasteText(context, content, displayId)
-                    keyCode >= 0 -> pressKey(keyCode, displayId)
-                }
-            }.onFailure {
+            val result = injectDirect(content, keyCode, displayId) { value ->
+                AppClipboard.writeText(appContext, value)
+            }
+            if (!result.success) {
                 AppLog.logW(
                     "$TAG keyboardInput 失败 displayId=$displayId keyCode=$keyCode " +
-                            "length=${content.length}: ${it.message}"
+                            "length=${content.length} anyInjected=${result.anyEventInjected}"
                 )
             }
         }
         return true
     }
 
-    private fun typeAscii(text: String, displayId: Int): Boolean {
+    /**
+     * 同步直接注入（调用方自行保证串行 / 在后台线程执行）。
+     *
+     * @param writeClipboard 写入系统剪贴板的实现：系统签名模式走 APP 进程，
+     *                       shell / root 进程走 UserService 的剪贴板通道。
+     */
+    fun injectDirect(
+        text: String,
+        keyCode: Int,
+        displayId: Int,
+        writeClipboard: (String) -> Boolean
+    ): InjectResult {
+        if (displayId < 0) return InjectResult(false, false)
+        val content = text
+        if (content.isEmpty() && keyCode < 0) return InjectResult(false, false)
+        return runCatching {
+            when {
+                content.isNotEmpty() && isAsciiInput(content) ->
+                    typeAscii(content, displayId, writeClipboard)
+                content.isNotEmpty() ->
+                    pasteText(content, displayId, writeClipboard)
+                keyCode >= 0 ->
+                    pressKey(keyCode, displayId)
+                else -> InjectResult(false, false)
+            }
+        }.getOrElse {
+            AppLog.logW(
+                "$TAG injectDirect error displayId=$displayId keyCode=$keyCode: ${it.message}"
+            )
+            InjectResult(false, false)
+        }
+    }
+
+    private fun typeAscii(
+        text: String,
+        displayId: Int,
+        writeClipboard: (String) -> Boolean
+    ): InjectResult {
         val charMap = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
         val events = runCatching { charMap.getEvents(text.toCharArray()) }.getOrNull()
         if (events.isNullOrEmpty()) {
             // 某些字符无法映射成按键：退回剪贴板粘贴，保证输入不丢。
-            return pasteText(null, text, displayId)
+            return pasteText(text, displayId, writeClipboard)
         }
         HiddenApiAccess.allow()
+        var injectedCount = 0
         for (event in events) {
             // KeyCharacterMap 生成的事件 source 为 0（unknown）。部分输入框 /
             // WebView 只把 source=KEYBOARD 的事件当作按键处理，这里统一补上，
             // 与 shell `input text` 注入后的实际效果保持一致。
             event.source = InputDevice.SOURCE_KEYBOARD
-            if (!UserTouchHelper.injectInputEvent(event, displayId)) return false
+            if (!UserTouchHelper.injectInputEvent(event, displayId)) {
+                return InjectResult(false, injectedCount > 0)
+            }
+            injectedCount++
         }
-        AppLog.logI("$TAG keyboardInput ASCII displayId=$displayId length=${text.length}")
-        return true
+        AppLog.logI(
+            "$TAG keyboardInput ASCII displayId=$displayId length=${text.length} direct=true"
+        )
+        return InjectResult(true, true)
     }
 
-    private fun pasteText(context: Context?, text: String, displayId: Int): Boolean {
-        val appContext = context
-            ?: runCatching { com.sven.cardesk.utils.Utils.getContext() }.getOrNull()
-            ?: return false
-        if (!AppClipboard.writeText(appContext, text)) {
+    private fun pasteText(
+        text: String,
+        displayId: Int,
+        writeClipboard: (String) -> Boolean
+    ): InjectResult {
+        if (!writeClipboard(text)) {
             AppLog.logW("$TAG keyboardInput 写剪贴板失败 length=${text.length}")
-            return false
+            return InjectResult(false, false)
         }
-        val pasted = pressKey(KEYCODE_PASTE, displayId)
-        AppLog.logI("$TAG keyboardInput paste displayId=$displayId success=$pasted")
-        return pasted
+        val result = pressKey(KEYCODE_PASTE, displayId)
+        AppLog.logI(
+            "$TAG keyboardInput paste displayId=$displayId success=${result.success} direct=true"
+        )
+        return result
     }
 
-    private fun pressKey(keyCode: Int, displayId: Int): Boolean {
+    private fun pressKey(keyCode: Int, displayId: Int): InjectResult {
         HiddenApiAccess.allow()
         val now = SystemClock.uptimeMillis()
         // 与 WindowInputHelper.keyTap 保持一致：source=KEYBOARD + FLAG_FROM_SYSTEM。
         // 只带 keyCode 的 KeyEvent 在 WebView / 部分编辑器里不会被当作编辑快捷键，
-        // 表现为中文剪贴板粘贴（KEYCODE_PASTE=279）没有反应。
-        val down = KeyEvent(
-            now, now, KeyEvent.ACTION_DOWN, keyCode, 0,
-            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
-        )
-        val up = KeyEvent(
-            now, now + KEY_TAP_DURATION_MS, KeyEvent.ACTION_UP, keyCode, 0,
-            0, 0, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD
-        )
-        return UserTouchHelper.injectInputEvent(down, displayId) &&
-                UserTouchHelper.injectInputEvent(up, displayId)
+        // 表现为中文剪贴板粘贴（KEYCODE_PASTE=279）/ 删除 / 回车没有反应。
+        val down = buildKeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode)
+        if (!UserTouchHelper.injectInputEvent(down, displayId)) {
+            return InjectResult(false, false)
+        }
+        val up = buildKeyEvent(now, now + KEY_TAP_DURATION_MS, KeyEvent.ACTION_UP, keyCode)
+        val upOk = UserTouchHelper.injectInputEvent(up, displayId)
+        return if (upOk) InjectResult(true, true) else InjectResult(false, true)
     }
+
+    private fun buildKeyEvent(
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        keyCode: Int
+    ): KeyEvent = KeyEvent(
+        downTime,
+        eventTime,
+        action,
+        keyCode,
+        0,
+        0,
+        0,
+        0,
+        KeyEvent.FLAG_FROM_SYSTEM,
+        InputDevice.SOURCE_KEYBOARD
+    )
 
     private fun isAsciiInput(text: String): Boolean =
         text.isNotEmpty() && text.all { it.code in 0x20..0x7E }
