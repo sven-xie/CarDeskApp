@@ -27,9 +27,17 @@ android {
     defaultConfig {
         applicationId = "com.sven.cardesk.superserver"
         minSdk = 29
-        targetSdk = 29
-        versionCode = 5
-        versionName = "1.0.3"
+        targetSdk = 33
+        versionCode = 6
+        versionName = "1.0.6"
+
+        // 系统特权 SuperServer APP 默认使用 android.uid.system 共享系统 UID，
+        // 与平台证书签名的系统 APP 保持一致。可通过
+        // -PsuperServerSharedUserId=其他值 覆盖。
+        val sharedUserId = (project.findProperty("superServerSharedUserId") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?: "android.uid.system"
+        manifestPlaceholders["superServerSharedUserId"] = sharedUserId
     }
 
     buildFeatures {
