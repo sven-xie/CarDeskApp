@@ -123,11 +123,23 @@ object SystemPrivilege {
         // 自身平台签名模式作为未预置 SuperServer APP 时的兼容路径保留，
         // 但必须真的拿到了 INJECT_EVENTS（否则特权 manifest 未生效，继续走
         // SuperServer / root / ADB 路径）。
-        inProcessEnabled = isPlatformSigned(application) &&
-                hasPermission(application, PERMISSION_INJECT_EVENTS)
+        val platformSigned = isPlatformSigned(application)
+        val systemApp = isSystemApp(application)
+        val simulatedSystemApp = superServerProcess && systemApp && !platformSigned
+        inProcessEnabled = if (superServerProcess) {
+            // 生产环境：平台签名 + priv-app；调试 root 设备：Magisk 预置到
+            // priv-app 但无法获取私有平台密钥时，降级为“系统APP”，各能力按
+            // 实际获授的权限逐项检查（INJECT_EVENTS 等纯 signature 权限若
+            // 未授予，相关能力会自动关闭）。
+            simulatedSystemApp || (platformSigned &&
+                    hasPermission(application, PERMISSION_INJECT_EVENTS))
+        } else {
+            platformSigned && hasPermission(application, PERMISSION_INJECT_EVENTS)
+        }
         initialized = true
-        AppLog.logI("$TAG ${describe(application)}")
-        if (!inProcessEnabled && isPlatformSigned(application)) {
+        AppLog.logI("$TAG ${describe(application)}" +
+                if (simulatedSystemApp) "（模拟系统APP模式：非平台签名，按已授予权限降级）" else "")
+        if (!inProcessEnabled && platformSigned) {
             AppLog.logW(
                 "$TAG 平台签名已匹配但 INJECT_EVENTS 等 signature 权限未授予：" +
                         "Android 15+ 开启了 signature permission allowlist" +

@@ -38,6 +38,7 @@ public final class RemoteBinderSender {
 
     private static volatile MySuperServerService sService;
     private static volatile String sPackageName = "";
+    private static volatile String sProviderPackage = "";
     private static volatile String sToken = "";
     private static volatile int sUserId;
     private static volatile int sAppUid = -1;
@@ -58,8 +59,20 @@ public final class RemoteBinderSender {
             int userId,
             int appUid
     ) {
+        register(service, packageName, packageName, token, userId, appUid);
+    }
+
+    public static void register(
+            MySuperServerService service,
+            String packageName,
+            String providerPackage,
+            String token,
+            int userId,
+            int appUid
+    ) {
         sService = service;
         sPackageName = packageName == null ? "" : packageName;
+        sProviderPackage = providerPackage == null ? sPackageName : providerPackage;
         sToken = token == null ? "" : token;
         sUserId = userId;
         sAppUid = appUid;
@@ -97,7 +110,7 @@ public final class RemoteBinderSender {
                 return;
             }
             boolean success = MySuperServerHelper.tryRegisterBinder(
-                    sService, sPackageName, sToken, sUserId);
+                    sService, sPackageName, sProviderPackage, sToken, sUserId);
             if (success) {
                 sLastRegisteredPid = pid;
                 MyLogUtils.logI(TAG + " RemoteBinderSender 发送 Binder 成功 pid=" + pid);

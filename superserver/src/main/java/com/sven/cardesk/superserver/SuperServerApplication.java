@@ -44,6 +44,15 @@ public class SuperServerApplication extends Application {
             // ignore
         }
         MyLogUtils.logI(TAG + " onCreate pkg=" + app.getPackageName()
-                + " uid=" + Process.myUid() + " platformSigned=" + platformSigned);
+                + " uid=" + Process.myUid() + " platformSigned=" + platformSigned
+                + " needsRootBridge=" + SuperServerPrivilege.needsRootBridge(app));
+        if (SuperServerPrivilege.needsRootBridge(app)) {
+            Thread starter = new Thread(() -> {
+                SuperServerRootLauncher.ensureStarted(app);
+                SuperServerRootBridge.awaitRootBinder(15_000L);
+            }, "SuperServerRootLaunch");
+            starter.setDaemon(true);
+            starter.start();
+        }
     }
 }

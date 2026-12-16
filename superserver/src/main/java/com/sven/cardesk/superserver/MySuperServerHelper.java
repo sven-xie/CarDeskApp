@@ -18,13 +18,25 @@ public class MySuperServerHelper {
         String token = args.length > 1 ? args[1] : SuperServerConstants.BINDER_TOKEN;
         int userId = args.length > 2 ? parseInt(args[2], 0) : 0;
         int appUid = args.length > 3 ? parseInt(args[3], -1) : -1;
+        String providerPackage = packageName;
+        if (args != null) {
+            for (String arg : args) {
+                if (arg != null && arg.startsWith("providerPkg=")) {
+                    String value = arg.substring("providerPkg=".length());
+                    if (!value.isEmpty()) {
+                        providerPackage = value;
+                    }
+                }
+            }
+        }
 
         MySuperServerService service = new MySuperServerService(appUid, packageName);
 
-        tryRegisterBinder(service, packageName, token, userId);
+        tryRegisterBinder(service, packageName, providerPackage, token, userId);
         // 参考 CarPhoneExtention adbServer：注册进程监听，APP 进程创建 /
         // 回到前台时再发送 Binder，不再周期性轮询。
-        RemoteBinderSender.register(service, packageName, token, userId, appUid);
+        RemoteBinderSender.register(
+                service, packageName, providerPackage, token, userId, appUid);
     }
 
 
@@ -48,7 +60,17 @@ public class MySuperServerHelper {
             String token,
             int userId
     ) {
-        String authority = packageName + SuperServerConstants.PROVIDER_SUFFIX;
+        return tryRegisterBinder(service, packageName, packageName, token, userId);
+    }
+
+    static boolean tryRegisterBinder(
+            MySuperServerService service,
+            String packageName,
+            String providerPackage,
+            String token,
+            int userId
+    ) {
+        String authority = providerPackage + SuperServerConstants.PROVIDER_SUFFIX;
         IBinder providerToken = null;
         Object provider = null;
         try {

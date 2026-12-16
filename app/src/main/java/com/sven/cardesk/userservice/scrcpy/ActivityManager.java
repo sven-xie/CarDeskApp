@@ -74,12 +74,16 @@ public final class ActivityManager {
 
     @SuppressWarnings("ConstantConditions")
     public int startActivity(Intent intent, Bundle options) {
+        return startActivity(intent, options, FakeContext.PACKAGE_NAME, -2);
+    }
+
+    public int startActivity(Intent intent, Bundle options, String callingPackage, int userId) {
         try {
             Method method = getStartActivityAsUserMethod();
             return (int) method.invoke(
                     /* this */ manager,
                     /* caller */ null,
-                    /* callingPackage */ FakeContext.PACKAGE_NAME,
+                    /* callingPackage */ callingPackage,
                     /* intent */ intent,
                     /* resolvedType */ null,
                     /* resultTo */ null,
@@ -88,7 +92,7 @@ public final class ActivityManager {
                     /* startFlags */ 0,
                     /* profilerInfo */ null,
                     /* bOptions */ options,
-                    /* userId */ /* UserHandle.USER_CURRENT */ -2);
+                    /* userId */ userId);
         } catch (Throwable e) {
             UserMyLogUtils.logI("Could not invoke method", e);
             // START_SUCCESS 是 0；异常必须用负数表示失败，不能和成功混淆。
@@ -169,7 +173,13 @@ public final class ActivityManager {
         if (forceStop) {
             am.forceStopPackage(packageName);
         }
-        return am.startActivity(launchIntent, options);
+        String callerPackage = context != null ? context.getPackageName() : FakeContext.PACKAGE_NAME;
+        int userId = android.os.Process.myUid() / 100000;
+        int result = am.startActivity(launchIntent, options, callerPackage, userId);
+        if (result < 0) {
+            result = am.startActivity(launchIntent, options);
+        }
+        return result;
     }
 
     public static Intent getLaunchIntent(PackageManager pm, String packageName) {

@@ -109,5 +109,15 @@
             android:name=".SuperServerService"
             android:enabled="true"
             android:exported="true" />
+
+        <!-- root helper（app_process）回传 IMySuperServer Binder 的入口，
+             仅在非平台签名模拟系统 APP 时使用；校验 root/system/shell UID + token。 -->
+        <provider
+            android:name=".SuperServerRootBinderProvider"
+            android:authorities="com.sven.cardesk.superserver.binder"
+            android:enabled="true"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:multiprocess="false" />
     </application>
 </manifest>

@@ -479,32 +479,37 @@ object UserDisplayHelper {
                 .setLaunchDisplayId(displayId)
                 .toBundle()
 
+            val ownPackage = context.packageName
+            val ownUserId = android.os.Process.myUid() / 100000
             val callingPackages = arrayOf<String?>(
+                ownPackage,
                 "com.android.shell",
-                null,
-                context.packageName
+                null
             )
+            val userIds = intArrayOf(ownUserId, -2)
             for (callingPackage in callingPackages) {
-                val result = runCatching {
-                    method.invoke(
-                        activityManager,
-                        null,
-                        callingPackage,
-                        intent,
-                        null,
-                        null,
-                        null,
-                        0,
-                        0,
-                        null,
-                        options,
-                        -2
-                    ) as? Int
-                }.getOrNull()
-                if (result != null && result >= 0) {
-                    // 应用启动后再确保一次 IME 策略：部分 ROM 会在新任务创建后重置该屏的 IME 策略。
-                    applyImePolicyLocal(context, displayId)
-                    return true
+                for (userId in userIds) {
+                    val result = runCatching {
+                        method.invoke(
+                            activityManager,
+                            null,
+                            callingPackage,
+                            intent,
+                            null,
+                            null,
+                            null,
+                            0,
+                            0,
+                            null,
+                            options,
+                            userId
+                        ) as? Int
+                    }.getOrNull()
+                    if (result != null && result >= 0) {
+                        // 应用启动后再确保一次 IME 策略：部分 ROM 会在新任务创建后重置该屏的 IME 策略。
+                        applyImePolicyLocal(context, displayId)
+                        return true
+                    }
                 }
             }
             false

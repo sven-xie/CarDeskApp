@@ -33,6 +33,7 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     private final String expectedPackage;
     private final Context hostContext;
     private final boolean standaloneApp;
+    private final boolean useRootBridge;
     private final Map<String, IBinder> userServices = new ConcurrentHashMap<>();
 
     private volatile IBinder appBinder;
@@ -54,6 +55,8 @@ public final class MySuperServerService extends IMySuperServer.Stub {
         this.expectedPackage = expectedPackage;
         this.hostContext = hostContext;
         this.standaloneApp = standaloneApp;
+        this.useRootBridge = standaloneApp && hostContext != null
+                && SuperServerPrivilege.needsRootBridge(hostContext);
     }
 
     private void enforceAllowedCaller() {
@@ -276,6 +279,31 @@ public final class MySuperServerService extends IMySuperServer.Stub {
     public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
             throws RemoteException {
         enforceAllowedCaller();
+        if (useRootBridge) {
+            // 模拟系统 APP 模式（非平台签名，缺少 INJECT_EVENTS 等纯 signature
+            // 权限）：把事务透明转发给由 SuperServer APP 通过 su 启动的 root
+            // helper 进程（MySuperServerRoot），保证窗口 / 触摸 / 启动应用可用。
+            IBinder root = SuperServerRootBridge.getRootBinder();
+            if (root == null) {
+                SuperServerRootLauncher.ensureStarted(hostContext);
+                root = SuperServerRootBridge.awaitRootBinder(12_000L);
+            }
+            if (root != null) {
+                Parcel copy = Parcel.obtain();
+                try {
+                    copy.appendFrom(data, 0, data.dataSize());
+                    copy.setDataPosition(0);
+                    return root.transact(code, copy, reply, flags);
+                } catch (Throwable throwable) {
+                    MyLogUtils.logW("delegate to root helper failed code=" + code
+                            + " error=" + throwable);
+                } finally {
+                    copy.recycle();
+                }
+            } else {
+                MyLogUtils.logW("root helper binder unavailable, fallback local code=" + code);
+            }
+        }
         if (code != SuperServerConstants.TRANSACT_PROXY) {
             return super.onTransact(code, data, reply, flags);
         }

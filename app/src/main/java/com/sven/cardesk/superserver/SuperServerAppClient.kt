@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.IBinder
 import com.sven.cardesk.core.log.AppLog
@@ -49,7 +50,7 @@ internal object SuperServerAppClient {
         val available = runCatching { checkAvailable(appContext) }.getOrDefault(false)
         cachedAvailable = available
         if (available) {
-            AppLog.logI("$TAG 检测到系统签名 SuperServer APP")
+            AppLog.logI("$TAG 检测到可信 SuperServer APP（平台签名或同签名系统APP）")
         }
         return available
     }
@@ -72,10 +73,27 @@ internal object SuperServerAppClient {
         val packageName = SuperServerConstants.SUPERSERVER_PACKAGE
         // getPackageInfo 会校验包存在；Android 11+ 还需要主 APP manifest 里
         // <queries><package .../></queries>。
-        pm.getPackageInfo(packageName, 0)
-        if (pm.checkSignatures(packageName, "android") != PackageManager.SIGNATURE_MATCH) {
-            AppLog.logW("$TAG 发现 $packageName 但不是系统签名，忽略")
-            return false
+        val info = pm.getPackageInfo(packageName, 0)
+        val platformSigned =
+            pm.checkSignatures(packageName, "android") == PackageManager.SIGNATURE_MATCH
+        if (!platformSigned) {
+            // 调试 / 模拟系统 APP：root 设备通过 Magisk 模块把 MySuperServer.apk
+            // 预置到 /system/priv-app 时，APK 无法用私有平台密钥签名，但它具备
+            // FLAG_SYSTEM 且与业务 APP 使用同一签名（SuperServer 与 APP 同一
+            // keystore）。普通用户无法把 APK 放进系统分区，这个条件仍然可信。
+            val flags = info.applicationInfo?.flags ?: 0
+            val systemApp = (flags and
+                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+            val sameSigner =
+                pm.checkSignatures(packageName, context.packageName) == PackageManager.SIGNATURE_MATCH
+            if (!systemApp || !sameSigner) {
+                AppLog.logW(
+                    "$TAG 发现 $packageName 但既非平台签名也不是同签名系统APP，忽略" +
+                            " platformSigned=$platformSigned systemApp=$systemApp sameSigner=$sameSigner"
+                )
+                return false
+            }
+            AppLog.logI("$TAG 检测到同签名系统APP模式 SuperServer（模拟系统APP）")
         }
         val component = ComponentName(
             packageName,
