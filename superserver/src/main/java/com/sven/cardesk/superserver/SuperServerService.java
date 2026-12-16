@@ -19,6 +19,8 @@ import com.sven.cardesk.superserver.utils.MyLogUtils;
 public class SuperServerService extends Service {
 
     private static final String TAG = "SuperServerService";
+    public static final String ACTION_RESTORE_NOTIFICATION =
+            "com.sven.cardesk.superserver.action.RESTORE_NOTIFICATION";
 
     private volatile MySuperServerService mBinder;
 
@@ -50,6 +52,9 @@ public class SuperServerService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         SuperServerKeepAlive.ensureForeground(this);
+        if (intent != null && ACTION_RESTORE_NOTIFICATION.equals(intent.getAction())) {
+            SuperServerKeepAlive.restoreNotification(this);
+        }
         return START_STICKY;
     }
 

@@ -28,7 +28,7 @@ android {
         applicationId = "com.sven.cardesk.superserver"
         minSdk = 29
         targetSdk = 29
-        versionCode = 3
+        versionCode = 5
         versionName = "1.0.3"
     }
 

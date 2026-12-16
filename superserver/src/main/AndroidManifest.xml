@@ -11,7 +11,6 @@
     -->
 
     <!-- 与业务 APP 交互 / 进程监听 / 媒体键 / 虚拟屏 / 输入注入等特权能力 -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -122,14 +121,9 @@
         </service>
 
         <receiver
-            android:name=".SuperServerBootReceiver"
+            android:name=".SuperServerNotificationReceiver"
             android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
+            android:exported="false" />
 
         <!-- root helper（app_process）回传 IMySuperServer Binder 的入口，
              仅在非平台签名模拟系统 APP 时使用；校验 root/system/shell UID + token。 -->

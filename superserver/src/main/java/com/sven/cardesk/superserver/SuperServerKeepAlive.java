@@ -3,6 +3,7 @@ package com.sven.cardesk.superserver;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -47,16 +48,7 @@ public final class SuperServerKeepAlive {
             MyLogUtils.logW(TAG + " create notification channel failed: " + throwable);
         }
 
-        Notification.Builder builder = new Notification.Builder(service, CHANNEL_ID);
-        Notification notification = builder
-                .setSmallIcon(R.drawable.ic_superserver_notification)
-                .setContentTitle("车小伴系统服务 运行中")
-                .setContentText("正在为车小伴提供系统服务")
-                .setOngoing(true)
-                .setShowWhen(false)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .setVisibility(Notification.VISIBILITY_SECRET)
-                .build();
+        Notification notification = buildNotification(service);
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 service.startForeground(
@@ -70,6 +62,50 @@ public final class SuperServerKeepAlive {
             MyLogUtils.logI(TAG + " startForeground ok");
         } catch (Throwable throwable) {
             MyLogUtils.logW(TAG + " startForeground failed: " + throwable);
+        }
+    }
+
+    public static Notification buildNotification(Context context) {
+        Intent deleteIntent = new Intent(context, SuperServerNotificationReceiver.class);
+        deleteIntent.setAction("com.sven.cardesk.superserver.action.NOTIFICATION_DELETED");
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent deletePendingIntent = PendingIntent.getBroadcast(
+                context, 10002, deleteIntent, flags);
+
+        Notification.Builder builder = new Notification.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_superserver_notification)
+                .setContentTitle("车小伴系统服务 运行中")
+                .setContentText("正在为车小伴提供系统服务")
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setDeleteIntent(deletePendingIntent);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        Notification notification = builder.build();
+        // 常驻通知：FLAG_NO_CLEAR 防止清除；Android 13+ 强制允许滑动移除前台服务
+        // 通知，由 deleteIntent -> SuperServerNotificationReceiver 立即重新显示。
+        notification.flags |= Notification.FLAG_NO_CLEAR
+                | Notification.FLAG_ONGOING_EVENT;
+        return notification;
+    }
+
+    /** 通知被用户划掉后立即重新 post。 */
+    public static void restoreNotification(Context context) {
+        if (context == null) {
+            return;
+        }
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID, buildNotification(context));
+            MyLogUtils.logI(TAG + " notification restored after dismiss");
         }
     }
 
