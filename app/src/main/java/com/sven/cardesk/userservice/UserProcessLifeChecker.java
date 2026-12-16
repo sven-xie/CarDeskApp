@@ -586,7 +586,7 @@ public final class UserProcessLifeChecker {
 
         @Override
         public void onTaskDisplayChanged(int taskId, int newDisplayId) {
-            UserMyLogUtils.logI("RemoteBinderSender MyTaskObserver onTaskDisplayChanged taskId=" + taskId + ";newDisplayId=" + newDisplayId);
+//            UserMyLogUtils.logI("RemoteBinderSender MyTaskObserver onTaskDisplayChanged taskId=" + taskId + ";newDisplayId=" + newDisplayId);
         }
 
         @Override
