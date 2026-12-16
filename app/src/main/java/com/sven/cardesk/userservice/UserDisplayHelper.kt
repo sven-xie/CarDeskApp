@@ -253,6 +253,17 @@ object UserDisplayHelper {
                     "MyUserService createVirtualDisplayWithFlags error $it",
                     it
                 )
+                if (Process.myUid() == 0 && Build.VERSION.SDK_INT < 34 &&
+                    it.message?.contains("packageName must match the calling uid") == true
+                ) {
+                    UserMyLogUtils.logI(
+                        TAG,
+                        "Android 13 及以下 DisplayManagerService.validatePackageName " +
+                                "没有 root(uid=0) 豁免，root 进程无法创建 trusted 虚拟屏；" +
+                                "需要 ROM 侧按 Android 14 逻辑放行 uid==0，" +
+                                "见 system/FRAMEWORK_ROOT_VIRTUAL_DISPLAY_PATCH.md"
+                    )
+                }
             }.getOrDefault(null)
         if (display != null) return display
         UserMyLogUtils.logI(
