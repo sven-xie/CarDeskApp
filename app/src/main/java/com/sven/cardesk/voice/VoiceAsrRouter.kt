@@ -71,8 +71,16 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
 
             override fun onError(code: Int, message: String) {
                 if (engine === huaweiEngine && shouldFallbackToSherpa(code)) {
+                    val configHint = if (code == VoiceAsrErrors.ERROR_SERVICE_UNAVAILABLE &&
+                        message.contains("1003")
+                    ) {
+                        "（若持续失败，请检查 AGC agconnect-services.json 的 app_id 是否与当前包名" +
+                                " com.sven.cardesk 匹配，以及签名证书指纹是否已在 AGC 配置）"
+                    } else {
+                        ""
+                    }
                     AppLog.logW(
-                        "VoiceAsrRouter 华为识别失败 code=$code message=$message，" +
+                        "VoiceAsrRouter 华为识别失败 code=$code message=$message$configHint，" +
                                 "切换到 sherpa 本地流式识别"
                     )
                     huaweiEngine.stop()

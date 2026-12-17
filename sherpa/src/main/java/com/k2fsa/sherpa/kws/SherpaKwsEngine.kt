@@ -87,6 +87,11 @@ object SherpaKwsEngine {
             this.wakeWord = wakeWord.trim().ifBlank { KwsKeywordBuilder.DEFAULT_WAKE_WORD }
             this.sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             this.forceAec = preferAec
+            if (!preferAec) {
+                // 上一轮 TTS / 媒体外放可能把噪声基线抬高；新一轮常驻唤醒从较低基线
+                // 重新学习，避免“唤醒几次后门限越来越高、越来越难唤醒”。
+                noiseFloorRms = minOf(noiseFloorRms, RESUME_NOISE_FLOOR_MAX_RMS)
+            }
             running = true
             sessionId++
             val currentWorker = worker
@@ -504,7 +509,8 @@ object SherpaKwsEngine {
      */
     private fun updateNoiseFloor(current: Float, rms: Float): Float {
         val rate = if (rms < current) NOISE_FLOOR_FALL_RATE else NOISE_FLOOR_RISE_RATE
-        return current + (rms - current) * rate
+        return (current + (rms - current) * rate)
+            .coerceIn(INITIAL_NOISE_FLOOR_RMS, MAX_NOISE_FLOOR_RMS)
     }
 
     private fun isCurrent(id: Int): Boolean = running && id == sessionId
@@ -749,6 +755,8 @@ object SherpaKwsEngine {
      * 人声出现时补解码，避免吞掉唤醒词起音。
      */
     private const val INITIAL_NOISE_FLOOR_RMS = 0.0005f
+    private const val RESUME_NOISE_FLOOR_MAX_RMS = 0.002f
+    private const val MAX_NOISE_FLOOR_RMS = 0.006f
     private const val SPEECH_RMS_RATIO = 1.4f
 
     // 绝对下限只用于安静环境挡住麦克风底噪（约 -66 dBFS），避免漏掉小声远场唤醒。

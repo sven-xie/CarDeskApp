@@ -115,20 +115,14 @@ class VoiceMicSession private constructor(
             // 唤醒词是远场小声输入，12dB / 38dB 的差距直接决定能不能唤醒，
             // 所以这里统一以 MIC 为首选；AEC 仍然通过 [attachEffects] 以软件音效方式
             // 挂在 MIC 会话上（媒体播放时），其余音源只作为兜底。
-            // 媒体播放时优先走通话录音通道，系统才会使用扬声器信号做回声参考。
-            val sources = if (mediaActive) {
-                intArrayOf(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.MIC
-                )
-            } else {
-                intArrayOf(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.MIC
-                )
-            }
+            // 无论是否在媒体播放期间都优先使用 MIC：该机型上 VOICE_RECOGNITION
+            // 采到的电平低约 12dB，远场唤醒和本地 ASR 会明显变差；AEC 仍通过
+            // attachEffects() 以软件音效方式挂在 MIC 会话上。
+            val sources = intArrayOf(
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            )
 
             for (source in sources) {
                 val record = runCatching {

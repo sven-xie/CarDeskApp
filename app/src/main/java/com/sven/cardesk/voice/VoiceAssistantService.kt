@@ -308,6 +308,13 @@ class VoiceAssistantService : Service() {
                 State.WAKE -> triggerWake()
                 // 思考 / 播报期间再次说唤醒词：废弃当前轮次，直接开启新一轮。
                 State.THINKING, State.RESULT -> interruptAndRestart()
+                // 结果收起与唤醒命中恰好同时发生时，KWS 回调可能晚于状态切到 IDLE；
+                // 此时不能丢弃这次唤醒，按新一轮唤醒处理。
+                State.IDLE -> {
+                    state = State.WAKE
+                    triggerWake()
+                }
+
                 else -> Unit
             }
         }
@@ -370,14 +377,16 @@ class VoiceAssistantService : Service() {
         // “我在”直接播放 xiao_ban_echo.mp3；必须等播完再开麦，
         // 否则平板自己的播报会被 ASR 识别成指令。
         startWakeTtsWatchdog()
-        tts.speakWake { spoken ->
+        tts.speakWake {
             cancelWakeTtsWatchdog()
-        }
-        mainHandler.postDelayed({
+            // 必须等“我在”真正播放完再开麦，否则尾音会被 ASR 当成指令；
+            // 5s watchdog 负责 TTS 异常时兜底开麦。
             if (state == State.WAKING) {
-                startCommand()
+                mainHandler.postDelayed({
+                    if (state == State.WAKING) startCommand()
+                }, WAKE_TTS_TAIL_MS)
             }
-        }, 500)
+        }
     }
 
     /**
@@ -1241,7 +1250,7 @@ class VoiceAssistantService : Service() {
         private const val EXTERNAL_MIC_RESUME_DELAY_MS = 300L
 
         /** “我在”播放结束后，留一点余音再开麦，避免 TTS 尾音被识别。 */
-        private const val WAKE_TTS_TAIL_MS = 150L
+        private const val WAKE_TTS_TAIL_MS = 300L
 
         /** 识别期间静音本机媒体流，识别结束后恢复。 */
         private const val COMMAND_AUDIO_GUARD_MS = 300L

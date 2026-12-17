@@ -150,9 +150,11 @@ object SherpaAsrEngine : VoiceAsrEngine {
         }
         mic.start()
         postToMain { listener?.onListening() }
-        Log.i(TAG, "麦克风已开始录音 mediaActive=${mic.mediaActive}")
+        Log.i(TAG, "麦克风已开始录音 source=${mic.source} mediaActive=${mic.mediaActive}")
 
         val buffer = ShortArray(BUFFER_SAMPLES)
+        val levelNormalizer = AsrLevelNormalizer()
+        val sessionMaxMs = maxOf(MAX_SESSION_MS, sessionConfig.startMuteMs + 20_000L)
         val startedAt = System.currentTimeMillis()
         var lastText = ""
         var speechSeen = false
@@ -171,6 +173,10 @@ object SherpaAsrEngine : VoiceAsrEngine {
                 continue
             }
             val samples = FloatArray(read) { buffer[it] / 32768.0f }
+            // 车机远场输入电平偏低，先做轻量软件 AGC 再送入流式模型，
+            // 避免小声 / 距离较远时模型只能输出空白或错误音节。
+            val rms = computeRms(samples, read)
+            levelNormalizer.apply(samples, read, rms)
             engine.acceptSamples(samples)
             while (engine.isReady()) {
                 engine.decode()
@@ -187,9 +193,17 @@ object SherpaAsrEngine : VoiceAsrEngine {
                 }
             }
             if (engine.isEndpoint()) {
-                deliverResult(id, text)
-                finished = true
-                break
+                if (speechSeen || text.isNotEmpty()) {
+                    deliverResult(id, text)
+                    finished = true
+                    break
+                }
+                // 尚未检测到人声时的 endpoint 只是首段静音触发，不能直接结束：
+                // 否则每次 fallback 后约 1.2s 就返回空结果，用户还没来得及开口。
+                // 重置解码器后继续等待，直到 startMuteMs 超时。
+                engine.reset(true)
+                lastText = ""
+                continue
             }
             val elapsed = System.currentTimeMillis() - startedAt
             if (!speechSeen && elapsed > sessionConfig.startMuteMs) {
@@ -198,12 +212,55 @@ object SherpaAsrEngine : VoiceAsrEngine {
                 finished = true
                 break
             }
-            if (elapsed > MAX_SESSION_MS) {
+            if (elapsed > sessionMaxMs) {
                 Log.i(TAG, "本地识别会话超时")
                 deliverResult(id, text)
                 finished = true
                 break
             }
+        }
+    }
+
+    private fun computeRms(samples: FloatArray, count: Int): Float {
+        if (count <= 0) return 0f
+        var total = 0.0
+        for (index in 0 until count) {
+            val value = samples[index]
+            total += value * value
+        }
+        return kotlin.math.sqrt(total / count).toFloat()
+    }
+
+    /** 本地 ASR 输入的轻量软件自动增益，避免远场小声输入识别为空。 */
+    private class AsrLevelNormalizer(
+        private val targetRms: Float = 0.12f,
+        private val maxGain: Float = 10f
+    ) {
+        private var gain = 1f
+
+        fun apply(samples: FloatArray, count: Int, rms: Float) {
+            if (count <= 0) return
+            val target = if (rms <= NOISE_FLOOR) {
+                1f
+            } else {
+                (targetRms / rms).coerceIn(1f, maxGain)
+            }
+            gain += (target - gain) * if (target > gain) ATTACK_RATE else RELEASE_RATE
+            if (gain <= 1.01f) return
+            for (index in 0 until count) {
+                val value = samples[index] * gain
+                samples[index] = when {
+                    value > 1f -> 1f
+                    value < -1f -> -1f
+                    else -> value
+                }
+            }
+        }
+
+        private companion object {
+            const val NOISE_FLOOR = 0.0012f
+            const val ATTACK_RATE = 0.5f
+            const val RELEASE_RATE = 0.1f
         }
     }
 
@@ -219,7 +276,9 @@ object SherpaAsrEngine : VoiceAsrEngine {
             running = false
         }
         val target = listener
-        mainHandler.post { target?.onResult(text.trim()) }
+        val result = text.trim()
+        Log.i(TAG, "识别完成 text=$result")
+        mainHandler.post { target?.onResult(result) }
     }
 
     private fun notifyError(id: Int, message: String) {
