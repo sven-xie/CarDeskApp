@@ -3,7 +3,9 @@ package com.sven.cardesk.orderassistant
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
@@ -63,6 +65,9 @@ object MyMediaTTSHelper {
     private val synthExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "OrderTTS-Synth").apply { isDaemon = true }
     }
+    private val wavExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "OrderTTS-WavPlayer").apply { isDaemon = true }
+    }
     private val audioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -76,9 +81,12 @@ object MyMediaTTSHelper {
     private var ttsReady = false
 
     private var mediaPlayer: MediaPlayer? = null
+    private var wavTrack: AudioTrack? = null
     private var enhancer: LoudnessEnhancer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var playingFile: File? = null
+    @Volatile
+    private var wavPlaybackToken = 0
 
     private var isPlaying = false
     private var currentType = ""
@@ -220,7 +228,7 @@ object MyMediaTTSHelper {
             val languageResult = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
             engine.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -365,6 +373,17 @@ object MyMediaTTSHelper {
             finishPlayback(false)
             return
         }
+        if (file.length() <= 44L) {
+            AppLog.logW(
+                "MyMediaTTSHelper TTS 输出文件为空或缺少音频数据 length=${file.length()}"
+            )
+            clearPendingSynth(deleteFile = true)
+            finishPlayback(false)
+            return
+        }
+        AppLog.logI(
+            "MyMediaTTSHelper TTS 合成完成 file=${file.name} length=${file.length()}"
+        )
         val rawResId = rawResFor(item.type, item.text)
         if (rawResId != 0) {
             runCatching { file.delete() }
@@ -413,49 +432,243 @@ object MyMediaTTSHelper {
             boostVolume(type)
             releasePlayer()
 
-            val player = MediaPlayer()
-            mediaPlayer = player
-            player.setAudioAttributes(audioAttributes)
-            if (rawResId != 0) {
-                context.resources.openRawResourceFd(rawResId).use { afd ->
-                    player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            if (rawResId == 0 && file != null && !isLoop) {
+                val wav = parseWavFile(file)
+                if (wav != null && playWavWithAudioTrack(type, wav, file)) {
+                    AppLog.logI("MyMediaTTSHelper 播放 type=$type wav=${wav.describe()}")
+                    return
                 }
-            } else if (file != null) {
-                playingFile = file
-                player.setDataSource(file.absolutePath)
-            } else {
-                finishPlayback(false)
-                return
+                AppLog.logW(
+                    "MyMediaTTSHelper TTS 音频无法用 AudioTrack 播放，" +
+                            "回退 MediaPlayer file=${file.absolutePath}"
+                )
             }
-            player.prepare()
-            player.isLooping = isLoop
-            if (type == TYPE_NEW_ORDER) {
-                player.setVolume(1f, 1f)
-            } else {
-                player.setVolume(currentVolume, currentVolume)
-            }
-
-            // 音量增益：1000 = +10dB，4000 = +40dB。
-            val gainMb = if (type == TYPE_NEW_ORDER) 4000 else 1000
-            enhancer = LoudnessEnhancer(player.audioSessionId).apply {
-                setTargetGain(gainMb)
-                enabled = true
-            }
-            player.setOnCompletionListener { finishPlayback() }
-            player.setOnErrorListener { _, what, extra ->
-                AppLog.logW("MyMediaTTSHelper 播放错误 what=$what extra=$extra")
-                finishPlayback(false)
-                true
-            }
-            player.start()
-            AppLog.logI("MyMediaTTSHelper 播放 type=$type loop=$isLoop")
-            if (type == TYPE_NEW_ORDER) {
-                scheduleNewOrderAlarmTimeout()
-            }
+            playWithMediaPlayer(context, type, rawResId, file, isLoop)
         } catch (t: Throwable) {
             AppLog.logW("MyMediaTTSHelper 播放异常：$t")
             finishPlayback(false)
         }
+    }
+
+    private fun playWithMediaPlayer(
+        context: Context,
+        type: String,
+        rawResId: Int,
+        file: File?,
+        isLoop: Boolean
+    ) {
+        val player = MediaPlayer()
+        mediaPlayer = player
+        player.setAudioAttributes(audioAttributes)
+        if (rawResId != 0) {
+            context.resources.openRawResourceFd(rawResId).use { afd ->
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+        } else if (file != null) {
+            playingFile = file
+            player.setDataSource(file.absolutePath)
+        } else {
+            finishPlayback(false)
+            return
+        }
+        player.prepare()
+        player.isLooping = isLoop
+        if (type == TYPE_NEW_ORDER) {
+            player.setVolume(1f, 1f)
+        } else {
+            player.setVolume(currentVolume, currentVolume)
+        }
+
+        // 音量增益：1000 = +10dB，4000 = +40dB。
+        val gainMb = if (type == TYPE_NEW_ORDER) 4000 else 1000
+        enhancer = LoudnessEnhancer(player.audioSessionId).apply {
+            setTargetGain(gainMb)
+            enabled = true
+        }
+        player.setOnCompletionListener { finishPlayback() }
+        player.setOnErrorListener { _, what, extra ->
+            AppLog.logW("MyMediaTTSHelper 播放错误 what=$what extra=$extra")
+            finishPlayback(false)
+            true
+        }
+        player.start()
+        AppLog.logI("MyMediaTTSHelper 播放 type=$type loop=$isLoop")
+        if (type == TYPE_NEW_ORDER) {
+            scheduleNewOrderAlarmTimeout()
+        }
+    }
+
+    // ---------------------------------------------------------------- TTS WAV -> AudioTrack
+
+    private class WavData(
+        val sampleRate: Int,
+        val channels: Int,
+        val bitsPerSample: Int,
+        val encoding: Int,
+        val pcm: ByteArray
+    ) {
+        fun describe(): String =
+            "rate=$sampleRate ch=$channels bits=$bitsPerSample pcm=${pcm.size}"
+    }
+
+    /**
+     * 解析 TTS 输出的 WAV 文件。
+     *
+     * <p>MediaPlayer 对部分 TTS 引擎生成的 WAV（例如 22.05k/24k 采样率或额外 chunk）
+     * prepare 时会抛 {@code IOException: Prepare failed.: status=0x80000000}；
+     * 这里直接解析 RIFF/PCM 数据交给 AudioTrack 播放，不再依赖 MediaPlayer 的
+     * WAV extractor。</p>
+     */
+    private fun parseWavFile(file: File): WavData? = runCatching {
+        if (!file.isFile) return null
+        val bytes = file.readBytes()
+        if (bytes.size <= 44) return null
+        if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
+            bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte() ||
+            bytes[8] != 'W'.code.toByte() || bytes[9] != 'A'.code.toByte() ||
+            bytes[10] != 'V'.code.toByte() || bytes[11] != 'E'.code.toByte()
+        ) return null
+        var pos = 12
+        var format = 0
+        var channels = 0
+        var sampleRate = 0
+        var bitsPerSample = 0
+        var dataOffset = -1
+        var dataSize = 0
+        while (pos + 8 <= bytes.size) {
+            val id = String(bytes, pos, 4, Charsets.US_ASCII)
+            val size = readIntLE(bytes, pos + 4)
+            pos += 8
+            if (id == "fmt ") {
+                if (size < 16 || pos + 16 > bytes.size) return null
+                format = readShortLE(bytes, pos)
+                channels = readShortLE(bytes, pos + 2)
+                sampleRate = readIntLE(bytes, pos + 4)
+                bitsPerSample = readShortLE(bytes, pos + 14)
+            } else if (id == "data") {
+                dataOffset = pos
+                val available = bytes.size - pos
+                dataSize = if (size <= 0 || size > available) available else size
+                break
+            }
+            val step = size + (size and 1)
+            if (step <= 0 || pos + step > bytes.size) break
+            pos += step
+        }
+        if (dataOffset < 0 || dataSize <= 0) return null
+        if (format != 1 || (bitsPerSample != 16 && bitsPerSample != 8)) return null
+        if (channels !in 1..2 || sampleRate !in 8_000..96_000) return null
+        val encoding = if (bitsPerSample == 16) {
+            AudioFormat.ENCODING_PCM_16BIT
+        } else {
+            AudioFormat.ENCODING_PCM_8BIT
+        }
+        val pcm = bytes.copyOfRange(dataOffset, dataOffset + dataSize)
+        if (pcm.isEmpty()) return null
+        WavData(sampleRate, channels, bitsPerSample, encoding, pcm)
+    }.onFailure {
+        AppLog.logW("MyMediaTTSHelper 解析 TTS WAV 失败：${it.message}")
+    }.getOrNull()
+
+    private fun readIntLE(data: ByteArray, offset: Int): Int =
+        (data[offset].toInt() and 0xff) or
+                ((data[offset + 1].toInt() and 0xff) shl 8) or
+                ((data[offset + 2].toInt() and 0xff) shl 16) or
+                ((data[offset + 3].toInt() and 0xff) shl 24)
+
+    private fun readShortLE(data: ByteArray, offset: Int): Int =
+        (data[offset].toInt() and 0xff) or
+                ((data[offset + 1].toInt() and 0xff) shl 8)
+
+    private fun playWavWithAudioTrack(type: String, wav: WavData, file: File): Boolean {
+        val channelMask = if (wav.channels == 1) {
+            AudioFormat.CHANNEL_OUT_MONO
+        } else {
+            AudioFormat.CHANNEL_OUT_STEREO
+        }
+        val minBuffer = AudioTrack.getMinBufferSize(
+            wav.sampleRate, channelMask, wav.encoding
+        )
+        if (minBuffer <= 0) return false
+        val bufferSize = maxOf(minBuffer, 4096)
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(audioAttributes)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(wav.encoding)
+                        .setSampleRate(wav.sampleRate)
+                        .setChannelMask(channelMask)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.onFailure {
+            AppLog.logW("MyMediaTTSHelper AudioTrack 创建失败：${it.message}")
+        }.getOrNull() ?: return false
+        val played = runCatching { track.play() }.isSuccess
+        if (!played) {
+            runCatching { track.release() }
+            return false
+        }
+        playingFile = file
+        val token = ++wavPlaybackToken
+        wavTrack = track
+        runCatching { track.setVolume(currentVolume) }
+        val gainMb = if (type == TYPE_NEW_ORDER) 4000 else 1000
+        enhancer = runCatching {
+            LoudnessEnhancer(track.audioSessionId).apply {
+                setTargetGain(gainMb)
+                enabled = true
+            }
+        }.onFailure {
+            AppLog.logW("MyMediaTTSHelper 响度增益不可用：${it.message}")
+        }.getOrNull()
+        if (type == TYPE_NEW_ORDER) {
+            scheduleNewOrderAlarmTimeout()
+        }
+        wavExecutor.execute {
+            val bytesPerFrame = (wav.bitsPerSample / 8) * wav.channels
+            val totalFrames = wav.pcm.size / bytesPerFrame
+            var offset = 0
+            var ok = true
+            while (offset < wav.pcm.size && token == wavPlaybackToken) {
+                val chunk = minOf(4096, wav.pcm.size - offset)
+                val written = runCatching {
+                    track.write(wav.pcm, offset, chunk, AudioTrack.WRITE_BLOCKING)
+                }.getOrDefault(-1)
+                if (written <= 0) {
+                    ok = false
+                    break
+                }
+                offset += written
+            }
+            if (ok) {
+                val durationMs = totalFrames * 1000L / wav.sampleRate.coerceAtLeast(1)
+                val deadline = System.currentTimeMillis() + durationMs + 2_000L
+                while (token == wavPlaybackToken) {
+                    val position = runCatching { track.playbackHeadPosition }
+                        .getOrDefault(totalFrames)
+                    if (position >= totalFrames) break
+                    if (System.currentTimeMillis() >= deadline) {
+                        AppLog.logW(
+                            "MyMediaTTSHelper AudioTrack 等待播放结束超时 " +
+                                    "position=$position frames=$totalFrames"
+                        )
+                        ok = false
+                        break
+                    }
+                    runCatching { Thread.sleep(20L) }
+                }
+            }
+            if (token != wavPlaybackToken) return@execute
+            mainHandler.post {
+                if (token != wavPlaybackToken || !isPlaying) return@post
+                finishPlayback(ok)
+            }
+        }
+        return true
     }
 
     private fun finishPlayback(spoken: Boolean = true) {
@@ -492,6 +705,15 @@ object MyMediaTTSHelper {
     }
 
     private fun releasePlayer() {
+        wavPlaybackToken++
+        val track = wavTrack
+        wavTrack = null
+        if (track != null) {
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
         runCatching { enhancer?.release() }
         enhancer = null
         val player = mediaPlayer
