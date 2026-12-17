@@ -6,29 +6,28 @@ import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import com.sven.cardesk.R
 import com.sven.cardesk.data.DesktopPreferences
-import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
+import com.sven.cardesk.databinding.SettingsSectionEyeCareBinding
 import com.sven.cardesk.dialog.AppDialogConfig
 import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.widget.MaxHeightScrollView
 
 /**
- * 桌面操作栏的护眼模式 / 外观快捷设置弹窗。
+ * 桌面操作栏的护眼模式快捷设置弹窗。
  *
- * 直接复用设置页的 `settings_section_appearance.xml` 与
- * [AppearanceSettingsHelper]，保证弹窗和设置页共用同一套外观配置与交互逻辑。
+ * 复用独立的 `settings_section_eye_care.xml` 与 [EyeCareSettingsHelper]，
+ * 设置页外观分组已改为窗口分辨率与桌面背景设置。
  */
 class AppearanceQuickSettingsDialog(
     private val activity: AppCompatActivity,
     preferences: DesktopPreferences
 ) {
 
-    private var binding: SettingsSectionAppearanceBinding? = null
+    private var binding: SettingsSectionEyeCareBinding? = null
 
-    private val panel = AppearanceSettingsHelper(
+    private val panel = EyeCareSettingsHelper(
         activity,
         preferences,
-        bindingProvider = { binding },
-        showBackground = false
+        bindingProvider = { binding }
     )
 
     fun show() {
@@ -44,7 +43,7 @@ class AppearanceQuickSettingsDialog(
                     maxHeight =
                         (activity.resources.displayMetrics.heightPixels * MAX_HEIGHT_RATIO).toInt()
                 }
-                val section = SettingsSectionAppearanceBinding.inflate(
+                val section = SettingsSectionEyeCareBinding.inflate(
                     inflater,
                     scroll,
                     false
@@ -75,7 +74,7 @@ class AppearanceQuickSettingsDialog(
     }
 
     /** 弹窗由自己的卡片提供背景，去掉设置页卡片的重复样式。 */
-    private fun stripSettingsCardStyle(section: SettingsSectionAppearanceBinding) {
+    private fun stripSettingsCardStyle(section: SettingsSectionEyeCareBinding) {
         section.root.apply {
             setCardBackgroundColor(Color.TRANSPARENT)
             strokeWidth = 0

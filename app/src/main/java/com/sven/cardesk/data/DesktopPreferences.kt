@@ -52,6 +52,72 @@ class DesktopPreferences(context: Context) {
             preferences.edit().putString(KEY_EYE_CARE_SUNSET_TIME, value).apply()
         }
 
+    // ---------------------------------------------------------------- 窗口分辨率
+
+    /** 创建虚拟屏时可选的三个主流手机分辨率（宽 × 高，px）。 */
+    val windowResolutionOptions: Array<IntArray>
+        get() = WINDOW_RESOLUTION_OPTIONS
+
+    /** 创建虚拟屏时可选的五个主流 DPI 档位。 */
+    val windowDpiOptions: IntArray
+        get() = WINDOW_DPI_OPTIONS
+
+    private fun currentResolutionOption(): IntArray {
+        val width = preferences.getInt(
+            KEY_WINDOW_RESOLUTION_WIDTH,
+            DEFAULT_WINDOW_RESOLUTION_WIDTH
+        )
+        val height = preferences.getInt(
+            KEY_WINDOW_RESOLUTION_HEIGHT,
+            DEFAULT_WINDOW_RESOLUTION_HEIGHT
+        )
+        return WINDOW_RESOLUTION_OPTIONS.firstOrNull {
+            it[0] == width && it[1] == height
+        } ?: intArrayOf(
+            DEFAULT_WINDOW_RESOLUTION_WIDTH,
+            DEFAULT_WINDOW_RESOLUTION_HEIGHT
+        )
+    }
+
+    /** 创建虚拟屏时使用的默认宽度（px），仅允许三个主流分辨率档位。 */
+    var windowResolutionWidth: Int
+        get() = currentResolutionOption()[0]
+        set(value) {
+            preferences.edit().putInt(KEY_WINDOW_RESOLUTION_WIDTH, value).apply()
+        }
+
+    /** 创建虚拟屏时使用的默认高度（px），仅允许三个主流分辨率档位。 */
+    var windowResolutionHeight: Int
+        get() = currentResolutionOption()[1]
+        set(value) {
+            preferences.edit().putInt(KEY_WINDOW_RESOLUTION_HEIGHT, value).apply()
+        }
+
+    /** 原子写入一组分辨率，避免宽高分别写入时短暂落在非法组合上。 */
+    fun setWindowResolution(width: Int, height: Int) {
+        preferences.edit()
+            .putInt(KEY_WINDOW_RESOLUTION_WIDTH, width)
+            .putInt(KEY_WINDOW_RESOLUTION_HEIGHT, height)
+            .apply()
+    }
+
+    /** 创建虚拟屏时使用的默认 DPI，仅允许五个主流档位。 */
+    var windowResolutionDpi: Int
+        get() {
+            val stored = preferences.getInt(
+                KEY_WINDOW_RESOLUTION_DPI,
+                DEFAULT_WINDOW_RESOLUTION_DPI
+            )
+            return if (stored in WINDOW_DPI_OPTIONS) {
+                stored
+            } else {
+                DEFAULT_WINDOW_RESOLUTION_DPI
+            }
+        }
+        set(value) {
+            preferences.edit().putInt(KEY_WINDOW_RESOLUTION_DPI, value).apply()
+        }
+
     var backgroundUri: String?
         get() = preferences.getString(KEY_BACKGROUND_URI, null)
         set(value) {
@@ -606,6 +672,18 @@ class DesktopPreferences(context: Context) {
         const val DEFAULT_EYE_CARE_INTENSITY = 40
         const val DEFAULT_EYE_CARE_SUNRISE_TIME = "07:00"
         const val DEFAULT_EYE_CARE_SUNSET_TIME = "18:00"
+        private const val KEY_WINDOW_RESOLUTION_WIDTH = "window_resolution_width"
+        private const val KEY_WINDOW_RESOLUTION_HEIGHT = "window_resolution_height"
+        private const val KEY_WINDOW_RESOLUTION_DPI = "window_resolution_dpi"
+        const val DEFAULT_WINDOW_RESOLUTION_WIDTH = 1272
+        const val DEFAULT_WINDOW_RESOLUTION_HEIGHT = 2772
+        const val DEFAULT_WINDOW_RESOLUTION_DPI = 500
+        val WINDOW_RESOLUTION_OPTIONS: Array<IntArray> = arrayOf(
+            intArrayOf(1272, 2772),
+            intArrayOf(1080, 2400),
+            intArrayOf(1080, 1920)
+        )
+        val WINDOW_DPI_OPTIONS: IntArray = intArrayOf(400, 450, 500, 550, 600)
         private const val KEY_BACKGROUND_URI = "background_uri"
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"

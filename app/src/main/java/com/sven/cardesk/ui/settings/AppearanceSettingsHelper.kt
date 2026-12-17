@@ -10,14 +10,12 @@ import android.provider.OpenableColumns
 import android.util.Size
 import android.view.View
 import android.widget.ImageView
-import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.sven.cardesk.R
-import com.sven.cardesk.core.eyecare.EyeCareController
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.databinding.SettingsSectionAppearanceBinding
@@ -32,17 +30,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 外观设置分组：护眼模式与桌面背景（图片 / 视频）。
+ * 外观设置分组：窗口分辨率与桌面背景（图片 / 视频）。
  *
- * 同时用于设置页和桌面操作栏的“护眼模式”快捷弹窗，两处共用同一份布局、
- * 持久化配置与交互逻辑。主题固定为深色模式。
+ * 窗口分辨率对应创建虚拟屏时使用的默认宽度、高度与 DPI；保存后由
+ * WindowUiManager 在返回桌面时刷新所有窗口。主题固定为深色模式。
  */
 class AppearanceSettingsHelper(
     private val activity: AppCompatActivity,
     private val preferences: DesktopPreferences,
-    private val bindingProvider: () -> SettingsSectionAppearanceBinding?,
-    /** 桌面快捷弹窗只展示护眼模式；设置页仍展示桌面背景。 */
-    private val showBackground: Boolean = true
+    private val bindingProvider: () -> SettingsSectionAppearanceBinding?
 ) {
 
     private val pickImage =
@@ -63,37 +59,18 @@ class AppearanceSettingsHelper(
     private var previewJob: Job? = null
 
     fun setup() {
-        applySectionMode()
-        setupEyeCare()
-        if (showBackground) {
-            setupBackground()
-            updateBackgroundUi()
-        }
+        setupWindowResolution()
+        setupBackground()
+        updateBackgroundUi()
     }
 
     fun onResume() {
-        refreshEyeCareUi()
-        if (showBackground) {
-            updateBackgroundUi()
-        }
+        updateBackgroundUi()
     }
 
     fun onPause() {
-        if (!showBackground) return
         val binding = bindingProvider() ?: return
         (binding.backgroundPreviewImage.drawable as? AnimatedImageDrawable)?.stop()
-    }
-
-    private fun applySectionMode() {
-        val binding = bindingProvider() ?: return
-        if (showBackground) return
-        binding.appearanceTitle.setText(R.string.settings_eye_care)
-        binding.backgroundDivider.visibility = View.GONE
-        binding.backgroundTitle.visibility = View.GONE
-        binding.backgroundSummary.visibility = View.GONE
-        binding.backgroundPreviewContainer.visibility = View.GONE
-        binding.backgroundButtons.visibility = View.GONE
-        binding.resetBackgroundButton.visibility = View.GONE
     }
 
     /** 弹窗关闭时停止动画 / 取消解码任务，避免继续持有已销毁的视图。 */
@@ -106,135 +83,91 @@ class AppearanceSettingsHelper(
         ToastUtils.show(activity, message)
     }
 
-    // ---------------------------------------------------------------- 护眼模式
+    // ---------------------------------------------------------------- 窗口分辨率
 
-    private fun setupEyeCare() {
+    private val resolutionOptions = arrayOf(
+        1272 to 2772,
+        1080 to 2400,
+        1080 to 1920
+    )
+    private val resolutionButtonIds = intArrayOf(
+        R.id.resolutionOption1272x2772,
+        R.id.resolutionOption1080x2400,
+        R.id.resolutionOption1080x1920
+    )
+    private val dpiOptions = intArrayOf(400, 450, 500, 550, 600)
+    private val dpiButtonIds = intArrayOf(
+        R.id.dpiOption400,
+        R.id.dpiOption450,
+        R.id.dpiOption500,
+        R.id.dpiOption550,
+        R.id.dpiOption600
+    )
+
+    private fun setupWindowResolution() {
         val binding = bindingProvider() ?: return
-        binding.eyeCareSeekBar.max = 100
-        binding.eyeCareSwitch.setOnClickListener {
-            preferences.eyeCareEnabled = binding.eyeCareSwitch.isChecked
-            AppLog.logI("SettingsActivity 护眼模式：${if (preferences.eyeCareEnabled) "开启" else "关闭"}")
-            refreshEyeCareUi()
-            EyeCareController.notifyChanged()
+        updateWindowResolutionUi()
+        binding.windowResolutionApplyButton.setOnClickListener {
+            applyWindowResolutionSelection()
         }
-        binding.eyeCareSeekBar.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    preferences.eyeCareIntensity = progress
-                    updateEyeCareIntensityLabel(progress)
-                    EyeCareController.notifyChanged()
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            }
-        )
-        binding.eyeCareAutoTimeSwitch.setOnClickListener {
-            if (!preferences.eyeCareEnabled) {
-                // 未开启护眼模式时不允许单独开启定时切换。
-                binding.eyeCareAutoTimeSwitch.isChecked = false
-                return@setOnClickListener
-            }
-            preferences.eyeCareAutoTimeEnabled = binding.eyeCareAutoTimeSwitch.isChecked
-            AppLog.logI(
-                "SettingsActivity 护眼定时切换：${if (preferences.eyeCareAutoTimeEnabled) "开启" else "关闭"}"
+        binding.windowResolutionResetButton.setOnClickListener {
+            preferences.setWindowResolution(
+                DesktopPreferences.DEFAULT_WINDOW_RESOLUTION_WIDTH,
+                DesktopPreferences.DEFAULT_WINDOW_RESOLUTION_HEIGHT
             )
-            refreshEyeCareUi()
-            EyeCareController.notifyChanged()
+            preferences.windowResolutionDpi = DesktopPreferences.DEFAULT_WINDOW_RESOLUTION_DPI
+            updateWindowResolutionUi()
+            AppLog.logI(
+                "SettingsActivity 窗口分辨率恢复默认 " +
+                        "${preferences.windowResolutionWidth}x" +
+                        "${preferences.windowResolutionHeight}@" +
+                        "${preferences.windowResolutionDpi}"
+            )
+            toast(activity.getString(R.string.settings_window_resolution_applied))
         }
-        binding.eyeCareStartTimeGroup.setOnClickListener {
-            if (!canEditEyeCareTime()) return@setOnClickListener
-            showEyeCareTimePicker(sunrise = true)
-        }
-        binding.eyeCareEndTimeGroup.setOnClickListener {
-            if (!canEditEyeCareTime()) return@setOnClickListener
-            showEyeCareTimePicker(sunrise = false)
-        }
-        refreshEyeCareUi()
     }
 
-    private fun canEditEyeCareTime(): Boolean =
-        preferences.eyeCareEnabled && preferences.eyeCareAutoTimeEnabled
-
-    private fun refreshEyeCareUi() {
+    private fun updateWindowResolutionUi() {
         val binding = bindingProvider() ?: return
-        val enabled = preferences.eyeCareEnabled
-        val autoTime = preferences.eyeCareAutoTimeEnabled
-        val intensity = preferences.eyeCareIntensity
-
-        binding.eyeCareSwitch.isChecked = enabled
-        binding.eyeCareSwitch.jumpDrawablesToCurrentState()
-
-        binding.eyeCareOptions.alpha = if (enabled) 1f else 0.4f
-        binding.eyeCareSeekBar.isEnabled = enabled
-        binding.eyeCareSeekBar.progress = intensity
-        updateEyeCareIntensityLabel(intensity)
-
-        binding.eyeCareAutoTimeSwitch.isEnabled = enabled
-        binding.eyeCareAutoTimeSwitch.isChecked = enabled && autoTime
-
-        val timeEditable = enabled && autoTime
-        binding.eyeCareTimeRow.alpha = if (timeEditable) 1f else 0.4f
-        binding.eyeCareStartTimeGroup.isEnabled = timeEditable
-        binding.eyeCareEndTimeGroup.isEnabled = timeEditable
-        binding.eyeCareStartTime.text = preferences.eyeCareSunriseTime
-        binding.eyeCareEndTime.text = preferences.eyeCareSunsetTime
-
-        binding.eyeCareSummary.text = when {
-            !enabled -> activity.getString(R.string.settings_eye_care_summary)
-            autoTime -> activity.getString(R.string.settings_eye_care_summary_auto)
-            else -> activity.getString(R.string.settings_eye_care_summary_active, intensity)
+        val width = preferences.windowResolutionWidth
+        val height = preferences.windowResolutionHeight
+        val dpi = preferences.windowResolutionDpi
+        binding.windowResolutionSummary.text = activity.getString(
+            R.string.settings_window_resolution_summary,
+            width,
+            height,
+            dpi
+        )
+        val resolutionIndex = resolutionOptions.indexOfFirst {
+            it.first == width && it.second == height
+        }
+        val resolutionButton = resolutionButtonIds.getOrNull(resolutionIndex) ?: -1
+        if (resolutionButton != -1) {
+            binding.windowResolutionGroup.check(resolutionButton)
+        }
+        val dpiIndex = dpiOptions.indexOf(dpi)
+        val dpiButton = dpiButtonIds.getOrNull(dpiIndex) ?: -1
+        if (dpiButton != -1) {
+            binding.windowDpiGroup.check(dpiButton)
         }
     }
 
-    private fun updateEyeCareIntensityLabel(progress: Int) {
+    private fun applyWindowResolutionSelection() {
         val binding = bindingProvider() ?: return
-        binding.eyeCareIntensityValue.text =
-            activity.getString(R.string.settings_eye_care_intensity_value, progress)
-    }
-
-    private fun showEyeCareTimePicker(sunrise: Boolean) {
-        val titleRes = if (sunrise) {
-            R.string.settings_eye_care_sunrise
-        } else {
-            R.string.settings_eye_care_sunset
-        }
-        val current = if (sunrise) {
-            preferences.eyeCareSunriseTime
-        } else {
-            preferences.eyeCareSunsetTime
-        }
-        val invalidRes = if (sunrise) {
-            R.string.settings_eye_care_sunrise_invalid
-        } else {
-            R.string.settings_eye_care_sunset_invalid
-        }
-        EyeCareTimePickerDialog(
-            context = activity,
-            title = activity.getString(titleRes),
-            initialTime = current,
-            validate = { hour, minute ->
-                val time = EyeCareController.formatTime(hour, minute)
-                if (sunrise) {
-                    EyeCareController.isSunriseTimeValid(time)
-                } else {
-                    EyeCareController.isSunsetTimeValid(time)
-                }
-            },
-            invalidMessage = activity.getString(invalidRes),
-            onConfirm = { time ->
-                AppLog.logI("SettingsActivity 护眼${activity.getString(titleRes)} -> $time")
-                if (sunrise) {
-                    preferences.eyeCareSunriseTime = time
-                } else {
-                    preferences.eyeCareSunsetTime = time
-                }
-                refreshEyeCareUi()
-                EyeCareController.notifyChanged()
-            }
-        ).show()
+        val resolutionIndex = resolutionButtonIds.indexOf(
+            binding.windowResolutionGroup.checkedButtonId
+        )
+        val dpiIndex = dpiButtonIds.indexOf(binding.windowDpiGroup.checkedButtonId)
+        if (resolutionIndex < 0 || dpiIndex < 0) return
+        val (width, height) = resolutionOptions[resolutionIndex]
+        val dpi = dpiOptions[dpiIndex]
+        preferences.setWindowResolution(width, height)
+        preferences.windowResolutionDpi = dpi
+        updateWindowResolutionUi()
+        AppLog.logI(
+            "SettingsActivity 窗口分辨率设置为 ${width}x${height}@${dpi}"
+        )
+        toast(activity.getString(R.string.settings_window_resolution_applied))
     }
 
     private fun setupBackground() {

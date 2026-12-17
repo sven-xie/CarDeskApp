@@ -158,9 +158,9 @@ class SettingsActivity : AppCompatActivity() {
                 accountHelper.onResume()
             }
 
-            1 -> inflateAppearanceSection()
+            1 -> inflateDockSection()
             2 -> inflateTopBarSection()
-            3 -> inflateDockSection()
+            3 -> inflateAppearanceSection()
             4 -> inflateAdbSection()
             5 -> {
                 inflateAboutSection()
@@ -217,9 +217,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun sectionViews(): List<View?> = buildList {
         add(binding.sectionAccount.root)
-        add(if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null)
-        add(if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null)
         add(if (::dockSectionBinding.isInitialized) dockSectionBinding.root else null)
+        add(if (::topBarSectionBinding.isInitialized) topBarSectionBinding.root else null)
+        add(if (::appearanceSectionBinding.isInitialized) appearanceSectionBinding.root else null)
         if (adbSettingsEnabled) {
             add(if (::adbSectionBinding.isInitialized) adbSectionBinding.root else null)
         }
@@ -234,9 +234,9 @@ class SettingsActivity : AppCompatActivity() {
             accountReady = true
             accountHelper.onResume()
         }
-        inflateAppearanceSection()
-        inflateTopBarSection()
         inflateDockSection()
+        inflateTopBarSection()
+        inflateAppearanceSection()
         inflateAdbSection()
         inflateAboutSection()
         allSectionsInflated = true

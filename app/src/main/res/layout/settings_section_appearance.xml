@@ -26,235 +26,159 @@
             android:textColor="@color/text_primary"
             android:textSize="22sp" />
 
-        <LinearLayout
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/settings_window_resolution"
+            android:textColor="@color/text_primary"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/windowResolutionSummary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/accent_cyan"
+            android:textSize="14sp" />
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="4dp"
+            android:text="@string/settings_window_resolution_hint"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/settings_window_resolution_width_height"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/settings_eye_care"
-                    android:textColor="@color/text_primary"
-                    android:textSize="17sp" />
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/windowResolutionGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
 
-                <TextView
-                    android:id="@+id/eyeCareSummary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/settings_eye_care_summary"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-            </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/resolutionOption1272x2772"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_1272x2772" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/resolutionOption1080x2400"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_1080x2400" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/resolutionOption1080x1920"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_1080x1920" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/eyeCareSwitch"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:contentDescription="@string/settings_eye_care" />
-        </LinearLayout>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/settings_window_resolution_dpi"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/windowDpiGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/dpiOption400"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_dpi_400" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/dpiOption450"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_dpi_450" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/dpiOption500"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_dpi_500" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/dpiOption550"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_dpi_550" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/dpiOption600"
+                    style="@style/Widget.MyCarDesk.Button.Option"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:checkable="true"
+                    android:text="@string/settings_window_resolution_dpi_600" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
 
         <LinearLayout
-            android:id="@+id/eyeCareOptions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/windowResolutionApplyButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/settings_window_resolution_apply"
+                android:textAllCaps="false"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                app:backgroundTint="@color/common_main_btn_bg"
+                app:cornerRadius="@dimen/button_corner_radius" />
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/settings_eye_care_intensity"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/eyeCareIntensityValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="@string/settings_eye_care_intensity_default"
-                    android:textColor="@color/accent_cyan"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <SeekBar
-                android:id="@+id/eyeCareSeekBar"
-                android:layout_width="match_parent"
-                android:layout_height="34dp"
-                android:layout_marginTop="2dp"
-                android:max="100"
-                android:min="0"
-                android:minHeight="34dp"
-                android:paddingHorizontal="2dp"
-                android:progress="40"
-                android:progressDrawable="@drawable/seekbar_progress"
-                android:splitTrack="false"
-                android:thumb="@drawable/seekbar_thumb" />
-
-            <TextView
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/windowResolutionResetButton"
+                style="@style/Widget.MyCarDesk.Button.Text"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/settings_eye_care_intensity_hint"
-                android:textColor="@color/text_tertiary"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_eye_care_auto_time"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/settings_eye_care_auto_time_summary"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/eyeCareAutoTimeSwitch"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:contentDescription="@string/settings_eye_care_auto_time" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/eyeCareTimeRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:id="@+id/eyeCareStartTimeGroup"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="110dp"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_eye_care_sunrise"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/eyeCareStartTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="07:00"
-                        android:textColor="@color/text_primary"
-                        android:textSize="20sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="18dp"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="@string/settings_eye_care_daytime_note"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="6dp"
-                        android:background="@color/divider" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="@string/settings_eye_care_time_tip"
-                        android:textColor="@color/text_tertiary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/eyeCareEndTimeGroup"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="110dp"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_eye_care_sunset"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/eyeCareEndTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="18:00"
-                        android:textColor="@color/text_primary"
-                        android:textSize="20sp" />
-                </LinearLayout>
-            </LinearLayout>
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/settings_window_resolution_reset"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_cyan"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <View

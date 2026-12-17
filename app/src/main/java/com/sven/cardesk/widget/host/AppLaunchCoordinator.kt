@@ -108,6 +108,16 @@ class AppLaunchCoordinator(
         startLaunch(packageName, resolvedLabel)
     }
 
+    /** 窗口分辨率 / DPI 设置变化：释放旧虚拟屏并按新配置重新打开当前应用。 */
+    fun refreshForDisplayConfigChange() {
+        val packageName = currentPackage ?: requestedPackage ?: return
+        AppLog.logI(
+            "AppWindowHostView 分辨率配置变化，刷新窗口 package=$packageName " +
+                    "displayId=${display.virtualDisplayDisplayId}"
+        )
+        restartApp(packageName, requestedLabel)
+    }
+
     fun clearApp() {
         launchGeneration++
         cancelFirstFrameWait()

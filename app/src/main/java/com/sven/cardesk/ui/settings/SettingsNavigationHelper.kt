@@ -31,9 +31,9 @@ class SettingsNavigationHelper(
 
     private val navs = buildList {
         add(sidebar.navAccount)
-        add(sidebar.navAppearance)
-        add(sidebar.navTopBar)
         add(sidebar.navDock)
+        add(sidebar.navTopBar)
+        add(sidebar.navAppearance)
         if (includeAdb) add(sidebar.navAdb)
         add(sidebar.navAbout)
     }

@@ -146,7 +146,7 @@ class WindowDisplayController(
             val density = if (virtualDisplayDensity > 0) {
                 virtualDisplayDensity
             } else {
-                PHONE_DENSITY_DPI
+                preferences.windowResolutionDpi
             }
             return 8f * density / 160f
         }
@@ -270,36 +270,14 @@ class WindowDisplayController(
     // ------------------------------------------------------------------ 尺寸计算
 
     /**
-     * 输入（虚拟屏）以市场主流手机为基准：基准高度 2400 / 450dpi，宽度按窗口
-     * 宽高比计算，等价于 CarPhoneExtention `NewDisplayCapture.prepare()`：
+     * 创建虚拟屏时使用的分辨率与 DPI。
      *
-     * <pre>
-     * r <= 1 : 宽 = 2400 × r，高 = 2400
-     * r >  1 : 宽 = 2400，高 = 2400 / r
-     * </pre>
-     *
-     * <p>不再使用平板本机的物理宽高 / dpi。默认窗口比例 0.45 得到 1080×2400
-     * 的标准手机屏；拖宽窗口时虚拟屏宽度同步增加，APP 视口变宽但字号物理尺寸
-     * 保持稳定，再由 GL 等比 contain 映射到窗口。</p>
+     * <p>由设置页“外观 → 窗口分辨率”配置，默认 1080×2400 / 450dpi。
+     * 虚拟屏按该固定分辨率创建，窗口拖动 / 高度调节只改变 GL 的 contain 映射，
+     * 不再覆盖虚拟屏分辨率；修改设置后由 WindowUiManager 重建窗口生效。</p>
      */
-    private fun resolveDisplaySize(windowWidth: Int, windowHeight: Int): Pair<Int, Int> {
-        if (windowWidth <= 0 || windowHeight <= 0) return 0 to 0
-        val baseHeight = PHONE_PORTRAIT_HEIGHT
-        var windowRadio = windowWidth.toDouble() / windowHeight.toDouble()
-        // 与 prepare() 一致：正方形按 0.99 处理。
-        if (windowRadio == 1.0) windowRadio = 0.99
-        if (windowRadio <= 0.0) return PHONE_PORTRAIT_WIDTH to baseHeight
-        val width: Int
-        val height: Int
-        if (windowRadio <= 1.0) {
-            width = (baseHeight * windowRadio).toInt()
-            height = baseHeight
-        } else {
-            width = baseHeight
-            height = (baseHeight / windowRadio).toInt()
-        }
-        return width.coerceAtLeast(1) to height.coerceAtLeast(1)
-    }
+    private fun configuredDisplaySize(): Pair<Int, Int> =
+        preferences.windowResolutionWidth to preferences.windowResolutionHeight
 
     /** NewDisplayCapture.prepare()/start() 一次计算得到的显示几何。 */
     private data class DisplayGeometry(
@@ -604,14 +582,14 @@ class WindowDisplayController(
         val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
         val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
         if (outputWidth <= 0 || outputHeight <= 0) return
-        // 输入以主流手机高度 2400 / 450dpi 为基准，宽度按窗口比例计算
-        // （NewDisplayCapture.prepare）；新建虚拟屏 rotation=0，physicalSize 与
-        // displaySize 相同，APP 在手机尺寸视口内排版后映射到窗口。
-        val (logicalWidth, logicalHeight) = resolveDisplaySize(outputWidth, outputHeight)
+        // 虚拟屏分辨率与 DPI 来自设置页“外观 → 窗口分辨率”。
+        // 新建虚拟屏 rotation=0，physicalSize 与 displaySize 相同；
+        // 窗口尺寸只影响 GL contain 映射，不改变 APP 视口分辨率。
+        val (logicalWidth, logicalHeight) = configuredDisplaySize()
         if (logicalWidth <= 0 || logicalHeight <= 0) return
         val geometry = buildDisplayGeometry(logicalWidth, logicalHeight, 0)
         applyDisplayGeometry(geometry)
-        virtualDisplayDensity = PHONE_DENSITY_DPI
+        virtualDisplayDensity = preferences.windowResolutionDpi
         createdHostWidth = outputWidth
         createdHostHeight = outputHeight
         lastDisplayResizeAt = SystemClock.elapsedRealtime()
@@ -776,70 +754,38 @@ class WindowDisplayController(
                     "physical=${physicalWidth}x$physicalHeight " +
                     "content=${contentWidth}x$contentHeight " +
                     "rotation=$displayRotation transform=$displayTransform " +
-                    "phoneRef=${PHONE_PORTRAIT_WIDTH}x${PHONE_PORTRAIT_HEIGHT}" +
-                    "@$PHONE_DENSITY_DPI"
+                    "configured=${preferences.windowResolutionWidth}x" +
+                    "${preferences.windowResolutionHeight}" +
+                    "@${preferences.windowResolutionDpi}"
         )
         scheduleDisplayOrientationCheck()
         callbacks.onDisplayCreated(createdDisplayId, width, height)
     }
 
     /**
-     * 窗口尺寸 / 宽高比变化：按 CarPhoneExtention prepare 的窗口比例公式重新
-     * 计算输入宽高，并同步 GL 映射；宽高真正变化时调用 `VirtualDisplay.resize()`。
-     *
-     * <p>输入基准是主流手机（高度 2400 / 450dpi），宽度随窗口宽度变化。拖宽
-     * 窗口时 APP 视口变宽、字号物理尺寸不变；应用横屏时窗口板把卡片切成横屏，
-     * 输入按新的窗口比例重新计算（通常为 2400×height）。窗口拖动期间由上层
-     * `setResizeDeferred(true)` 抑制，松手后一次性处理。</p>
+     * 窗口尺寸 / 宽高比变化：虚拟屏分辨率由设置项固定，这里只更新
+     * TextureView buffer 与 GL contain 映射，不调用 VirtualDisplay.resize。
+     * 这样窗口拖动 / 高度调节不会改变 APP 视口，也不会触发目标应用重排。
      */
     fun resizeVirtualDisplay(width: Int, height: Int) {
         if (isResizeDeferred || width <= 0 || height <= 0) return
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
-        val (targetWidth, targetHeight) = resolveDisplaySize(width, height)
-        if (targetWidth <= 0 || targetHeight <= 0) return
-        val oldWidth = displayWidth
-        val oldHeight = displayHeight
-        // 高度滑杆 / Dock 收放时窗口尺寸会有 1~2px 的取整抖动；这种微小变化
-        // 不调用 VirtualDisplay.resize，避免目标 APP 反复重排、看起来像重新加载。
-        val resizeTolerance = maxOf(
-            DISPLAY_RESIZE_TOLERANCE_PX,
-            (oldWidth * DISPLAY_RESIZE_TOLERANCE_RATIO).toInt()
-        )
-        val changed = abs(targetWidth - oldWidth) > resizeTolerance ||
-                abs(targetHeight - oldHeight) > resizeTolerance
-        virtualDisplayDensity = PHONE_DENSITY_DPI
-
-        if (changed) {
-            // 与 NewDisplayCapture 相同：resize 传逻辑尺寸；随后由
-            // checkDisplayOrientation() 读取实际 rotation 并重建 displayTransform。
-            val geometry = buildDisplayGeometry(targetWidth, targetHeight, 0)
-            applyDisplayGeometry(geometry)
-            lastDisplayResizeAt = SystemClock.elapsedRealtime()
-            UserServiceClient.resizeVirtualDisplay(
-                displayId,
-                targetWidth,
-                targetHeight,
-                virtualDisplayDensity
-            )
-            callbacks.onDisplayResized(displayId, targetWidth, targetHeight)
-            notifyDisplaySizeChanged(oldWidth, oldHeight, targetWidth, targetHeight)
-            AppLog.logI(
-                "AppWindowHostView 虚拟屏尺寸变化 ${oldWidth}x$oldHeight -> " +
-                        "${targetWidth}x$targetHeight window=${width}x$height " +
-                        "dpi=$virtualDisplayDensity"
-            )
-            scheduleDisplayOrientationCheck(RESIZE_SETTLE_MS)
-        } else if (physicalWidth <= 0 || contentWidth <= 0) {
-            // 极少见：创建回调丢失几何信息时按当前逻辑尺寸补一次。
+        if (physicalWidth <= 0 || contentWidth <= 0) {
+            val (logicalWidth, logicalHeight) = configuredDisplaySize()
+            if (logicalWidth <= 0 || logicalHeight <= 0) return
             val geometry = buildDisplayGeometry(
-                targetWidth, targetHeight, displayRotation
+                logicalWidth, logicalHeight, displayRotation
             )
             applyDisplayGeometry(geometry)
         }
-
         updateSurfaceBufferSize()
         renderer?.resize(buildRenderMapping(width, height))
+        AppLog.logI(
+            "AppWindowHostView 窗口尺寸变化窗口=${width}x$height " +
+                    "displayId=$displayId 虚拟屏保持=${displayWidth}x$displayHeight " +
+                    "dpi=$virtualDisplayDensity"
+        )
     }
 
     /** 虚拟屏尺寸真正变化后，通知上层重置该窗口的识别逻辑。 */
@@ -867,7 +813,7 @@ class WindowDisplayController(
         if (physicalWidth <= 0 || physicalHeight <= 0 ||
             contentWidth <= 0 || contentHeight <= 0
         ) {
-            val (logicalWidth, logicalHeight) = resolveDisplaySize(outputWidth, outputHeight)
+            val (logicalWidth, logicalHeight) = configuredDisplaySize()
             if (logicalWidth > 0 && logicalHeight > 0) {
                 applyDisplayGeometry(
                     buildDisplayGeometry(logicalWidth, logicalHeight, displayRotation)
@@ -1215,7 +1161,7 @@ class WindowDisplayController(
         val oldRotation = displayRotation
         val geometry = buildDisplayGeometry(widthPixels, heightPixels, rotation)
         applyDisplayGeometry(geometry)
-        virtualDisplayDensity = PHONE_DENSITY_DPI
+        virtualDisplayDensity = preferences.windowResolutionDpi
         val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
         val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
         if (outputWidth > 0 && outputHeight > 0) {
@@ -1280,11 +1226,6 @@ class WindowDisplayController(
 
         /** 应用启动中重试读取 displayInfo 的间隔。 */
         const val ORIENTATION_RETRY_MS = 300L
-
-        /** 输入虚拟屏固定参考市场主流手机：1080×2400 / 450dpi。 */
-        const val PHONE_PORTRAIT_WIDTH = 1080
-        const val PHONE_PORTRAIT_HEIGHT = 2400
-        const val PHONE_DENSITY_DPI = 450
 
         /** 触摸速度补偿的目标密度：按主流手机（420dpi）的甩动手感对齐。 */
         const val REFERENCE_TOUCH_DENSITY_DPI = 420f

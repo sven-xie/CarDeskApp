@@ -58,9 +58,8 @@
                 android:text="@string/settings_nav_account"
                 android:textColor="@color/accent_cyan"
                 android:textSize="16sp" />
-
             <TextView
-                android:id="@+id/navAppearance"
+                android:id="@+id/navDock"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="4dp"
@@ -68,10 +67,9 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="18dp"
-                android:text="@string/settings_nav_appearance"
+                android:text="@string/settings_nav_dock"
                 android:textColor="@color/text_secondary"
                 android:textSize="16sp" />
-
             <TextView
                 android:id="@+id/navTopBar"
                 android:layout_width="match_parent"
@@ -84,9 +82,8 @@
                 android:text="@string/settings_nav_top_bar"
                 android:textColor="@color/text_secondary"
                 android:textSize="16sp" />
-
             <TextView
-                android:id="@+id/navDock"
+                android:id="@+id/navAppearance"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="4dp"
@@ -94,7 +91,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="18dp"
-                android:text="@string/settings_nav_dock"
+                android:text="@string/settings_nav_appearance"
                 android:textColor="@color/text_secondary"
                 android:textSize="16sp" />
 
@@ -110,7 +107,6 @@
                 android:text="@string/settings_nav_adb"
                 android:textColor="@color/text_secondary"
                 android:textSize="16sp" />
-
             <TextView
                 android:id="@+id/navAbout"
                 android:layout_width="match_parent"

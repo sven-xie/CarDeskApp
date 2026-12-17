@@ -60,6 +60,9 @@ class WindowUiManager(
     private var pendingLaunch: Pair<Int, AppInfo>? = null
     private var heightPopup: WindowHeightPopup? = null
 
+    /** 当前虚拟屏实际使用的分辨率签名；从设置页返回后对比发现变化则刷新窗口。 */
+    private var activeResolutionSignature = ""
+
     private val binderListener = object : MySuperServerClient.ConnectionListener {
         override fun onConnected() {
             restoreHandler.post { onBinderConnected() }
@@ -119,6 +122,7 @@ class WindowUiManager(
         }
 
         binderConnected = MySuperServerClient.isConnected()
+        activeResolutionSignature = windowResolutionSignature()
         restoringWindows = true
         board.setWindowHeightRatios(
             preferences.windowHeightRatio,
@@ -155,6 +159,7 @@ class WindowUiManager(
 
     fun onResume() {
         applyConfiguration()
+        applyWindowResolutionChangeIfNeeded()
         registerOrderAssistantWindows()
         refreshQuickLaunchForEmptyWindows()
         board.post {
@@ -173,6 +178,22 @@ class WindowUiManager(
         }
         MySuperServerClient.removeConnectionListener(binderListener)
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
+    }
+
+    private fun windowResolutionSignature(): String =
+        "${preferences.windowResolutionWidth}x${preferences.windowResolutionHeight}" +
+                "@${preferences.windowResolutionDpi}"
+
+    private fun applyWindowResolutionChangeIfNeeded() {
+        val signature = windowResolutionSignature()
+        if (activeResolutionSignature.isEmpty()) {
+            activeResolutionSignature = signature
+            return
+        }
+        if (signature == activeResolutionSignature) return
+        activeResolutionSignature = signature
+        AppLog.logI("WindowUiManager 窗口分辨率变化，刷新全部窗口：$signature")
+        windowBindings.forEach { it.appWindowHost.refreshForDisplayConfigChange() }
     }
 
     private fun onBinderConnected() {

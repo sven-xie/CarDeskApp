@@ -206,6 +206,11 @@ class AppWindowHostView @JvmOverloads constructor(
         launchCoordinator.clearApp()
     }
 
+    /** 窗口分辨率设置变化后重建虚拟屏并刷新当前应用。 */
+    fun refreshForDisplayConfigChange() {
+        launchCoordinator.refreshForDisplayConfigChange()
+    }
+
     fun openOnDefaultDisplay(): Boolean = launchCoordinator.openOnDefaultDisplay()
 
     fun restoreInWindowIfNeeded() {
