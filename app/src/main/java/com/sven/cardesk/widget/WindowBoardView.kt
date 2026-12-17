@@ -69,6 +69,8 @@ class WindowBoardView @JvmOverloads constructor(
     private var orientationVertical = false
     private var ratios = floatArrayOf(1f / 3f, 1f / 3f, 1f / 3f)
     private var windowHeightRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
+    /** 窗口默认宽高比（宽 / 高），跟随设置页的窗口分辨率，避免画面出现黑边。 */
+    private var baseAspectRatio = WindowLayoutSpec.DEFAULT_WIDTH_RATIO
     /** 竖屏单独的高度比例；0 表示保持横屏窗口大小（自动）。 */
     private var portraitWindowHeightRatio = 0f
     private var windowShadowsEnabled = false
@@ -470,6 +472,39 @@ class WindowBoardView @JvmOverloads constructor(
         recycler.invalidateItemDecorations()
     }
 
+    /**
+     * 设置窗口默认宽高比（虚拟屏分辨率宽 / 高）。
+     *
+     * @param resetCustomRatios true 时清除用户拖拽过的窗口宽度比例，所有窗口
+     *        恢复为与新分辨率一致的标准宽高比，避免画面上下 / 左右出现黑边。
+     */
+    fun setBaseAspectRatio(ratio: Float, resetCustomRatios: Boolean = false) {
+        val target = ratio.coerceIn(
+            WindowLayoutSpec.MIN_WIDTH_RATIO,
+            WindowLayoutSpec.MAX_WIDTH_RATIO
+        )
+        val changed = abs(baseAspectRatio - target) >= 0.0001f
+        baseAspectRatio = target
+        if (resetCustomRatios) {
+            ratios = FloatArray(items.size) { 1f / items.size.coerceAtLeast(1) }
+            ratiosCustomized = false
+            portraitAspectRatios = FloatArray(items.size) { target }
+            AppLog.logI(
+                "WindowBoardView 分辨率变化重置窗口宽高比 aspect=$target " +
+                        "ratios=${ratios.joinToString()}"
+            )
+            recycler.requestLayout()
+            recycler.invalidateItemDecorations()
+            return
+        }
+        if (!changed) return
+        if (portraitAspectRatios.size == items.size && !ratiosCustomized) {
+            portraitAspectRatios = FloatArray(items.size) { target }
+        }
+        recycler.requestLayout()
+        recycler.invalidateItemDecorations()
+    }
+
     /** 兼容旧调用：只更新横屏比例。 */
     fun setWindowHeightRatio(ratio: Float) {
         setWindowHeightRatios(ratio, portraitWindowHeightRatio)
@@ -681,7 +716,7 @@ class WindowBoardView @JvmOverloads constructor(
         // ratios 的定义域始终是“完整可用宽度”；窗口高度按短边基准计算，
         // 因此空窗口默认宽度用 resolveWindowHeight() 对应的默认高度。
         val windowHeight = resolveWindowHeight(availableWidth, availableHeight)
-        val defaultRatio = windowHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO / availableWidth
+        val defaultRatio = windowHeight * baseAspectRatio / availableWidth
         ratios[ratios.lastIndex] = defaultRatio.coerceAtLeast(0.02f)
     }
 
@@ -1473,7 +1508,7 @@ class WindowBoardView @JvmOverloads constructor(
             val windowHeight = resolveWindowHeight(availableWidth, availableHeight)
             val windowTop = paddingTop + (availableHeight - windowHeight) / 2
             val defaultWidth =
-                (windowHeight * WindowLayoutSpec.DEFAULT_WIDTH_RATIO).roundToInt()
+                (windowHeight * baseAspectRatio).roundToInt()
             val useDefaultWidths = uniform && !ratiosCustomized
             val maxWindowWidth = (windowHeight * WindowLayoutSpec.MAX_WIDTH_RATIO).toInt()
             val minWindowWidth = (windowHeight * WindowLayoutSpec.MIN_WIDTH_RATIO).toInt()
@@ -1512,7 +1547,7 @@ class WindowBoardView @JvmOverloads constructor(
             lastLaidOutWindowHeight = windowHeight
             if (portraitAspectRatios.size != state.itemCount) {
                 portraitAspectRatios = FloatArray(state.itemCount) {
-                    WindowLayoutSpec.DEFAULT_WIDTH_RATIO
+                    baseAspectRatio
                 }
             }
             for (index in 0 until state.itemCount) {
@@ -1608,7 +1643,7 @@ class WindowBoardView @JvmOverloads constructor(
             val columnWidth = ((availableWidth - gap) / 2).coerceAtLeast(1)
             if (portraitAspectRatios.size != count) {
                 portraitAspectRatios = FloatArray(count) {
-                    WindowLayoutSpec.DEFAULT_WIDTH_RATIO
+                    baseAspectRatio
                 }
             }
             val heights = IntArray(count) { index ->

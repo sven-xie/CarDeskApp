@@ -123,6 +123,7 @@ class WindowUiManager(
 
         binderConnected = MySuperServerClient.isConnected()
         activeResolutionSignature = windowResolutionSignature()
+        board.setBaseAspectRatio(windowResolutionAspect())
         restoringWindows = true
         board.setWindowHeightRatios(
             preferences.windowHeightRatio,
@@ -184,6 +185,11 @@ class WindowUiManager(
         "${preferences.windowResolutionWidth}x${preferences.windowResolutionHeight}" +
                 "@${preferences.windowResolutionDpi}"
 
+    /** 窗口卡片宽高比与虚拟屏分辨率保持一致，避免画面上下 / 左右出现黑边。 */
+    private fun windowResolutionAspect(): Float =
+        preferences.windowResolutionWidth.toFloat() /
+                preferences.windowResolutionHeight.coerceAtLeast(1).toFloat()
+
     private fun applyWindowResolutionChangeIfNeeded() {
         val signature = windowResolutionSignature()
         if (activeResolutionSignature.isEmpty()) {
@@ -193,6 +199,18 @@ class WindowUiManager(
         if (signature == activeResolutionSignature) return
         activeResolutionSignature = signature
         AppLog.logI("WindowUiManager 窗口分辨率变化，刷新全部窗口：$signature")
+        // 旧的自定义窗口宽度按旧分辨率比例保存，分辨率变化后继续沿用会产生黑边；
+        // 这里清空按 APP 缓存的比例并统一重置为与新分辨率一致的标准宽高比。
+        windowBindings.forEachIndexed { index, window ->
+            val packageName = window.appWindowHost.currentPackageName
+                ?: board.packageHintAt(index)
+            if (!packageName.isNullOrBlank()) {
+                preferences.setWindowWidthRatio(packageName, null)
+            }
+        }
+        board.setBaseAspectRatio(windowResolutionAspect(), resetCustomRatios = true)
+        preferences.windowRatiosCustomized = false
+        persistState()
         windowBindings.forEach { it.appWindowHost.refreshForDisplayConfigChange() }
     }
 
@@ -251,6 +269,7 @@ class WindowUiManager(
     }
 
     fun applyConfiguration() {
+        board.setBaseAspectRatio(windowResolutionAspect())
         board.setWindowHeightRatios(
             preferences.windowHeightRatio,
             preferences.portraitWindowHeightRatio
