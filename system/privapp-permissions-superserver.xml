@@ -33,6 +33,7 @@
         <!-- 系统设置 / AppOp / 通知监听 -->
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.WRITE_SETTINGS" />
+        <permission name="android.permission.MANAGE_EXTERNAL_STORAGE" />
         <permission name="android.permission.MANAGE_APP_OPS_MODES" />
         <permission name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
         <!-- 蓝牙 / WiFi / 电话状态 -->

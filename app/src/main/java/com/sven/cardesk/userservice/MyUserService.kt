@@ -89,8 +89,9 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         val app = ctx.applicationContext ?: ctx
         if (app.packageName != SuperServerConstants.SUPERSERVER_PACKAGE) return
         runCatching {
-            val dir = app.getExternalFilesDir("log") ?: return@runCatching
-            UserMyLogUtils.setLogDir(dir.absolutePath)
+            val sharedDir = java.io.File(UserMyLogUtils.SHARED_LOG_DIR)
+            if (!sharedDir.exists()) sharedDir.mkdirs()
+            UserMyLogUtils.setLogDir(UserMyLogUtils.SHARED_LOG_DIR)
         }
     }
 

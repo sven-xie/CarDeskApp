@@ -14,8 +14,8 @@ import java.util.Locale;
  * MySuperServer 进程日志工具。
  *
  * <p>日志同时输出到 logcat 和文件。固定目录：
- * {@code /storage/emulated/0/Android/data/com.sven.cardesk/files/log/super_yyyyMMdd.log}，
- * 与 APP 日志统一保存在 APP 外部文件目录，APP 上报日志时可以直接读取。
+ * {@code /storage/emulated/0/Android/media/com.sven.cardesk/log/super_yyyyMMdd.log}，
+ * 与 APP 日志统一保存在共享媒体目录，APP / SuperServer APP / root 进程均可读写并由 APP 上报。
  * 该目录不可写时只记录错误，不再回退到其它目录。可通过
  * {@link #setLogDir(String)} 覆盖（MySuperServer 启动参数 logDir=...）。</p>
  */
@@ -24,8 +24,10 @@ public class MyLogUtils {
     private static final String TAG = "xie";
     private static final boolean IS_DEBUG = true;
 
-    private static final String DEFAULT_LOG_DIR =
-            "/storage/emulated/0/Android/data/com.sven.cardesk/files/log";
+    public static final String SHARED_LOG_DIR =
+            "/storage/emulated/0/Android/media/com.sven.cardesk/log";
+
+    private static final String DEFAULT_LOG_DIR = SHARED_LOG_DIR;
 
     private static volatile String sLogDir = DEFAULT_LOG_DIR;
 

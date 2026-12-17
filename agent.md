@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.118（修复窗口主动重启 APP 时误弹“长时间未使用，已强制休眠”）
+> - 文档版本：v2.119（日志目录迁移到 APP 与 SuperServer 均可读写的共享媒体目录）
+
+> **v2.119 变更记录**：将日志目录从 `/storage/emulated/0/Android/data/com.sven.cardesk/files/log` 迁移到双方均可访问的共享媒体目录 `/storage/emulated/0/Android/media/com.sven.cardesk/log`。原因：Android 11+ 分区存储禁止其他 APP（即使持有系统签名 / `MANAGE_EXTERNAL_STORAGE`）访问 `/Android/data/<其他包名>`，SuperServer APP 无法读写业务 APP 的 `/Android/data/com.sven.cardesk/files/log`；而 `/Android/media/<pkg>` 属于共享存储，业务 APP 通过 `getExternalMediaDirs()` 可直接读写自己的媒体目录，SuperServer APP 在系统签名 / shared system UID + `MANAGE_EXTERNAL_STORAGE` 下可读写同一目录，root / shell 进程也可直接写入。实现：① `AppLog.init()` 写到 `getExternalMediaDirs()/log`，失败才回退 APP 外部目录；同时只读兼容旧目录 `Android/data/com.sven.cardesk/files/log`，上报日志时合并扫描新目录与旧目录历史日志（新目录同名优先）。② `UserMyLogUtils` / `MyLogUtils` 默认目录改为共享媒体目录并暴露 `SHARED_LOG_DIR`；`SuperServerApplication` 通过 `AppOpsManager` 反射允许自身 `android:manage_external_storage` 后切换到共享目录（不可写才回退自身外部目录）；`MyUserService.configureHostLogDir()`、`SuperServerRootLauncher` 同步使用共享目录。③ `RootSuperServerManager`、`system/superserver-module/run_superserver.sh`、`system/superserver-module/service.sh`、`system/service.sh` 的 `LOG_DIR` 统一改为共享目录，开机脚本自动迁移已有 `config.sh` 的 `LOG_DIR`；`superserver` Manifest 与 `privapp-permissions-superserver.xml` 补充 `MANAGE_EXTERNAL_STORAGE`。④ 验证：`:app:compileDebugKotlin`、`:app:compileDebugJavaWithJavac`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；真机已确认业务 APP 在 `/storage/emulated/0/Android/media/com.sven.cardesk/log` 正常写入 `app-*.log`。
 
 > **v2.118 变更记录**：修复窗口重新启动 APP（分辨率刷新 / 切换应用 / 首帧重试等）时误弹出“该窗口长时间未使用，已强制休眠”的问题。根因：v2.117 引入启动前强制停止目标 APP 进程后，`UserProcessLifeChecker` 的 `onProcessDied` 会延迟 1500ms 发送 `window_app_sleep`；窗口主动重启时旧 display 注销 / 新 display 注册之间，旧 `WindowApp.checkLiveRunnable` 未被取消，延迟回调仍向 APP 推送旧窗口休眠事件，且 `WindowUiManager` 按包名兜底匹配到新窗口。修复：① `AppLaunchCoordinator.stopCurrentApp()` 在 `forceStopPackage` 之前同步 `unregisterWindowApp(activeDisplayId)`，先注销窗口进程监听再停止 APP；② `UserProcessLifeChecker.unregisterWindowApp()` 取消待执行的 `checkLiveRunnable`，`registerWindowApp()` 替换同一 display 时也取消旧回调；③ `notifyWindowAppSleeping()` 校验当前 `sWindowApps.get(displayId) == info` 且该 uid 无存活进程，丢弃主动重启 / 进程已重新拉起的过期通知；④ `WindowUiManager.onWindowAppSleep()` 只接受 `displayId + packageName` 与当前活跃窗口完全匹配的休眠事件，忽略旧 display 的过期通知。验证：`:app:compileDebugKotlin`、`:app:compileDebugJavaWithJavac`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过。
 
@@ -1029,7 +1031,7 @@ interface DisplayRouter {
   - `attachAppBinder()`：APP 进程死亡时自动释放该 APP 创建的全部 VirtualDisplay。
 - 现有接入点：`core/display/ScrcpyAppLauncher` 优先通过 `UserServiceClient` 启动窗口应用，失败后再回退到 `SuperServerApi` + `ShizukuBinderWrapper`；`AppWindowHostView` 的 VirtualDisplay 创建/销毁/缩放全部改走 UserService，APP 只持有 displayId。
 - 约束：`com.sven.cardesk.userservice.**` 必须在 APP R8 中保留；`MyUserService` 的 `Context` 构造函数、AIDL `Stub` 方法不能被裁剪。UserService 进程与 MySuperServer 是同一进程，因此 `destroy()` 只释放自身资源，不能调用 `System.exit()`。
-- 日志：APP 日志与 superServer 内所有日志统一使用 APP 外部文件目录 `/storage/emulated/0/Android/data/com.sven.cardesk/files/log`（APP 日志 `app-yyyy-MM-dd.log`，服务端日志 `super_yyyyMMdd.log`），写入后立即 flush，并放开文件读权限；该目录不可写时只记录错误，不回退到其它目录。启动参数支持 `logDir=<path>` 覆盖。反馈上报时按修改时间从新到旧累计日志，总大小不超过 20MB，超出部分只保留文件末尾最新内容。
+- 日志：APP 日志与 superServer 内所有日志统一使用共享媒体目录 `/storage/emulated/0/Android/media/com.sven.cardesk/log`（APP 日志 `app-yyyy-MM-dd.log`，服务端日志 `super_yyyyMMdd.log`；旧目录 `/storage/emulated/0/Android/data/com.sven.cardesk/files/log` 仅作为历史日志只读兼容参与上报），写入后立即 flush，并放开文件读权限；该目录不可写时只记录错误，不回退到其它目录。启动参数支持 `logDir=<path>` 覆盖。反馈上报时按修改时间从新到旧累计日志，总大小不超过 20MB，超出部分只保留文件末尾最新内容。
 - 非 root 降级启动：APP 通过 `127.0.0.1:5555` 的本地 ADB 连接，把 `app_process` 直接 `exec` 在受控 shell 流中并由客户端持续读取输出；启动前先用 `echo` 探针确认 shell 可用，失效自动重建 ADB 连接。APP 进程退出时该 shell 流关闭，服务端随之退出，APP 重启后重新拉起；root 常驻模式不受影响。
 
 ---

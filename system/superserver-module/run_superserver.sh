@@ -26,7 +26,7 @@ PKG=com.sven.cardesk
 TOKEN=com.sven.cardesk.superserver.binder.v1
 USER_ID=0
 APP_UID=0
-LOG_DIR=/storage/emulated/0/Android/data/com.sven.cardesk/files/log
+LOG_DIR=/storage/emulated/0/Android/media/com.sven.cardesk/log
 
 if [ -f "$CONFIG" ]; then
     . "$CONFIG"

@@ -37,10 +37,14 @@ PKG=com.sven.cardesk
 TOKEN=com.sven.cardesk.superserver.binder.v1
 USER_ID=0
 APP_UID=0
-LOG_DIR=/storage/emulated/0/Documents/carDesk/log
+LOG_DIR=/storage/emulated/0/Android/media/com.sven.cardesk/log
 MYCARDESK_CONFIG
         chmod 600 /data/adb/mycardesk/config.sh
+    else
+        sed "s|^LOG_DIR=.*|LOG_DIR=/storage/emulated/0/Android/media/com.sven.cardesk/log|" /data/adb/mycardesk/config.sh > /data/adb/mycardesk/config.sh.tmp 2>/dev/null \
+            && mv -f /data/adb/mycardesk/config.sh.tmp /data/adb/mycardesk/config.sh
     fi
+    chmod 600 /data/adb/mycardesk/config.sh
 
     setsid /system/bin/sh /data/adb/mycardesk/run_superserver.sh >/dev/null 2>&1 &
 fi

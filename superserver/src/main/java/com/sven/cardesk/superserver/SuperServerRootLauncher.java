@@ -47,7 +47,8 @@ public final class SuperServerRootLauncher {
                 String apkPath = app.getPackageCodePath();
                 String logDir = "";
                 try {
-                    java.io.File dir = new java.io.File(app.getExternalFilesDir(null), "log");
+                    java.io.File dir = new java.io.File(
+                            com.sven.cardesk.superserver.utils.MyLogUtils.SHARED_LOG_DIR);
                     dir.mkdirs();
                     logDir = dir.getAbsolutePath();
                 } catch (Throwable ignore) {

@@ -2,6 +2,7 @@ package com.sven.cardesk.core.log
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -37,27 +38,49 @@ object AppLog {
     @Volatile
     private var logDir: File? = null
 
+    /** 旧版日志目录：/storage/emulated/0/Android/data/com.sven.cardesk/files/log，只读兼容。 */
+    @Volatile
+    private var legacyLogDir: File? = null
+
     /**
-     * APP 日志与 MySuperServer 日志统一写入 APP 外部文件目录：
-     * /storage/emulated/0/Android/data/com.sven.cardesk/files/log
+     * 共享日志目录：/storage/emulated/0/Android/media/com.sven.cardesk/log
      *
-     * 该目录属于 APP 自身，分区存储下 APP 可以直接读取 superServer 生成的日志；
-     * 不再使用公共 Documents 目录，也不做目录回退。
+     * <p>Android 11+ 分区存储禁止其他 APP（包括 MANAGE_EXTERNAL_STORAGE 和系统签名 APP）
+     * 访问 `/Android/data/<其他包名>`，但 `/Android/media` 属于共享存储：
+     * 业务 APP 可通过 getExternalMediaDirs() 直接读写自己的目录，SuperServer APP
+     * 持有 MANAGE_EXTERNAL_STORAGE 时可读写同一目录，root/shell 进程也可直接写入。
+     * 这样 APP 日志与 SuperServer 日志统一落盘，反馈上报可以直接打包。</p>
      */
+    @Suppress("DEPRECATION")
     fun init(context: Context) {
-        val externalRoot = context.getExternalFilesDir(null)
-        if (externalRoot == null) {
-            Log.w(TAG, "AppLog 无法获取 APP 外部文件目录")
-            return
-        }
-        val myDir = File(externalRoot, "log")
-        if (!myDir.exists() && !myDir.mkdirs()) {
-            Log.w(TAG, "AppLog 无法创建日志目录：${myDir.absolutePath}")
+        val mediaRoot = context.externalMediaDirs
+            ?.filterNotNull()
+            ?.firstOrNull()
+            ?: File(
+                Environment.getExternalStorageDirectory(),
+                "Android/media/${context.packageName}"
+            )
+        val myDir = File(mediaRoot, "log")
+        if ((!myDir.isDirectory && !myDir.mkdirs()) || !myDir.canWrite()) {
+            Log.w(TAG, "AppLog 无法使用共享日志目录：${myDir.absolutePath}")
+            // 极端情况下退回 APP 自身外部目录，至少保证 APP 日志不丢。
+            val fallbackRoot = context.getExternalFilesDir(null) ?: return
+            val fallbackDir = File(fallbackRoot, "log")
+            if ((!fallbackDir.isDirectory && !fallbackDir.mkdirs()) || !fallbackDir.canWrite()) {
+                Log.w(TAG, "AppLog 无法创建日志目录：${fallbackDir.absolutePath}")
+                return
+            }
+            logDir = fallbackDir
+            cleanOldLogs(fallbackDir)
+            logI("AppLog 日志目录（回退）：${fallbackDir.absolutePath}")
             return
         }
         logDir = myDir
+        legacyLogDir = context.getExternalFilesDir(null)
+            ?.let { File(it, "log") }
+            ?.takeIf { it.absolutePath != myDir.absolutePath }
         cleanOldLogs(myDir)
-        logI("AppLog 日志目录：${myDir.absolutePath}")
+        logI("AppLog 共享日志目录：${myDir.absolutePath}")
     }
 
     fun i(message: String) {
@@ -108,14 +131,17 @@ object AppLog {
      * 收集日志目录下的全部 .log 文件（含 APP 与 superServer 日志）。
      */
     private fun collectLogFiles(): List<File> {
-        val dir = logDir ?: return emptyList()
-        val files = runCatching {
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".log", true) }
-        }.getOrNull()
-        return files?.asSequence().orEmpty()
-            .distinctBy { it.absolutePath }
+        val files = ArrayList<File>()
+        val dirs = listOfNotNull(logDir, legacyLogDir)
+        dirs.forEach { dir ->
+            runCatching {
+                dir.listFiles { file -> file.isFile && file.name.endsWith(".log", true) }
+            }.getOrNull()?.forEach { files.add(it) }
+        }
+        // 新共享目录优先，旧目录同名日志忽略；旧目录里独有的历史日志仍参与上报。
+        return files
+            .distinctBy { it.name }
             .sortedByDescending { it.lastModified() }
-            .toList()
     }
 
     /**

@@ -51,7 +51,7 @@ PKG=com.sven.cardesk
 TOKEN=com.sven.cardesk.superserver.binder.v1
 USER_ID=0
 APP_UID=0
-LOG_DIR=/storage/emulated/0/Android/data/com.sven.cardesk/files/log
+LOG_DIR=/storage/emulated/0/Android/media/com.sven.cardesk/log
 MYCARDESK_CONFIG
     chmod 600 "$DIR/config.sh" 2>/dev/null
 else
@@ -62,6 +62,13 @@ else
             && mv -f "$DIR/config.sh.tmp" "$DIR/config.sh"
     else
         echo 'APP_UID=0' >> "$DIR/config.sh"
+    fi
+    NEW_LOG_DIR=/storage/emulated/0/Android/media/com.sven.cardesk/log
+    if grep -q '^LOG_DIR=' "$DIR/config.sh" 2>/dev/null; then
+        sed "s|^LOG_DIR=.*|LOG_DIR=$NEW_LOG_DIR|" "$DIR/config.sh" > "$DIR/config.sh.tmp" 2>/dev/null \
+            && mv -f "$DIR/config.sh.tmp" "$DIR/config.sh"
+    else
+        echo "LOG_DIR=$NEW_LOG_DIR" >> "$DIR/config.sh"
     fi
     chmod 600 "$DIR/config.sh" 2>/dev/null
 fi

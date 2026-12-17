@@ -1,8 +1,10 @@
 package com.sven.cardesk.superserver;
 
+import android.app.AppOpsManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Process;
 
 import com.sven.cardesk.superserver.utils.MyLogUtils;
@@ -31,8 +33,42 @@ public class SuperServerApplication extends Application {
         // 访问隐藏系统 API（虚拟屏、注入、媒体键等）。
         MySuperServerHelper.allowAllHiddenApis();
         try {
-            File logDir = new File(app.getExternalFilesDir(null), "log");
-            MyLogUtils.setLogDir(logDir.getAbsolutePath());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                AppOpsManager ops = (AppOpsManager) app.getSystemService(Context.APP_OPS_SERVICE);
+                if (ops != null) {
+                    java.lang.reflect.Method setMode = AppOpsManager.class.getMethod(
+                            "setMode",
+                            String.class,
+                            int.class,
+                            String.class,
+                            int.class
+                    );
+                    setMode.invoke(
+                            ops,
+                            "android:manage_external_storage",
+                            Process.myUid(),
+                            app.getPackageName(),
+                            AppOpsManager.MODE_ALLOWED
+                    );
+                }
+            }
+        } catch (Throwable ignore) {
+            // 系统签名 / shared system UID 通常已允许；失败时继续尝试写共享目录。
+        }
+        try {
+            File sharedLogDir = new File(MyLogUtils.SHARED_LOG_DIR);
+            if (!sharedLogDir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                sharedLogDir.mkdirs();
+            }
+            if (sharedLogDir.isDirectory() && sharedLogDir.canWrite()) {
+                MyLogUtils.setLogDir(sharedLogDir.getAbsolutePath());
+            } else {
+                File fallback = new File(app.getExternalFilesDir(null), "log");
+                //noinspection ResultOfMethodCallIgnored
+                fallback.mkdirs();
+                MyLogUtils.setLogDir(fallback.getAbsolutePath());
+            }
         } catch (Throwable ignore) {
             // ignore
         }

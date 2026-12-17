@@ -35,7 +35,7 @@ internal object RootSuperServerManager {
     private const val CONFIG_FILE = "$SERVER_DIR/config.sh"
     private const val VERSION_FILE = "$SERVER_DIR/version"
     private const val WATCHDOG_SCRIPT = "$SERVER_DIR/watchdog.sh"
-    private const val LOG_DIR = "/storage/emulated/0/Android/data/com.sven.cardesk/files/log"
+    private const val LOG_DIR = "/storage/emulated/0/Android/media/com.sven.cardesk/log"
     private const val BOOT_SCRIPT = "/data/adb/service.d/mycardesk-superserver.sh"
     private const val MODULE_MARKER = "/data/local/tmp/mycardesk_superserver_module"
 
