@@ -1,5 +1,6 @@
 package com.sven.cardesk.ui.main
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -9,6 +10,8 @@ import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.sven.cardesk.R
+import com.sven.cardesk.account.LoginActivity
+import com.sven.cardesk.account.LoginStore
 import com.sven.cardesk.core.log.AnalyticsTracker
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
@@ -16,6 +19,8 @@ import com.sven.cardesk.data.DesktopPreferences
 import com.sven.cardesk.data.WindowAppSleepEvent
 import com.sven.cardesk.databinding.ActivityMainBinding
 import com.sven.cardesk.databinding.WindowAppBinding
+import com.sven.cardesk.dialog.AppDialogConfig
+import com.sven.cardesk.dialog.AppDialogManager
 import com.sven.cardesk.orderassistant.OrderAssistantEngine
 import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.utils.IconUtils
@@ -59,6 +64,15 @@ class WindowUiManager(
     private var pendingInitialRestore = false
     private var pendingLaunch: Pair<Int, AppInfo>? = null
     private var heightPopup: WindowHeightPopup? = null
+
+    /** 当前记录的登录状态；用于从登录页返回后恢复窗口或退出时关闭窗口。 */
+    private var loggedInState = false
+
+    /** 未登录时被拦截的启动请求；登录成功后自动继续打开。 */
+    private var pendingLoginLaunch: Pair<Int, AppInfo>? = null
+
+    /** 登录提示是否已点击“去登录”；避免弹窗 dismiss 时清掉待启动请求。 */
+    private var loginPromptConfirmed = false
 
     /** 当前虚拟屏实际使用的分辨率签名；从设置页返回后对比发现变化则刷新窗口。 */
     private var activeResolutionSignature = ""
@@ -123,6 +137,7 @@ class WindowUiManager(
 
         binderConnected = MySuperServerClient.isConnected()
         activeResolutionSignature = windowResolutionSignature()
+        loggedInState = LoginStore.isLoggedIn(activity)
         board.setBaseAspectRatio(windowResolutionAspect())
         restoringWindows = true
         board.setWindowHeightRatios(
@@ -135,7 +150,10 @@ class WindowUiManager(
             storedWindowPackages(),
             preferences.windowRatiosCustomized
         )
-        if (binderConnected) {
+        if (!loggedInState) {
+            pendingInitialRestore = false
+            AppLog.logI("WindowUiManager 未登录，跳过窗口应用自动恢复")
+        } else if (binderConnected) {
             restoreWindowApps()
         } else {
             // 先不打开窗口：等 MySuperServer Binder 到达后再恢复，
@@ -159,6 +177,7 @@ class WindowUiManager(
     }
 
     fun onResume() {
+        syncLoginWindowState()
         applyConfiguration()
         applyWindowResolutionChangeIfNeeded()
         registerOrderAssistantWindows()
@@ -179,6 +198,92 @@ class WindowUiManager(
         }
         MySuperServerClient.removeConnectionListener(binderListener)
         windowBindings.forEach { OrderAssistantEngine.unregisterWindow(it.appWindowHost) }
+    }
+
+    /** 未登录时提示并引导用户前往登录；返回 true 表示已登录。 */
+    fun requireLoginForWindow(): Boolean {
+        if (LoginStore.isLoggedIn(activity)) {
+            loggedInState = true
+            return true
+        }
+        AppLog.logI("WindowUiManager 未登录，拦截打开窗口")
+        showLoginRequiredDialog()
+        return false
+    }
+
+    private fun showLoginRequiredDialog() {
+        loginPromptConfirmed = false
+        AppDialogManager.showConfirm(
+            activity,
+            AppDialogConfig(
+                title = activity.getString(R.string.window_login_required_title),
+                message = activity.getString(R.string.window_login_required_message),
+                cancelText = activity.getString(R.string.window_login_required_cancel),
+                confirmText = activity.getString(R.string.window_login_required_login),
+                token = LOGIN_REQUIRED_DIALOG_TOKEN
+            ),
+            onCancel = {
+                if (!LoginStore.isLoggedIn(activity)) {
+                    pendingLoginLaunch = null
+                }
+            },
+            onConfirm = {
+                loginPromptConfirmed = true
+                AppLog.logI("WindowUiManager 引导用户前往登录页")
+                activity.startActivity(Intent(activity, LoginActivity::class.java))
+            },
+            onDismiss = {
+                if (!LoginStore.isLoggedIn(activity) && !loginPromptConfirmed) {
+                    // 用户取消或点击外部关闭弹窗时清理待启动请求；
+                    // 点击“去登录”后的 dismiss 不清，登录成功后还要继续打开应用。
+                    pendingLoginLaunch = null
+                }
+                loginPromptConfirmed = false
+            }
+        )
+    }
+
+    /** 从登录页 / 设置页返回后同步登录状态；已退出时关闭所有窗口应用。 */
+    private fun syncLoginWindowState() {
+        val loggedIn = LoginStore.isLoggedIn(activity)
+        if (loggedIn == loggedInState) {
+            if (!loggedIn) pendingLoginLaunch = null
+            return
+        }
+        loggedInState = loggedIn
+        if (loggedIn) {
+            AppLog.logI("WindowUiManager 登录成功，恢复窗口并继续待打开应用")
+            if (!LoginStore.isLoggedIn(activity)) {
+                pendingInitialRestore = false
+            } else if (MySuperServerClient.isConnected()) {
+                restoreWindowApps()
+            } else {
+                pendingInitialRestore = true
+            }
+        } else {
+            AppLog.logI("WindowUiManager 登录态失效，关闭所有窗口应用")
+            pendingLoginLaunch = null
+            pendingInitialRestore = false
+            cancelRestoreSequence()
+            windowBindings.forEach { window ->
+                if (window.appWindowHost.currentPackageName != null) {
+                    window.appWindowHost.clearApp()
+                }
+            }
+            refreshQuickLaunchForEmptyWindows()
+        }
+    }
+
+    private fun launchPendingLoginApp() {
+        val pending = pendingLoginLaunch ?: return
+        pendingLoginLaunch = null
+        if (!LoginStore.isLoggedIn(activity)) return
+        AppLog.logI(
+            "WindowUiManager 登录后继续打开待启动应用 " +
+                    "${pending.second.label}(${pending.second.packageName}) " +
+                    "窗口=${pending.first + 1}"
+        )
+        restoreHandler.post { launchAppToWindow(pending.first, pending.second) }
     }
 
     private fun windowResolutionSignature(): String =
@@ -451,9 +556,19 @@ class WindowUiManager(
     }
 
     fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
+        val windowIndex = index.coerceIn(0, board.windowCount - 1)
+        if (!LoginStore.isLoggedIn(activity)) {
+            pendingLoginLaunch = windowIndex to app
+            AppLog.logI(
+                "WindowUiManager 未登录，拦截打开窗口 ${app.packageName} " +
+                        "窗口=${windowIndex + 1}"
+            )
+            showLoginRequiredDialog()
+            return false
+        }
+        loggedInState = true
         // 用户手动选择应用时停止自动恢复，避免后台继续串行拉起旧窗口。
         cancelRestoreSequence()
-        val windowIndex = index.coerceIn(0, board.windowCount - 1)
         if (!MySuperServerClient.isConnected()) {
             pendingLaunch = windowIndex to app
             AppLog.logI(
@@ -597,6 +712,11 @@ class WindowUiManager(
      * 避免首次打开 APP 时多个窗口同时创建虚拟屏造成偶发失败。
      */
     private fun restoreWindowApps() {
+        if (!LoginStore.isLoggedIn(activity)) {
+            AppLog.logI("WindowUiManager 未登录，跳过恢复窗口应用")
+            pendingInitialRestore = false
+            return
+        }
         cancelRestoreSequence()
         val generation = restoreGeneration
         val pending = mutableListOf<Pair<Int, String>>()
@@ -623,7 +743,10 @@ class WindowUiManager(
             }
         }
 
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) {
+            launchPendingLoginApp()
+            return
+        }
         AppLog.logI(
             "WindowUiManager 依次恢复窗口：" +
                     pending.joinToString { "${it.first + 1}:${it.second}" }
@@ -639,6 +762,7 @@ class WindowUiManager(
         if (generation != restoreGeneration) return
         if (position >= pending.size) {
             pendingRestoreStep = null
+            launchPendingLoginApp()
             return
         }
         val window = windowBindings.getOrNull(pending[position].first)
@@ -846,6 +970,7 @@ class WindowUiManager(
     }
 
     private companion object {
+        const val LOGIN_REQUIRED_DIALOG_TOKEN = "window_login_required"
         /**
          * 单个窗口恢复等待上限；正常情况下由 onLaunchSettled 提前触发。
          * 该兜底时间大于启动 watchdog 的 12 秒，保证严格串行、不会重叠启动。

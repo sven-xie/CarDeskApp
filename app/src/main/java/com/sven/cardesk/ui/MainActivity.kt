@@ -568,7 +568,9 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     override suspend fun openApp(query: String): String {
         val app = resolveVoiceApp(query) ?: return "没有找到${query}应用"
         return withContext(Dispatchers.Main.immediate) {
-            if (windowUi.launchApp(app)) {
+            if (!windowUi.requireLoginForWindow()) {
+                "请先登录账号后再打开${app.label}"
+            } else if (windowUi.launchApp(app)) {
                 "正在打开${app.label}"
             } else {
                 "${app.label}已经在窗口中打开"

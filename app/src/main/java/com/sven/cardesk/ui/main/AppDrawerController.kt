@@ -104,6 +104,7 @@ class AppDrawerController(
     }
 
     fun showAllAppsPicker(index: Int) {
+        if (!windowUi.requireLoginForWindow()) return
         val windowIndex = index.coerceIn(0, windowUi.windowBindings.size - 1)
         AppLog.logI("AppDrawerController 打开应用选择器，目标窗口=${windowIndex + 1}")
         activity.lifecycleScope.launch {
