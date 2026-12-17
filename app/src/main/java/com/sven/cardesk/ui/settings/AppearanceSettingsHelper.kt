@@ -104,9 +104,34 @@ class AppearanceSettingsHelper(
         R.id.dpiOption600
     )
 
+    private var updatingResolutionUi = false
+
     private fun setupWindowResolution() {
         val binding = bindingProvider() ?: return
         updateWindowResolutionUi()
+        binding.windowResolutionGroup.addOnButtonCheckedListener { _, buttonId, checked ->
+            if (!checked || updatingResolutionUi) return@addOnButtonCheckedListener
+            val resolutionIndex = resolutionButtonIds.indexOf(buttonId)
+            if (resolutionIndex < 0) return@addOnButtonCheckedListener
+            val (width, height) = resolutionOptions[resolutionIndex]
+            val currentDpiIndex = dpiButtonIds.indexOf(binding.windowDpiGroup.checkedButtonId)
+            val currentDpi = dpiOptions.getOrNull(currentDpiIndex)
+            if (currentDpi == null ||
+                !DesktopPreferences.isWindowResolutionSupportedDpi(width, height, currentDpi)
+            ) {
+                val recommended = DesktopPreferences.recommendedWindowDpi(width, height)
+                val recommendedIndex = dpiOptions.indexOf(recommended)
+                if (recommendedIndex >= 0) {
+                    binding.windowDpiGroup.check(dpiButtonIds[recommendedIndex])
+                }
+            }
+            updateWindowResolutionOptionStates()
+            updateWindowResolutionPreview()
+        }
+        binding.windowDpiGroup.addOnButtonCheckedListener { _, _, checked ->
+            if (!checked || updatingResolutionUi) return@addOnButtonCheckedListener
+            updateWindowResolutionPreview()
+        }
         binding.windowResolutionApplyButton.setOnClickListener {
             applyWindowResolutionSelection()
         }
@@ -129,27 +154,69 @@ class AppearanceSettingsHelper(
 
     private fun updateWindowResolutionUi() {
         val binding = bindingProvider() ?: return
-        val width = preferences.windowResolutionWidth
-        val height = preferences.windowResolutionHeight
-        val dpi = preferences.windowResolutionDpi
+        updatingResolutionUi = true
+        try {
+            val width = preferences.windowResolutionWidth
+            val height = preferences.windowResolutionHeight
+            val dpi = preferences.windowResolutionDpi
+            val resolutionIndex = resolutionOptions.indexOfFirst {
+                it.first == width && it.second == height
+            }
+            val resolutionButton = resolutionButtonIds.getOrNull(resolutionIndex) ?: -1
+            if (resolutionButton != -1) {
+                binding.windowResolutionGroup.check(resolutionButton)
+            }
+            val dpiIndex = dpiOptions.indexOf(dpi)
+            val dpiButton = dpiButtonIds.getOrNull(dpiIndex) ?: -1
+            if (dpiButton != -1) {
+                binding.windowDpiGroup.check(dpiButton)
+            }
+            updateWindowResolutionOptionStates()
+            updateWindowResolutionPreview()
+        } finally {
+            updatingResolutionUi = false
+        }
+    }
+
+    private fun updateWindowResolutionOptionStates() {
+        val binding = bindingProvider() ?: return
+        val resolutionIndex = resolutionButtonIds.indexOf(
+            binding.windowResolutionGroup.checkedButtonId
+        )
+        val resolution = resolutionOptions.getOrNull(resolutionIndex) ?: return
+        val (width, height) = resolution
+        dpiButtonIds.forEachIndexed { index, buttonId ->
+            val dpi = dpiOptions[index]
+            val supported = DesktopPreferences.isWindowResolutionSupportedDpi(
+                width, height, dpi
+            )
+            val button = binding.root.findViewById<View>(buttonId)
+            button.isEnabled = supported
+            button.alpha = if (supported) 1f else 0.35f
+        }
+    }
+
+    private fun updateWindowResolutionPreview() {
+        val binding = bindingProvider() ?: return
+        val resolutionIndex = resolutionButtonIds.indexOf(
+            binding.windowResolutionGroup.checkedButtonId
+        )
+        val resolution = resolutionOptions.getOrNull(resolutionIndex)
+            ?: (preferences.windowResolutionWidth to preferences.windowResolutionHeight)
+        val dpiIndex = dpiButtonIds.indexOf(binding.windowDpiGroup.checkedButtonId)
+        val dpi = dpiOptions.getOrNull(dpiIndex) ?: preferences.windowResolutionDpi
+        val width = resolution.first
+        val height = resolution.second
+        val widthDp = (width * 160f / dpi).toInt()
+        val heightDp = (height * 160f / dpi).toInt()
         binding.windowResolutionSummary.text = activity.getString(
             R.string.settings_window_resolution_summary,
             width,
             height,
-            dpi
+            dpi,
+            widthDp,
+            heightDp
         )
-        val resolutionIndex = resolutionOptions.indexOfFirst {
-            it.first == width && it.second == height
-        }
-        val resolutionButton = resolutionButtonIds.getOrNull(resolutionIndex) ?: -1
-        if (resolutionButton != -1) {
-            binding.windowResolutionGroup.check(resolutionButton)
-        }
-        val dpiIndex = dpiOptions.indexOf(dpi)
-        val dpiButton = dpiButtonIds.getOrNull(dpiIndex) ?: -1
-        if (dpiButton != -1) {
-            binding.windowDpiGroup.check(dpiButton)
-        }
     }
 
     private fun applyWindowResolutionSelection() {

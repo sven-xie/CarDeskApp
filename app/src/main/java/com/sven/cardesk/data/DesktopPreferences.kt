@@ -101,17 +101,20 @@ class DesktopPreferences(context: Context) {
             .apply()
     }
 
-    /** 创建虚拟屏时使用的默认 DPI，仅允许五个主流档位。 */
+    /** 创建虚拟屏时使用的默认 DPI；不合理的分辨率 / DPI 组合回退到推荐值。 */
     var windowResolutionDpi: Int
         get() {
+            val resolution = currentResolutionOption()
             val stored = preferences.getInt(
                 KEY_WINDOW_RESOLUTION_DPI,
                 DEFAULT_WINDOW_RESOLUTION_DPI
             )
-            return if (stored in WINDOW_DPI_OPTIONS) {
+            return if (stored in WINDOW_DPI_OPTIONS &&
+                isWindowResolutionSupportedDpi(resolution[0], resolution[1], stored)
+            ) {
                 stored
             } else {
-                DEFAULT_WINDOW_RESOLUTION_DPI
+                recommendedWindowDpi(resolution[0], resolution[1])
             }
         }
         set(value) {
@@ -684,6 +687,29 @@ class DesktopPreferences(context: Context) {
             intArrayOf(1080, 1920)
         )
         val WINDOW_DPI_OPTIONS: IntArray = intArrayOf(400, 450, 500, 550, 600)
+
+        /** 当前分辨率下的推荐 DPI，使逻辑宽高保持在主流手机视口范围。 */
+        fun recommendedWindowDpi(width: Int, height: Int): Int = when {
+            width == 1272 && height == 2772 -> 500
+            width == 1080 && height == 2400 -> 450
+            width == 1080 && height == 1920 -> 450
+            else -> DEFAULT_WINDOW_RESOLUTION_DPI
+        }
+
+        /**
+         * 校验分辨率 + DPI 组合是否适合作为主流手机窗口视口。
+         *
+         * 虚拟屏里的 APP 看到的逻辑尺寸 = 像素宽高 × 160 / DPI。
+         * 很多页面按 360dp 作为最小设计宽度（例如滴滴接单页），
+         * 逻辑宽度小于 360dp 会出现右侧卡片 / 文本被截断；
+         * 高度低于 600dp 或宽度超过 480dp 也会让固定尺寸页面显示异常。
+         */
+        fun isWindowResolutionSupportedDpi(width: Int, height: Int, dpi: Int): Boolean {
+            if (width <= 0 || height <= 0 || dpi <= 0) return false
+            val widthDp = width * 160f / dpi
+            val heightDp = height * 160f / dpi
+            return widthDp in 360f..480f && heightDp in 600f..1100f
+        }
         private const val KEY_BACKGROUND_URI = "background_uri"
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"

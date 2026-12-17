@@ -329,6 +329,14 @@ class AppLaunchCoordinator(
             launchRequestedApp()
             return
         }
+        // 新窗口 / 重建窗口时目标 APP 的旧进程可能仍在后台存活，并缓存了之前
+        // 虚拟屏或平板主屏的 DisplayMetrics / dp 逻辑尺寸（React Native、Flutter、
+        // WebView 等尤其明显）。先强制停止旧进程，保证新进程按当前虚拟屏分辨率
+        // 与 DPI 重新初始化，避免页面按旧尺寸排版被截断。
+        if (UserServiceClient.forceStopPackage(context, packageName)) {
+            AppLog.logI("AppWindowHostView 启动前强制停止旧进程 $packageName " +
+                    "displayId=${display.virtualDisplayDisplayId}")
+        }
         if (display.virtualDisplayDisplayId > 0) {
             stopCurrentApp()
             display.releaseVirtualDisplay()
@@ -511,6 +519,16 @@ class AppLaunchCoordinator(
 
     private fun stopCurrentApp() {
         val packageName = currentPackage ?: requestedPackage ?: return
+        // 普通安装的 APP 进程没有 FORCE_STOP_PACKAGES 权限，之前反射调用会静默失败，
+        // 导致切换分辨率 / DPI 后目标 APP 进程仍存活并缓存旧的 DisplayMetrics /
+        // React Native 逻辑尺寸，重新打开页面时宽高仍是旧值而被截断。
+        // 这里优先交给已连接的 UserService（shell / root / 系统签名进程）强制停止；
+        // 失败时再保留原 APP 进程反射兜底。
+        val stoppedByService = UserServiceClient.forceStopPackage(context, packageName)
+        if (stoppedByService) {
+            AppLog.logI("AppWindowHostView 已通过 UserService 强制停止 $packageName")
+            return
+        }
         val manager = context.getSystemService(ActivityManager::class.java) ?: return
         runCatching {
             manager.javaClass.methods.firstOrNull { method ->

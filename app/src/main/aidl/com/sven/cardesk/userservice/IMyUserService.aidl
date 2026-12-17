@@ -126,4 +126,13 @@ interface IMyUserService {
      * BLUETOOTH_PRIVILEGED / BLUETOOTH_CONNECT 权限）。
      */
     boolean setBluetoothEnabled(in boolean enable) = 20;
+
+    /**
+     * 在 SuperServer / shell / root 进程强制停止目标 APP 进程。
+     *
+     * 分辨率 / DPI 切换后必须真正结束目标 APP 进程，清掉 React Native / Flutter /
+     * WebView 等缓存了旧 DisplayMetrics / 逻辑 dp 尺寸的进程状态，否则重新启动
+     * Activity 仍沿用旧视口尺寸导致页面被截断。
+     */
+    boolean forceStopPackage(in String packageName) = 21;
 }

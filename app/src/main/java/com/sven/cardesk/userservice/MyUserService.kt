@@ -19,6 +19,7 @@ import android.view.Surface
 import androidx.annotation.RequiresApi
 import com.sven.cardesk.appservice.IMyAppService
 import com.sven.cardesk.core.system.AppClipboard
+import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.privileged.InProcessInputHelper
 import com.sven.cardesk.privileged.InProcessSystem
 import com.sven.cardesk.privileged.SystemPrivilege
@@ -48,7 +49,7 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 17
+        const val SERVICE_IMPL_VERSION = 18
 
         const val TASK_QUERY_MAX = 30
 
@@ -607,6 +608,43 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             "$TAG setBluetoothEnabled enable=$enable result=$result uid=${Process.myUid()}"
         )
         return result
+    }
+
+    override fun forceStopPackage(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService forceStopPackage pkg=$packageName uid=${Process.myUid()} " +
+                    "targetUserId=$targetUserId"
+        )
+        var stopped = false
+        val serviceContext = context
+        if (serviceContext != null) {
+            stopped = runCatching {
+                HiddenApiAccess.allow()
+                val manager = serviceContext.getSystemService(Context.ACTIVITY_SERVICE)
+                        as? android.app.ActivityManager ?: return@runCatching false
+                val method = manager.javaClass.getMethod(
+                    "forceStopPackage",
+                    String::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                method.invoke(manager, packageName, targetUserId)
+                true
+            }.onFailure {
+                UserMyLogUtils.logW(
+                    TAG + " forceStopPackage reflect failed pkg=$packageName: ${it.message}"
+                )
+            }.getOrDefault(false)
+        }
+        if (!stopped) {
+            val command = "am force-stop --user $targetUserId ${shellQuote(packageName)}"
+            val result = execShell(command)
+            UserMyLogUtils.logI("$TAG forceStopPackage shell result=$result")
+            stopped = !result.startsWith("failed:")
+        }
+        UserMyLogUtils.logI("$TAG forceStopPackage pkg=$packageName stopped=$stopped")
+        return stopped
     }
 
     override fun destroy() {

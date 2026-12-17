@@ -32,6 +32,7 @@ import com.sven.cardesk.widget.WindowRenderMapping
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -146,7 +147,7 @@ class WindowDisplayController(
             val density = if (virtualDisplayDensity > 0) {
                 virtualDisplayDensity
             } else {
-                preferences.windowResolutionDpi
+                context.resources.displayMetrics.densityDpi.coerceAtLeast(160)
             }
             return 8f * density / 160f
         }
@@ -270,14 +271,36 @@ class WindowDisplayController(
     // ------------------------------------------------------------------ 尺寸计算
 
     /**
-     * 创建虚拟屏时使用的分辨率与 DPI。
+     * 将设置页选择的分辨率 / DPI 换算成虚拟屏实际使用的像素尺寸与密度。
      *
-     * <p>由设置页“外观 → 窗口分辨率”配置，默认 1080×2400 / 450dpi。
-     * 虚拟屏按该固定分辨率创建，窗口拖动 / 高度调节只改变 GL 的 contain 映射，
-     * 不再覆盖虚拟屏分辨率；修改设置后由 WindowUiManager 重建窗口生效。</p>
+     * <p>APP 的逻辑视口由 `配置宽高 × 160 / 配置DPI` 决定；但 React Native 等
+     * 框架会混用平板系统密度与虚拟屏像素尺寸，若虚拟屏 densityDpi 与平板
+     * 系统密度不一致（例如平板 320dpi、虚拟屏 450dpi），RN 根视图会被放大
+     * `450/320` 倍导致页面右侧被截断。这里保持目标逻辑 dp 不变，把虚拟屏密度
+     * 统一为系统密度，并按比例换算像素宽高：例如 1080×2400@450（384×853dp）
+     * 在 320dpi 平板上创建为 768×1707@320。</p>
+     *
+     * @return IntArray [actualWidthPx, actualHeightPx, actualDensityDpi]
      */
-    private fun configuredDisplaySize(): Pair<Int, Int> =
-        preferences.windowResolutionWidth to preferences.windowResolutionHeight
+    private fun normalizedDisplaySpec(): IntArray {
+        val configWidth = preferences.windowResolutionWidth
+        val configHeight = preferences.windowResolutionHeight
+        val configDpi = preferences.windowResolutionDpi
+        val systemDpi = context.resources.displayMetrics.densityDpi
+            .coerceAtLeast(160)
+        val widthDp = configWidth * 160f / configDpi
+        val widthPx = (widthDp * systemDpi / 160f).roundToInt().coerceAtLeast(8)
+        val heightPx = (widthPx.toFloat() * configHeight / configWidth)
+            .roundToInt()
+            .coerceAtLeast(8)
+        return intArrayOf(widthPx, heightPx, systemDpi)
+    }
+
+    /** 创建虚拟屏时使用的实际像素宽高与系统统一密度。 */
+    private fun configuredDisplaySize(): Pair<Int, Int> {
+        val spec = normalizedDisplaySpec()
+        return spec[0] to spec[1]
+    }
 
     /** NewDisplayCapture.prepare()/start() 一次计算得到的显示几何。 */
     private data class DisplayGeometry(
@@ -585,11 +608,13 @@ class WindowDisplayController(
         // 虚拟屏分辨率与 DPI 来自设置页“外观 → 窗口分辨率”。
         // 新建虚拟屏 rotation=0，physicalSize 与 displaySize 相同；
         // 窗口尺寸只影响 GL contain 映射，不改变 APP 视口分辨率。
-        val (logicalWidth, logicalHeight) = configuredDisplaySize()
+        val spec = normalizedDisplaySpec()
+        val logicalWidth = spec[0]
+        val logicalHeight = spec[1]
         if (logicalWidth <= 0 || logicalHeight <= 0) return
         val geometry = buildDisplayGeometry(logicalWidth, logicalHeight, 0)
         applyDisplayGeometry(geometry)
-        virtualDisplayDensity = preferences.windowResolutionDpi
+        virtualDisplayDensity = spec[2]
         createdHostWidth = outputWidth
         createdHostHeight = outputHeight
         lastDisplayResizeAt = SystemClock.elapsedRealtime()
@@ -756,7 +781,8 @@ class WindowDisplayController(
                     "rotation=$displayRotation transform=$displayTransform " +
                     "configured=${preferences.windowResolutionWidth}x" +
                     "${preferences.windowResolutionHeight}" +
-                    "@${preferences.windowResolutionDpi}"
+                    "@${preferences.windowResolutionDpi} " +
+                    "systemDpi=${context.resources.displayMetrics.densityDpi}"
         )
         scheduleDisplayOrientationCheck()
         callbacks.onDisplayCreated(createdDisplayId, width, height)
@@ -1161,7 +1187,8 @@ class WindowDisplayController(
         val oldRotation = displayRotation
         val geometry = buildDisplayGeometry(widthPixels, heightPixels, rotation)
         applyDisplayGeometry(geometry)
-        virtualDisplayDensity = preferences.windowResolutionDpi
+        virtualDisplayDensity = context.resources.displayMetrics.densityDpi
+            .coerceAtLeast(160)
         val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
         val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
         if (outputWidth > 0 && outputHeight > 0) {

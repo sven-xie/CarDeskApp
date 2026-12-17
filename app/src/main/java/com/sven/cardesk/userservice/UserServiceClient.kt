@@ -23,7 +23,7 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 9
+    private const val USER_SERVICE_VERSION = 10
 
     private val lock = Any()
 
@@ -296,6 +296,21 @@ object UserServiceClient {
         return runCatching { userService.setBluetoothEnabled(enable) }
             .onFailure { AppLog.logW("$TAG setBluetoothEnabled error: ${it.message}") }
             .getOrDefault(false)
+    }
+
+    /**
+     * 强制停止目标 APP 进程（在 SuperServer / system / root 身份下执行）。
+     *
+     * <p>使用已缓存的 UserService，不触发绑定 / 冷启动，避免主线程阻塞。</p>
+     */
+    fun forceStopPackage(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank() || packageName == context.packageName) return false
+        val userService = get() ?: return false
+        return runCatching {
+            userService.forceStopPackage(packageName)
+        }.onFailure {
+            AppLog.logW("$TAG forceStopPackage error pkg=$packageName: ${it.message}")
+        }.getOrDefault(false)
     }
 
     /** 销毁 UserService 并清空缓存。 */

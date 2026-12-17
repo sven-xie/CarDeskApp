@@ -40,6 +40,11 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 系统签名 / priv-app 形态下用于在分辨率切换时强制停止目标 APP 进程，
+         清掉其缓存的旧 DisplayMetrics；普通安装无此权限时由 UserService 代执行。 -->
+    <uses-permission
+        android:name="android.permission.FORCE_STOP_PACKAGES"
+        tools:ignore="ProtectedPermissions" />
 
     <!--
       特权 / 系统签名级权限（INJECT_EVENTS、ADD_TRUSTED_DISPLAY、WRITE_SECURE_SETTINGS、
