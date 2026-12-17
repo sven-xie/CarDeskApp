@@ -678,11 +678,11 @@ class DesktopPreferences(context: Context) {
         private const val KEY_WINDOW_RESOLUTION_WIDTH = "window_resolution_width"
         private const val KEY_WINDOW_RESOLUTION_HEIGHT = "window_resolution_height"
         private const val KEY_WINDOW_RESOLUTION_DPI = "window_resolution_dpi"
-        const val DEFAULT_WINDOW_RESOLUTION_WIDTH = 1272
-        const val DEFAULT_WINDOW_RESOLUTION_HEIGHT = 2772
+        const val DEFAULT_WINDOW_RESOLUTION_WIDTH = 1080
+        const val DEFAULT_WINDOW_RESOLUTION_HEIGHT = 2400
         const val DEFAULT_WINDOW_RESOLUTION_DPI = 500
         val WINDOW_RESOLUTION_OPTIONS: Array<IntArray> = arrayOf(
-            intArrayOf(1272, 2772),
+            intArrayOf(1272, 2768),
             intArrayOf(1080, 2400),
             intArrayOf(1080, 1920)
         )
@@ -690,7 +690,7 @@ class DesktopPreferences(context: Context) {
 
         /** 当前分辨率下的推荐 DPI，使逻辑宽高保持在主流手机视口范围。 */
         fun recommendedWindowDpi(width: Int, height: Int): Int = when {
-            width == 1272 && height == 2772 -> 500
+            width == 1272 && height == 2768 -> 500
             width == 1080 && height == 2400 -> 450
             width == 1080 && height == 1920 -> 450
             else -> DEFAULT_WINDOW_RESOLUTION_DPI
@@ -710,6 +710,7 @@ class DesktopPreferences(context: Context) {
             val heightDp = height * 160f / dpi
             return widthDp in 360f..480f && heightDp in 600f..1100f
         }
+
         private const val KEY_BACKGROUND_URI = "background_uri"
         private const val KEY_BACKGROUND_TYPE = "background_type"
         private const val KEY_CARD_RATIOS = "card_ratios"
@@ -786,6 +787,7 @@ class DesktopPreferences(context: Context) {
         const val MIN_BOTTOM_BAR_WIDTH = 50
         const val MAX_BOTTOM_BAR_WIDTH = 70
         const val DEFAULT_BOTTOM_BAR_WIDTH = 60
+
         /** 色板默认项：实际渲染时映射为各组默认颜色。 */
         const val COLOR_DEFAULT = Int.MIN_VALUE
 
