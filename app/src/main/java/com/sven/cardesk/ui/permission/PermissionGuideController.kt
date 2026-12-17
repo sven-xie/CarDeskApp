@@ -551,7 +551,7 @@ class PermissionGuideController(
             onCancel = {
                 ToastUtils.show(
                     activity,
-                    "登录路径：首页右下角设置 - 设置页面 - 账号",
+                    "登录路径：首页左下角【车小伴】图标 - 设置页面 - 账号",
                     durationMs = 5000
                 );
             },
