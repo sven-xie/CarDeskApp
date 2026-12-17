@@ -247,12 +247,27 @@ class WindowUiManager(
             "WindowUiManager 收到窗口应用休眠通知 " +
                     "package=${event.packageName} displayId=${event.displayId}"
         )
+        // 只接受仍与当前窗口 displayId + 包名匹配的休眠通知；窗口重启 / 切换后
+        // 旧 display 的延迟通知直接丢弃，避免新窗口误弹“强制休眠”提示。
         val target = windowBindings.firstOrNull {
-            event.displayId > 0 && it.appWindowHost.orderDisplayId == event.displayId
-        } ?: windowBindings.firstOrNull {
-            it.appWindowHost.currentPackageName == event.packageName
+            event.displayId > 0 &&
+                    it.appWindowHost.orderDisplayId == event.displayId &&
+                    it.appWindowHost.currentPackageName == event.packageName
+        } ?: if (event.displayId <= 0) {
+            windowBindings.firstOrNull {
+                it.appWindowHost.currentPackageName == event.packageName
+            }
+        } else {
+            null
         }
-        target?.appWindowHost?.showAppSleepingPrompt(event.packageName)
+        if (target == null) {
+            AppLog.logI(
+                "WindowUiManager 忽略过期休眠通知 package=${event.packageName} " +
+                        "displayId=${event.displayId}"
+            )
+            return
+        }
+        target.appWindowHost.showAppSleepingPrompt(event.packageName)
     }
 
     private fun onBinderDisconnected() {

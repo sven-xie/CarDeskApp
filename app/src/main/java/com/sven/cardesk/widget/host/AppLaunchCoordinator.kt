@@ -519,6 +519,12 @@ class AppLaunchCoordinator(
 
     private fun stopCurrentApp() {
         val packageName = currentPackage ?: requestedPackage ?: return
+        // 主动停止前先注销窗口应用进程监听，避免 force-stop 触发进程死亡回调后
+        // 把这次“正常重启 / 切换应用”误判成系统强制休眠推送给 APP。
+        val activeDisplayId = display.virtualDisplayDisplayId
+        if (activeDisplayId > 0) {
+            UserServiceClient.unregisterWindowApp(activeDisplayId)
+        }
         // 普通安装的 APP 进程没有 FORCE_STOP_PACKAGES 权限，之前反射调用会静默失败，
         // 导致切换分辨率 / DPI 后目标 APP 进程仍存活并缓存旧的 DisplayMetrics /
         // React Native 逻辑尺寸，重新打开页面时宽高仍是旧值而被截断。

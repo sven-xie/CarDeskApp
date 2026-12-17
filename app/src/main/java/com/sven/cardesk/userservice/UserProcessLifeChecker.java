@@ -198,6 +198,10 @@ public final class UserProcessLifeChecker {
                 UserMyLogUtils.logW(TAG + " registerWindowApp getPackageUid error: " + throwable);
             }
         }
+        WindowApp old = sWindowApps.remove(displayId);
+        if (old != null && sHandler != null) {
+            sHandler.removeCallbacks(old.checkLiveRunnable);
+        }
         WindowApp info = new WindowApp(packageName, displayId, uid);
         info.setCheckLiveRunnable(new Runnable() {
             @Override
@@ -219,6 +223,12 @@ public final class UserProcessLifeChecker {
         WindowApp removed = sWindowApps.remove(displayId);
         sSleepNotified.remove(displayId);
         if (removed != null) {
+            // 取消尚未触发的“窗口休眠”延迟通知：窗口主动重启 / 切换应用时会先
+            // 强制停止目标 APP 进程，进程死亡回调已经排队，但不能再误报休眠。
+            Handler handler = sHandler;
+            if (handler != null) {
+                handler.removeCallbacks(removed.checkLiveRunnable);
+            }
             UserMyLogUtils.logI(TAG + " unregisterWindowApp package=" + removed.packageName
                     + " displayId=" + displayId);
         }
@@ -485,6 +495,23 @@ public final class UserProcessLifeChecker {
     }
 
     private static void notifyWindowAppSleeping(WindowApp info) {
+        // 窗口已经注销 / 被新的 WindowApp 替换（主动重启、切换应用、分辨率刷新）
+        // 时，旧的延迟休眠通知必须丢弃，避免新窗口弹出“长时间未使用，已强制休眠”。
+        WindowApp current = sWindowApps.get(info.displayId);
+        if (current != info) {
+            UserMyLogUtils.logI(TAG + " notifyWindowAppSleeping skip stale package="
+                    + info.packageName + " displayId=" + info.displayId);
+            return;
+        }
+        // 进程已经重新拉起时也不要误报休眠。
+        if (info.uid > 0) {
+            Set<Integer> pids = sUidPids.get(info.uid);
+            if (pids != null && !pids.isEmpty()) {
+                UserMyLogUtils.logI(TAG + " notifyWindowAppSleeping skip alive package="
+                        + info.packageName + " displayId=" + info.displayId);
+                return;
+            }
+        }
         if (!sSleepNotified.add(info.displayId)) {
             return;
         }
