@@ -36,7 +36,7 @@ public final class SuperServerKeepAlive {
             if (nm != null) {
                 NotificationChannel channel = new NotificationChannel(
                         CHANNEL_ID,
-                        "车小伴系统服务",
+                        "车小伴服务",
                         NotificationManager.IMPORTANCE_HIGH
                 );
                 channel.setDescription("保持 车小伴 系统服务后台常驻");

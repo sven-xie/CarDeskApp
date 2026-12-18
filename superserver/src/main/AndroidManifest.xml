@@ -136,7 +136,7 @@
     <application
         android:name=".SuperServerApplication"
         android:allowBackup="false"
-        android:label="车小伴服务"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:largeHeap="true"
         android:roundIcon="@mipmap/ic_launcher"
