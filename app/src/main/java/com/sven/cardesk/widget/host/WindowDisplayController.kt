@@ -44,11 +44,12 @@ import kotlin.math.sqrt
  * 处理，通过 [Callbacks] 回调给上层。</p>
  *
  * <p>显示链路对齐 CarPhoneExtention `NewDisplayCapture.prepare()/start()`：
- * 输入（虚拟屏）以市场主流手机高度 2400 / 450dpi 为基准，宽度按窗口宽高比
- * 计算（默认 0.45 → 1080×2400），不读取平板本机的宽高 / dpi；`VideoFilter` +
- * `AffineMatrix` 计算 `physicalSize / videoSize / displayTransform`，GL 渲染器
- * 先按 displayTransform 处理显示旋转，再等比 contain 映射到实际窗口。窗口
- * 宽度变化会重新计算并 resize 输入画面，字号物理尺寸保持稳定（见 agent.md v2.55）。</p>
+ * 虚拟屏基准分辨率 / 密度来自设置页“窗口分辨率”，按系统密度换算为实际像素，
+ * 高度保持基准不变、宽度按窗口卡片宽高比计算；窗口宽高比变化时调用
+ * `VirtualDisplay.resize()` 让 APP 按新视口重新布局并完整铺满窗口，不拉伸 /
+ * 裁剪画面。`VideoFilter` + `AffineMatrix` 计算 `physicalSize / videoSize /
+ * displayTransform`，GL 渲染器先按 displayTransform 处理显示旋转，再 contain
+ * 映射到实际窗口（比例一致时画面完整铺满整个窗口）。</p>
  */
 class WindowDisplayController(
     private val context: Context,
@@ -296,10 +297,35 @@ class WindowDisplayController(
         return intArrayOf(widthPx, heightPx, systemDpi)
     }
 
-    /** 创建虚拟屏时使用的实际像素宽高与系统统一密度。 */
-    private fun configuredDisplaySize(): Pair<Int, Int> {
+    /**
+     * 按当前窗口卡片宽高比计算虚拟屏实际像素尺寸与密度。
+     *
+     * <p>配置的分辨率 / DPI 决定虚拟屏的基准高度与逻辑视口尺寸：默认窗口比例下
+     * 得到设置页选择的配置比例；用户拖动窗口改变宽高比后保持高度与密度不变，
+     * 只按窗口比例重新计算宽度，让虚拟屏、APP 视口与窗口卡片比例一致，APP
+     * 重新布局后可以完整铺满整个窗口，不需要拉伸或裁剪画面。</p>
+     *
+     * @return IntArray [actualWidthPx, actualHeightPx, densityDpi]，宽高为虚拟屏
+     *         自然方向（未旋转）的像素尺寸。
+     */
+    private fun resolveDisplaySpecForWindow(outputWidth: Int, outputHeight: Int): IntArray {
         val spec = normalizedDisplaySpec()
-        return spec[0] to spec[1]
+        val baseWidth = spec[0]
+        val baseHeight = spec[1]
+        val density = spec[2]
+        if (outputWidth <= 0 || outputHeight <= 0) return spec
+        val shortSide = minOf(outputWidth, outputHeight).toFloat()
+        val longSide = maxOf(outputWidth, outputHeight).toFloat()
+        if (shortSide <= 0f || longSide <= 0f) return spec
+        val aspect = (shortSide / longSide).coerceIn(0.2f, 0.99f)
+        val targetWidth = (baseHeight * aspect).roundToInt().coerceAtLeast(8)
+        // 与配置宽度只差取整级像素时沿用配置宽度，避免默认窗口因像素取整反复 resize。
+        val width = if (abs(targetWidth - baseWidth) <= DISPLAY_RESIZE_TOLERANCE_PX) {
+            baseWidth
+        } else {
+            targetWidth
+        }
+        return intArrayOf(width, baseHeight, density)
     }
 
     /** NewDisplayCapture.prepare()/start() 一次计算得到的显示几何。 */
@@ -605,10 +631,9 @@ class WindowDisplayController(
         val outputWidth = if (hostWidth > 0) hostWidth else hostView.width
         val outputHeight = if (hostHeight > 0) hostHeight else hostView.height
         if (outputWidth <= 0 || outputHeight <= 0) return
-        // 虚拟屏分辨率与 DPI 来自设置页“外观 → 窗口分辨率”。
-        // 新建虚拟屏 rotation=0，physicalSize 与 displaySize 相同；
-        // 窗口尺寸只影响 GL contain 映射，不改变 APP 视口分辨率。
-        val spec = normalizedDisplaySpec()
+        // 虚拟屏分辨率与 DPI 来自设置页“外观 → 窗口分辨率”，并按当前窗口卡片
+        // 宽高比计算宽度，使 APP 视口与窗口比例一致、完整铺满窗口。
+        val spec = resolveDisplaySpecForWindow(outputWidth, outputHeight)
         val logicalWidth = spec[0]
         val logicalHeight = spec[1]
         if (logicalWidth <= 0 || logicalHeight <= 0) return
@@ -789,28 +814,106 @@ class WindowDisplayController(
     }
 
     /**
-     * 窗口尺寸 / 宽高比变化：虚拟屏分辨率由设置项固定，这里只更新
-     * TextureView buffer 与 GL contain 映射，不调用 VirtualDisplay.resize。
-     * 这样窗口拖动 / 高度调节不会改变 APP 视口，也不会触发目标应用重排。
+     * 窗口尺寸 / 宽高比变化：保持配置高度与密度不变，按窗口卡片宽高比重新计算
+     * 虚拟屏宽度；宽高比变化时调用 VirtualDisplay.resize 让 APP 按新视口重新
+     * 布局并完整铺满窗口，仅整体等比缩放（如窗口高度比例调节、状态栏高度变化）
+     * 时只更新 TextureView buffer 与 GL contain 映射。
      */
     fun resizeVirtualDisplay(width: Int, height: Int) {
         if (isResizeDeferred || width <= 0 || height <= 0) return
         val displayId = virtualDisplayDisplayId
         if (displayId <= 0) return
+        val spec = resolveDisplaySpecForWindow(width, height)
+        val targetNativeWidth = spec[0]
+        val targetNativeHeight = spec[1]
+        val targetDensity = spec[2]
+        if (targetNativeWidth <= 0 || targetNativeHeight <= 0) return
         if (physicalWidth <= 0 || contentWidth <= 0) {
-            val (logicalWidth, logicalHeight) = configuredDisplaySize()
-            if (logicalWidth <= 0 || logicalHeight <= 0) return
+            val logicalWidth = if (displayRotation % 2 == 0) {
+                targetNativeWidth
+            } else {
+                targetNativeHeight
+            }
+            val logicalHeight = if (displayRotation % 2 == 0) {
+                targetNativeHeight
+            } else {
+                targetNativeWidth
+            }
             val geometry = buildDisplayGeometry(
                 logicalWidth, logicalHeight, displayRotation
             )
             applyDisplayGeometry(geometry)
         }
+        val currentNativeWidth = if (displayRotation % 2 == 0) {
+            displayWidth
+        } else {
+            displayHeight
+        }
+        val currentNativeHeight = if (displayRotation % 2 == 0) {
+            displayHeight
+        } else {
+            displayWidth
+        }
+        val nativeWidthChanged =
+            abs(targetNativeWidth - currentNativeWidth) > DISPLAY_RESIZE_TOLERANCE_PX
+        val nativeHeightChanged =
+            abs(targetNativeHeight - currentNativeHeight) > DISPLAY_RESIZE_TOLERANCE_PX
+        val aspectChanged = nativeWidthChanged || nativeHeightChanged
+        if (aspectChanged) {
+            val oldWidth = displayWidth
+            val oldHeight = displayHeight
+            val oldRotation = displayRotation
+            val targetLogicalWidth = if (displayRotation % 2 == 0) {
+                targetNativeWidth
+            } else {
+                targetNativeHeight
+            }
+            val targetLogicalHeight = if (displayRotation % 2 == 0) {
+                targetNativeHeight
+            } else {
+                targetNativeWidth
+            }
+            // 与 NewDisplayCapture 一致：resize 传自然方向尺寸；随后由
+            // checkDisplayOrientation() 读取实际 rotation 并校准显示几何。
+            val geometry = buildDisplayGeometry(
+                targetLogicalWidth, targetLogicalHeight, oldRotation
+            )
+            applyDisplayGeometry(geometry)
+            virtualDisplayDensity = targetDensity
+            lastDisplayResizeAt = SystemClock.elapsedRealtime()
+            UserServiceClient.resizeVirtualDisplay(
+                displayId,
+                targetNativeWidth,
+                targetNativeHeight,
+                targetDensity
+            )
+            callbacks.onDisplayResized(
+                displayId,
+                targetLogicalWidth,
+                targetLogicalHeight
+            )
+            notifyDisplaySizeChanged(
+                oldWidth,
+                oldHeight,
+                targetLogicalWidth,
+                targetLogicalHeight
+            )
+            scheduleDisplayOrientationCheck(RESIZE_SETTLE_MS)
+            AppLog.logI(
+                "AppWindowHostView 虚拟屏按窗口比例调整 ${oldWidth}x$oldHeight -> " +
+                        "${targetLogicalWidth}x$targetLogicalHeight " +
+                        "window=${width}x$height " +
+                        "native=${currentNativeWidth}x$currentNativeHeight -> " +
+                        "${targetNativeWidth}x$targetNativeHeight " +
+                        "dpi=$targetDensity displayId=$displayId"
+            )
+        }
         updateSurfaceBufferSize()
         renderer?.resize(buildRenderMapping(width, height))
         AppLog.logI(
             "AppWindowHostView 窗口尺寸变化窗口=${width}x$height " +
-                    "displayId=$displayId 虚拟屏保持=${displayWidth}x$displayHeight " +
-                    "dpi=$virtualDisplayDensity"
+                    "displayId=$displayId 虚拟屏=${displayWidth}x$displayHeight " +
+                    "dpi=$virtualDisplayDensity aspectChanged=$aspectChanged"
         )
     }
 
@@ -839,7 +942,9 @@ class WindowDisplayController(
         if (physicalWidth <= 0 || physicalHeight <= 0 ||
             contentWidth <= 0 || contentHeight <= 0
         ) {
-            val (logicalWidth, logicalHeight) = configuredDisplaySize()
+            val spec = resolveDisplaySpecForWindow(outputWidth, outputHeight)
+            val logicalWidth = if (displayRotation % 2 == 0) spec[0] else spec[1]
+            val logicalHeight = if (displayRotation % 2 == 0) spec[1] else spec[0]
             if (logicalWidth > 0 && logicalHeight > 0) {
                 applyDisplayGeometry(
                     buildDisplayGeometry(logicalWidth, logicalHeight, displayRotation)
@@ -1246,7 +1351,7 @@ class WindowDisplayController(
         const val RESIZE_SETTLE_MS = 250L
 
         /** 虚拟屏尺寸变化小于该像素数时视为取整抖动，不触发 VirtualDisplay.resize。 */
-        const val DISPLAY_RESIZE_TOLERANCE_PX = 4
+        const val DISPLAY_RESIZE_TOLERANCE_PX = 2
 
         /** 相对容差：高度调节时窗口比例取整可能漂移不到 1%，不触发虚拟屏 resize。 */
         const val DISPLAY_RESIZE_TOLERANCE_RATIO = 0.015f

@@ -234,6 +234,12 @@ class WindowGlRenderer : OrderWindowRenderer {
             }
             if (inputChanged || outputChanged) {
                 recreateWindowSurface()
+                // 窗口尺寸 / 宽高比变化后，静态页面不一定马上有新帧到达；
+                // 用最近一帧纹理按新映射主动重绘一次，保证窗口画面立即刷新
+                // 并铺满新的窗口尺寸，而不是停留在旧尺寸画面或等待下一帧。
+                if (hasFrame) {
+                    renderFrame()
+                }
             }
         }
     }
