@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 import com.sven.cardesk.widget.WindowLayoutSpec
+import kotlin.math.abs
 
 class DesktopPreferences(context: Context) {
 
@@ -164,6 +165,35 @@ class DesktopPreferences(context: Context) {
             val normalized = normalize(value, value.size)
             preferences.edit()
                 .putString(KEY_CARD_RATIOS, normalized.joinToString(","))
+                .apply()
+        }
+
+    /**
+     * [cardRatios] 对应的窗口板横屏可用高度（px）。
+     *
+     * <p>窗口宽度比例以“可用宽度 × 高度比例”为基准，窗口实际宽高比还取决于
+     * 窗口板可用高度。记录该基准高度后，状态栏高度调整导致窗口板高度变化时可以
+     * 等比换算出新的宽度比例，避免窗口变矮而宽度不变产生上下黑边。</p>
+     */
+    var cardRatiosReferenceHeight: Int
+        get() = preferences.getInt(KEY_CARD_RATIOS_REFERENCE_HEIGHT, 0).coerceAtLeast(0)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_CARD_RATIOS_REFERENCE_HEIGHT, value.coerceAtLeast(0))
+                .apply()
+        }
+
+    /**
+     * [cardRatiosReferenceHeight] 对应的布局数据版本。
+     *
+     * <p>旧版本没有记录基准高度 / 旧比例可能与当前窗口板高度不匹配，版本低于
+     * [CARD_RATIOS_LAYOUT_VERSION] 时忽略旧基准高度并在首次布局重新校准 / 迁移。</p>
+     */
+    var cardRatiosLayoutVersion: Int
+        get() = preferences.getInt(KEY_CARD_RATIOS_LAYOUT_VERSION, 0)
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_CARD_RATIOS_LAYOUT_VERSION, value)
                 .apply()
         }
 
@@ -611,6 +641,33 @@ class DesktopPreferences(context: Context) {
         editor.apply()
     }
 
+    /** 窗口板可用高度变化时，按同一比例换算所有按 APP 缓存的宽度比例。 */
+    fun scaleWindowWidthRatios(factor: Float) {
+        if (!factor.isFinite() || factor <= 0f || abs(factor - 1f) < 0.0001f) return
+        val editor = preferences.edit()
+        var changed = false
+        preferences.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_WINDOW_WIDTH_RATIO_PREFIX) && value is Float && value > 0f) {
+                editor.putFloat(key, (value * factor).coerceAtLeast(0.02f))
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    /** 清空按 APP 缓存的窗口宽度比例，用于旧版本数据迁移 / 分辨率重新配置。 */
+    fun clearWindowWidthRatios() {
+        val editor = preferences.edit()
+        var changed = false
+        preferences.all.keys.forEach { key ->
+            if (key.startsWith(KEY_WINDOW_WIDTH_RATIO_PREFIX)) {
+                editor.remove(key)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
     fun commonApp(index: Int): String? =
         preferences.getString(KEY_COMMON_APP_PREFIX + index, null)
 
@@ -774,6 +831,11 @@ class DesktopPreferences(context: Context) {
             "欢迎您乘坐，为了您的安全，请系好安全带"
         private const val KEY_WINDOW_PACKAGE_PREFIX = "window_package_"
         private const val KEY_WINDOW_WIDTH_RATIO_PREFIX = "window_width_ratio_"
+        private const val KEY_CARD_RATIOS_REFERENCE_HEIGHT = "card_ratios_reference_height"
+        private const val KEY_CARD_RATIOS_LAYOUT_VERSION = "card_ratios_layout_version"
+
+        /** 窗口宽度比例按基准高度换算的布局数据版本。 */
+        const val CARD_RATIOS_LAYOUT_VERSION = 3
         private const val KEY_COMMON_APP_PREFIX = "common_app_"
         private const val KEY_RECENT_APPS = "recent_apps"
         const val COMMON_APP_COUNT = 5

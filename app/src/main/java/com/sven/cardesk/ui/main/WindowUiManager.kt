@@ -107,15 +107,38 @@ class WindowUiManager(
             val hasExplicitRatios = board.hasExplicitRatios()
             preferences.cardRatios = ratios
             preferences.windowRatiosCustomized = true
+            val referenceHeight = board.ratioReferenceHeight
+            if (referenceHeight > 0) {
+                preferences.cardRatiosReferenceHeight = referenceHeight
+                preferences.cardRatiosLayoutVersion =
+                    DesktopPreferences.CARD_RATIOS_LAYOUT_VERSION
+            }
             if (isFinal) {
                 if (hasExplicitRatios) cacheWindowWidths(ratios)
                 quickLaunchAppsProvider?.invoke()?.let { updateQuickLaunchForEmptyWindows(it) }
             }
         }
         board.onAspectRatiosChanged = { ratios ->
-            // 横竖屏切换只更新布局比例，不覆盖按 APP 包名缓存的宽度。
+            // 横竖屏切换 / 窗口板高度变化只更新布局比例，不覆盖按 APP 包名缓存的宽度；
+            // 旧版本没有可信的 ratios 基准高度时缓存比例同样过期，直接清空等待当前布局重建。
+            val hadTrustedReference =
+                preferences.cardRatiosLayoutVersion >= DesktopPreferences.CARD_RATIOS_LAYOUT_VERSION &&
+                        preferences.cardRatiosReferenceHeight > 0
+            if (!hadTrustedReference) {
+                preferences.clearWindowWidthRatios()
+            }
+            val referenceHeight = board.ratioReferenceHeight
             preferences.cardRatios = ratios
-            preferences.windowRatiosCustomized = true
+            preferences.cardRatiosReferenceHeight = referenceHeight
+            preferences.windowRatiosCustomized = board.ratiosCustomizedFlag
+            preferences.cardRatiosLayoutVersion = if (referenceHeight > 0) {
+                DesktopPreferences.CARD_RATIOS_LAYOUT_VERSION
+            } else {
+                0
+            }
+        }
+        board.onWindowWidthRatiosRescaled = { factor ->
+            preferences.scaleWindowWidthRatios(factor)
         }
         board.onWindowsChanged = {
             if (!restoringWindows) {
@@ -139,6 +162,15 @@ class WindowUiManager(
         activeResolutionSignature = windowResolutionSignature()
         loggedInState = LoginStore.isLoggedIn(activity)
         board.setBaseAspectRatio(windowResolutionAspect())
+        val trustedReferenceHeight =
+            if (preferences.cardRatiosLayoutVersion >=
+                DesktopPreferences.CARD_RATIOS_LAYOUT_VERSION
+            ) {
+                preferences.cardRatiosReferenceHeight
+            } else {
+                0
+            }
+        board.setRatioReferenceHeight(trustedReferenceHeight)
         restoringWindows = true
         board.setWindowHeightRatios(
             preferences.windowHeightRatio,
@@ -540,6 +572,13 @@ class WindowUiManager(
             preferences.setWindowPackage(index, packages.getOrNull(index))
         }
         preferences.cardRatios = board.currentRatios
+        val referenceHeight = board.ratioReferenceHeight
+        preferences.cardRatiosReferenceHeight = referenceHeight
+        preferences.cardRatiosLayoutVersion = if (referenceHeight > 0) {
+            DesktopPreferences.CARD_RATIOS_LAYOUT_VERSION
+        } else {
+            0
+        }
         // 窗口新增 / 关闭后，最后一个空窗口可能是在“快捷应用列表未变化”时创建的，
         // 此时不会有 onCommonAppsChanged 回调。这里主动补一次，保证滑动到该窗口时
         // “猜你想要”内容已经就绪。

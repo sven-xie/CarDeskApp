@@ -71,6 +71,10 @@ class WindowBoardView @JvmOverloads constructor(
     private var windowHeightRatio = WindowLayoutSpec.DEFAULT_HEIGHT_RATIO
     /** 窗口默认宽高比（宽 / 高），跟随设置页的窗口分辨率，避免画面出现黑边。 */
     private var baseAspectRatio = WindowLayoutSpec.DEFAULT_WIDTH_RATIO
+    /** 当前 ratios 对应的横屏窗口板可用高度（px）；0 表示旧版本尚未记录基准。 */
+    private var ratiosReferenceAvailableHeight = 0
+    /** 上一次横屏布局的可用宽度（px），窗口板尺寸变化时用于换算宽度比例。 */
+    private var lastLaidOutAvailableWidth = 0
     /** 竖屏单独的高度比例；0 表示保持横屏窗口大小（自动）。 */
     private var portraitWindowHeightRatio = 0f
     private var windowShadowsEnabled = false
@@ -160,10 +164,13 @@ class WindowBoardView @JvmOverloads constructor(
     var onScrollRoomChanged: ((Boolean) -> Unit)? = null
 
     /**
-     * 横竖屏切换后按窗口宽高比换算出的新 ratios。只更新布局比例，
-     * 不触发按 APP 包名缓存宽度，避免把方向相关的比例写进宽度缓存。
+     * 横竖屏切换 / 窗口板尺寸变化后按窗口宽高比换算出的新 ratios。
+     * 只更新布局比例，不触发按 APP 包名缓存宽度，避免把方向相关的比例写进宽度缓存。
      */
     var onAspectRatiosChanged: ((FloatArray) -> Unit)? = null
+
+    /** 窗口板可用高度变化时，用于同步换算按 APP 缓存的宽度比例（乘法因子）。 */
+    var onWindowWidthRatiosRescaled: ((Float) -> Unit)? = null
 
     private var lastScrollRoom: Boolean? = null
 
@@ -194,6 +201,19 @@ class WindowBoardView @JvmOverloads constructor(
 
     val maxWindowCount: Int
         get() = maxWindows
+
+    /** 当前 ratios 对应的窗口板横屏可用高度（px），0 表示尚未建立基准。 */
+    val ratioReferenceHeight: Int
+        get() = ratiosReferenceAvailableHeight
+
+    /** 当前是否使用了用户自定义 / 换算出的显式宽度比例。 */
+    val ratiosCustomizedFlag: Boolean
+        get() = ratiosCustomized
+
+    /** 由持久化设置恢复 ratios 对应的基准高度；首次布局后会按实际高度校准。 */
+    fun setRatioReferenceHeight(height: Int) {
+        ratiosReferenceAvailableHeight = height.coerceAtLeast(0)
+    }
 
     private fun viewportWidth(): Int =
         (recycler.width - recycler.paddingLeft - recycler.paddingRight).coerceAtLeast(1)
@@ -488,6 +508,8 @@ class WindowBoardView @JvmOverloads constructor(
         if (resetCustomRatios) {
             ratios = FloatArray(items.size) { 1f / items.size.coerceAtLeast(1) }
             ratiosCustomized = false
+            ratiosReferenceAvailableHeight = 0
+            lastLaidOutAvailableWidth = 0
             portraitAspectRatios = FloatArray(items.size) { target }
             AppLog.logI(
                 "WindowBoardView 分辨率变化重置窗口宽高比 aspect=$target " +
@@ -1121,23 +1143,134 @@ class WindowBoardView @JvmOverloads constructor(
      * 保证同一窗口的宽高比在横竖屏之间保持一致。
      */
     private fun syncLandscapeRatiosFromPortraitAspects(width: Int, height: Int) {
-        if (items.isEmpty() || portraitAspectRatios.size != items.size) return
+        if (items.isEmpty()) return
         val availableWidth = (width - recycler.paddingLeft - recycler.paddingRight)
             .coerceAtLeast(1)
         val availableHeight = (height - recycler.paddingTop - recycler.paddingBottom)
             .coerceAtLeast(1)
         if (availableWidth <= 0 || availableHeight <= 0) return
-        val updated = FloatArray(items.size) { index ->
+        val count = items.size
+        val normalized = normalize(ratios, count)
+        if (ratiosReferenceAvailableHeight <= 0 && ratiosCustomized &&
+            isUniformExplicitRatios(normalized)
+        ) {
+            // 旧版本没有可信的 ratios 基准高度，且窗口宽度一致（默认比例 /
+            // 横竖屏换算写回），直接恢复为标准虚拟屏宽高比并等待下一步布局。
+            val windowHeight = resolveWindowHeight(availableWidth, availableHeight)
+            val defaultRatio = (windowHeight * baseAspectRatio / availableWidth)
+                .coerceAtLeast(0.02f)
+            ratios = FloatArray(count) { defaultRatio }
+            ratiosCustomized = false
+            ratiosReferenceAvailableHeight = availableHeight
+            lastLaidOutAvailableWidth = availableWidth
+            onAspectRatiosChanged?.invoke(ratios.copyOf())
+            AppLog.logI(
+                "WindowBoardView 迁移历史窗口比例为标准宽高比 aspect=$baseAspectRatio " +
+                        "ratio=$defaultRatio availableHeight=$availableHeight source=orientation"
+            )
+            return
+        }
+        if (portraitAspectRatios.size != count) return
+        val updated = FloatArray(count) { index ->
             (portraitAspectRatios[index] * availableHeight / availableWidth)
                 .coerceAtLeast(0.02f)
         }
-        if (updated.contentEquals(ratios)) return
-        ratios = updated
-        ratiosCustomized = true
+        val ratiosChanged = !updated.contentEquals(ratios)
+        val referenceChanged = ratiosReferenceAvailableHeight != availableHeight
+        if (ratiosChanged) {
+            ratios = updated
+            ratiosCustomized = true
+        }
+        if (!ratiosChanged && !referenceChanged) return
+        ratiosReferenceAvailableHeight = availableHeight
+        lastLaidOutAvailableWidth = availableWidth
         onAspectRatiosChanged?.invoke(ratios.copyOf())
-        AppLog.logI(
-            "WindowBoardView 按竖屏比例恢复横屏 ratios=${ratios.joinToString()}"
-        )
+        if (ratiosChanged) {
+            AppLog.logI(
+                "WindowBoardView 按竖屏比例恢复横屏 ratios=${ratios.joinToString()}"
+            )
+        }
+    }
+
+    /**
+     * 横屏布局前按当前窗口板可用高度校准显式宽度比例。
+     *
+     * <p>ratios 的定义域是 `availableWidth × windowHeightRatio`，窗口实际宽高比为
+     * `availableWidth × ratios / availableHeight`，与高度比例无关。状态栏高度
+     * 变化只会改变 availableHeight：若不按比例缩放 ratios，窗口宽度保持不变而
+     * 高度变化，卡片比例与虚拟屏不一致，GL contain 映射后上下 / 左右就会出现
+     * 黑边。这里按 `新可用高度 / 基准高度`（并补偿可用宽度变化）等比缩放 ratios，
+     * 保持每个窗口原有宽高比；仅调整窗口高度比例时 availableHeight 不变，
+     * 因此不会重复缩放。</p>
+     */
+    private fun alignLandscapeRatiosToAvailableHeight(
+        availableWidth: Int,
+        availableHeight: Int,
+        windowHeight: Int
+    ) {
+        val count = items.size
+        if (count <= 0 || availableWidth <= 0 || availableHeight <= 0 || windowHeight <= 0) {
+            return
+        }
+        val normalized = normalize(ratios, count)
+        val referenceHeight = ratiosReferenceAvailableHeight
+        val hasExplicit = hasExplicitRatios()
+        var ratiosChanged = false
+        var cacheScale = 1f
+        var migrationReset = false
+        if (referenceHeight > 0) {
+            if (hasExplicit && availableHeight != referenceHeight) {
+                val previousWidth = if (lastLaidOutAvailableWidth > 0) {
+                    lastLaidOutAvailableWidth
+                } else {
+                    availableWidth
+                }
+                val factor = (availableHeight.toFloat() / referenceHeight.toFloat()) *
+                        (previousWidth.toFloat() / availableWidth.toFloat())
+                if (abs(factor - 1f) >= 0.0001f) {
+                    val updated = FloatArray(count) { index ->
+                        (normalized[index] * factor).coerceAtLeast(0.02f)
+                    }
+                    val lastEmpty = items.last().binding.appWindowHost.currentPackageName == null
+                    if (lastEmpty) {
+                        updated[count - 1] =
+                            (windowHeight * baseAspectRatio / availableWidth)
+                                .coerceAtLeast(0.02f)
+                    }
+                    ratios = updated
+                    ratiosChanged = true
+                    cacheScale = factor
+                    AppLog.logI(
+                        "WindowBoardView 窗口板高度变化按比例校准窗口宽度 " +
+                                "referenceHeight=$referenceHeight " +
+                                "availableHeight=$availableHeight factor=$factor " +
+                                "ratios=${ratios.joinToString()}"
+                    )
+                }
+            }
+        } else if (ratiosCustomized && isUniformExplicitRatios(normalized)) {
+            // 旧版本没有记录 ratios 基准高度，且所有窗口宽度一致（通常是默认
+            // 比例或横竖屏换算写回），迁移时统一恢复为标准虚拟屏宽高比。
+            val defaultRatio = (windowHeight * baseAspectRatio / availableWidth)
+                .coerceAtLeast(0.02f)
+            ratios = FloatArray(count) { defaultRatio }
+            ratiosCustomized = false
+            ratiosChanged = true
+            migrationReset = true
+            AppLog.logI(
+                "WindowBoardView 迁移历史窗口比例为标准宽高比 " +
+                        "aspect=$baseAspectRatio ratio=$defaultRatio " +
+                        "availableHeight=$availableHeight"
+            )
+        }
+        val referenceChanged = ratiosReferenceAvailableHeight != availableHeight
+        ratiosReferenceAvailableHeight = availableHeight
+        if (ratiosChanged || referenceChanged) {
+            if (ratiosChanged && !migrationReset && cacheScale != 1f) {
+                onWindowWidthRatiosRescaled?.invoke(cacheScale)
+            }
+            onAspectRatiosChanged?.invoke(ratios.copyOf())
+        }
     }
 
     /**
@@ -1172,6 +1305,25 @@ class WindowBoardView @JvmOverloads constructor(
         if (updated.contentEquals(ratios)) return false
         ratios = updated
         ratiosCustomized = true
+        return true
+    }
+
+    /**
+     * 判断显式 ratios 是否所有“已打开应用窗口”都一致。
+     *
+     * <p>最后一个空窗口的宽度始终使用默认虚拟屏宽高比，其 ratio 可能已被
+     * [applyDefaultRatioToEmptyWindow] 改写，因此判断一致性时忽略它。</p>
+     */
+    private fun isUniformExplicitRatios(normalized: FloatArray): Boolean {
+        val count = normalized.size
+        if (count <= 0) return true
+        val lastEmpty = items.lastOrNull()?.binding?.appWindowHost?.currentPackageName == null
+        val explicitCount = if (lastEmpty) count - 1 else count
+        if (explicitCount <= 0) return true
+        val first = normalized[0]
+        for (index in 0 until explicitCount) {
+            if (abs(normalized[index] - first) >= 0.001f) return false
+        }
         return true
     }
 
@@ -1501,11 +1653,18 @@ class WindowBoardView @JvmOverloads constructor(
                 return
             }
 
-            val normalized = normalize(ratios, state.itemCount)
-            val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val gap = dp(6)
             // 窗口高度以短边为基准：竖屏与横屏保持相同像素大小，宽度按比例换算。
             val windowHeight = resolveWindowHeight(availableWidth, availableHeight)
+            // 状态栏高度等变化会改变窗口板可用高度，先校准 ratios 保持窗口宽高比，
+            // 避免窗口变矮 / 变高但宽度不变导致画面上下 / 左右出现黑边。
+            alignLandscapeRatiosToAvailableHeight(
+                availableWidth,
+                availableHeight,
+                windowHeight
+            )
+            val normalized = normalize(ratios, state.itemCount)
+            val uniform = normalized.all { kotlin.math.abs(it - normalized[0]) < 0.001f }
             val windowTop = paddingTop + (availableHeight - windowHeight) / 2
             val defaultWidth =
                 (windowHeight * baseAspectRatio).roundToInt()
@@ -1545,6 +1704,7 @@ class WindowBoardView @JvmOverloads constructor(
             pageStarts = starts
             pageWidths = widths
             lastLaidOutWindowHeight = windowHeight
+            lastLaidOutAvailableWidth = availableWidth
             if (portraitAspectRatios.size != state.itemCount) {
                 portraitAspectRatios = FloatArray(state.itemCount) {
                     baseAspectRatio

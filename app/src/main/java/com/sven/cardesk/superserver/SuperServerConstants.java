@@ -41,7 +41,7 @@ public final class SuperServerConstants {
     public static final String KEY_CONNECTED = "connected";
 
     /** 与服务端一致的固定口令；真正的权限边界是 Provider 的调用方 UID 校验。 */
-    public static final String BINDER_TOKEN = "com.sven.cardesk.superserver.binder.v1";
+    public static final String BINDER_TOKEN = "com.sven.cardesk.superserver.binder.v2";
 
     private SuperServerConstants() {
     }
