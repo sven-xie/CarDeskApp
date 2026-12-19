@@ -57,6 +57,7 @@ import com.sven.cardesk.ui.settings.VoiceAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.AppearanceQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.voice.MusicCommandSupport
 import com.sven.cardesk.voice.NavigationCommandSupport
 import com.sven.cardesk.voice.VoiceAssistantService
 import com.sven.cardesk.widget.WindowImeInputOverlay
@@ -633,6 +634,116 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
                 }
             }
         }
+    }
+
+    override suspend fun openMusic(query: String?, artistOnly: Boolean): String {
+        val target = query?.trim().orEmpty()
+        val apps = loadVoiceApps()
+        return withContext(Dispatchers.Main.immediate) {
+            val openMusicPackage = windowUi.windowBindings.firstNotNullOfOrNull { window ->
+                val pkg = window.appWindowHost.currentPackageName
+                    ?: return@firstNotNullOfOrNull null
+                val app = apps.firstOrNull { it.packageName == pkg }
+                val isMusic = if (app != null) {
+                    MusicCommandSupport.isMusicApp(app)
+                } else {
+                    MusicCommandSupport.isMusicPackage(pkg)
+                }
+                pkg.takeIf { isMusic }
+            }
+            val app = MusicCommandSupport.selectMusicApp(apps, openMusicPackage)
+                ?: installedMusicAppInfo()
+                ?: return@withContext "没有找到已安装的音乐应用"
+            if (!windowUi.requireLoginForWindow()) {
+                return@withContext "请先登录账号后再打开音乐"
+            }
+            if (target.isBlank()) {
+                val opened = windowUi.launchApp(app)
+                if (opened) {
+                    "正在打开${app.label}"
+                } else {
+                    "${app.label}已经在窗口中打开"
+                }
+            } else {
+                val plan = withContext(Dispatchers.IO) {
+                    MusicCommandSupport.buildMusicLaunchPlan(
+                        this@MainActivity,
+                        app.packageName,
+                        target,
+                        artistOnly
+                    )
+                }
+                AppLog.logI(
+                    "语音快捷指令播放音乐 query=$target artistOnly=$artistOnly " +
+                            "app=${app.label}(${app.packageName}) canPlay=${plan.canPlayQuery} " +
+                            "intent=${plan.intent}"
+                )
+                val alreadyOpen = windowUi.isAppOpen(app.packageName)
+                val launched = windowUi.launchApp(app, plan.intent)
+                when {
+                    !launched -> "${app.label}已经在窗口中打开"
+                    plan.canPlayQuery && alreadyOpen -> "正在播放$target"
+                    plan.canPlayQuery -> "正在打开${app.label}并播放$target"
+                    alreadyOpen -> "已打开${app.label}，请在应用内搜索$target"
+                    else -> "正在打开${app.label}，请在应用内搜索$target"
+                }
+            }
+        }
+    }
+
+    /**
+     * 应用缓存里没有音乐应用时，直接从 PackageManager 兜底构造已知音乐应用的 AppInfo。
+     */
+    private fun installedMusicAppInfo(): AppInfo? {
+        val known = listOf(
+            "com.netease.cloudmusic",
+            "com.tencent.qqmusic",
+            "com.kugou.android",
+            "cn.kuwo.player",
+            "com.luna.music",
+            "cmccwm.mobilemusic",
+            "com.google.android.apps.youtube.music",
+            "com.spotify.music",
+            "com.ximalaya.ting.android"
+        )
+        for (packageName in known) {
+            val info = runCatching {
+                packageManager.getApplicationInfo(packageName, 0)
+            }.getOrNull() ?: continue
+            if (runCatching { packageManager.getLaunchIntentForPackage(packageName) }
+                    .getOrNull() == null
+            ) {
+                continue
+            }
+            val label = runCatching {
+                packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(packageName)
+            val icon = runCatching {
+                com.sven.cardesk.utils.IconUtils.roundedForDisplay(
+                    this,
+                    packageManager.getApplicationIcon(info)
+                )
+            }.getOrNull() ?: android.graphics.drawable.ColorDrawable(0)
+            return AppInfo(packageName = packageName, label = label, icon = icon)
+        }
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        val candidates = runCatching {
+            packageManager.queryIntentActivities(launcherIntent, 0)
+        }.getOrDefault(emptyList()).mapNotNull { resolved ->
+            val info = resolved.activityInfo ?: return@mapNotNull null
+            val label = runCatching {
+                resolved.loadLabel(packageManager).toString()
+            }.getOrDefault(info.packageName)
+            val icon = runCatching {
+                com.sven.cardesk.utils.IconUtils.roundedForDisplay(
+                    this,
+                    resolved.loadIcon(packageManager)
+                )
+            }.getOrNull() ?: android.graphics.drawable.ColorDrawable(0)
+            AppInfo(packageName = info.packageName, label = label, icon = icon)
+        }
+        return MusicCommandSupport.selectMusicApp(candidates)
     }
 
     /**

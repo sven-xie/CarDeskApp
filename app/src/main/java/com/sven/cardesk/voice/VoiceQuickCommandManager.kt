@@ -58,6 +58,12 @@ object VoiceQuickCommandUiBridge {
          */
         suspend fun openNavigation(destination: String?): String
 
+        /**
+         * 打开已安装的音乐应用窗口；[query] 非空时在应用内播放 / 搜索对应歌曲，
+         * [artistOnly] 表示“某某的歌”，按歌手维度播放。
+         */
+        suspend fun openMusic(query: String?, artistOnly: Boolean): String
+
         /** 退出整个车小伴 APP（语音“退出 APP / 退出应用”）。 */
         suspend fun exitApp(): String
     }
@@ -125,6 +131,9 @@ class VoiceQuickCommandManager(
             callback(VoiceQuickCommandResult(it))
             return true
         }
+
+        // 打开音乐 / 播放指定歌曲。
+        if (handleMusicOpenOrPlayCommand(text, normalized, callback)) return true
 
         // 音量控制。
         handleVolume(normalized)?.let {
@@ -318,6 +327,104 @@ class VoiceQuickCommandManager(
         }
 
         else -> null
+    }
+
+    // ---------------------------------------------------------------- 打开音乐 / 播放歌曲
+
+    private data class MusicRequest(
+        val query: String?,
+        val artistOnly: Boolean = false,
+        val askQuery: Boolean = false
+    )
+
+    private fun handleMusicOpenOrPlayCommand(
+        rawText: String,
+        normalized: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ): Boolean {
+        val request = parseMusicRequest(rawText, normalized) ?: return false
+        if (request.askQuery) {
+            callback(VoiceQuickCommandResult("请告诉我想听什么歌"))
+            return true
+        }
+        val handler = VoiceQuickCommandUiBridge.handler
+        if (handler == null) {
+            callback(VoiceQuickCommandResult("桌面未就绪，请先打开车小伴"))
+            return true
+        }
+        scope.launch {
+            val reply = runCatching {
+                handler.openMusic(request.query, request.artistOnly)
+            }.getOrElse {
+                AppLog.logW("VoiceQuickCommandManager 音乐指令失败：${it.message}")
+                "打开音乐失败，请稍后再试"
+            }
+            callback(VoiceQuickCommandResult(reply))
+        }
+        return true
+    }
+
+    /**
+     * 解析“打开音乐 / 我想听周杰伦的歌 / 想听某某歌曲”等指令。
+     */
+    private fun parseMusicRequest(
+        rawText: String,
+        normalized: String
+    ): MusicRequest? {
+        val normalizedKey = normalized.lowercase()
+        if (normalizedKey in OPEN_MUSIC_COMMANDS) {
+            return MusicRequest(query = null)
+        }
+        if (normalizedKey in EMPTY_MUSIC_QUERY_COMMANDS) {
+            return MusicRequest(query = null, askQuery = true)
+        }
+
+        val raw = TraditionalChineseConverter.toSimplified(context, rawText).trim()
+        val cleaned = raw
+            .trim { it.isWhitespace() || it in LEADING_TRAILING_PUNCTUATION }
+            .trim()
+        val patterns = listOf(
+            Regex("^(?:请|麻烦)?(?:帮我|帮忙|给我)?(?:我想|我要|想要|想|要)?听(?:一下|一首|首|点)?(.+)$"),
+            Regex("^(?:请|麻烦)?(?:帮我|帮忙|给我)?(?:播放|放|来)(?:一下|一首|首|点)?(.+)$")
+        )
+        for (pattern in patterns) {
+            val match = pattern.find(cleaned) ?: continue
+            val parsed = parseMusicQuery(match.groupValues[1])
+            if (parsed.askQuery) return parsed
+            if (!parsed.query.isNullOrBlank()) return parsed
+        }
+        // 热词纠正后的 normalized 回退：例如“播放”被纠正后原文不匹配。
+        for (prefix in MUSIC_QUERY_PREFIXES) {
+            if (!normalized.startsWith(prefix)) continue
+            val rest = normalized.removePrefix(prefix).trim()
+            if (rest.isNotBlank()) {
+                return parseMusicQuery(rest)
+            }
+        }
+        return null
+    }
+
+    private fun parseMusicQuery(value: String): MusicRequest {
+        var query = value
+            .trim()
+            .trim { it.isWhitespace() || it in LEADING_TRAILING_PUNCTUATION }
+            .trim()
+        if (query.isBlank()) return MusicRequest(query = null, askQuery = true)
+        var artistOnly = false
+        if (query.endsWith("的歌")) {
+            artistOnly = true
+            query = query.removeSuffix("的歌").trim()
+        } else {
+            for (suffix in listOf("这首歌", "这首歌曲", "这首", "歌曲")) {
+                if (query.endsWith(suffix)) {
+                    query = query.removeSuffix(suffix).trim()
+                    break
+                }
+            }
+        }
+        query = query.replace(Regex("(吧|呢|啊|呀|一下|谢谢)+$"), "").trim()
+        if (query.isBlank()) return MusicRequest(query = null, askQuery = true)
+        return MusicRequest(query = query, artistOnly = artistOnly)
     }
 
     private fun handleVolume(text: String): String? {
@@ -713,6 +820,28 @@ class VoiceQuickCommandManager(
         )
 
         val LEADING_TRAILING_PUNCTUATION = "，。！？,.!?；;：:\"'“”‘’（）() \t\n".toSet()
+
+        /** “打开音乐 / 放首歌 / 我想听歌”等打开音乐应用窗口的指令。 */
+        val OPEN_MUSIC_COMMANDS = setOf(
+            "打开音乐", "开启音乐", "启动音乐",
+            "打开音乐软件", "打开音乐应用", "打开音乐app",
+            "打开音乐播放器", "打开播放器", "打开听歌软件", "打开听歌应用",
+            "打开车载音乐", "打开本地音乐",
+            "我想听歌", "我要听歌", "想听歌", "听歌", "听音乐", "想听音乐",
+            "来首歌", "放首歌", "放点音乐", "随便放首歌", "播放歌曲"
+        )
+
+        /** 只表达了想听但没说歌曲 / 歌手的指令。 */
+        val EMPTY_MUSIC_QUERY_COMMANDS = setOf(
+            "我想听", "我要听", "想听", "听", "我要听一首", "我想听一首"
+        )
+
+        /** 热词纠正后的音乐指令前缀。 */
+        val MUSIC_QUERY_PREFIXES = listOf(
+            "我想听", "我要听", "想要听", "想听", "要听",
+            "帮我播放", "给我播放", "帮我放", "给我放",
+            "播放", "放一首", "来一首", "来首", "放"
+        )
 
         val TRANSPORT_KEYWORDS = listOf(
             TransportArrivalRepository.TYPE_FLIGHT to "航班",
