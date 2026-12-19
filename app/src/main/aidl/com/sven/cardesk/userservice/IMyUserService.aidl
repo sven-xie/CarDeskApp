@@ -135,4 +135,11 @@ interface IMyUserService {
      * Activity 仍沿用旧视口尺寸导致页面被截断。
      */
     boolean forceStopPackage(in String packageName) = 21;
+
+    /**
+     * 由 UserService（system uid=1000 / root / shell）通过代码重启指定无障碍服务：
+     * 先从 enabled_accessibility_services 中移除目标组件并等待系统停止服务，
+     * 再重新加入并打开 accessibility_enabled，避免设置已开启但服务绑定失败。
+     */
+    boolean restartAccessibilityService(in String packageName, in String serviceClassName) = 22;
 }

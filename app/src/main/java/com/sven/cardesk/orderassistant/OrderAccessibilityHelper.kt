@@ -9,6 +9,8 @@ import androidx.core.content.ContextCompat
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.MySuperServerClient
+import com.sven.cardesk.userservice.IMyUserService
+import com.sven.cardesk.userservice.UserServiceClient
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -26,6 +28,13 @@ object OrderAccessibilityHelper {
 
     /** 防止引擎启动、设置页、语音指令同时触发多次开启流程。 */
     private val enabling = AtomicBoolean(false)
+
+    /** 是否已注册 MyUserService 绑定成功回调。 */
+    private val userServiceHookRegistered = AtomicBoolean(false)
+
+    /** MyUserService 绑定成功后是否正在执行无障碍重启，避免与 ensureEnabled 并发写设置。 */
+    @Volatile
+    private var restartingViaUserService = false
 
     /** 每个进程只做一次“设置已开启但服务未绑定”的补偿重绑，避免死循环。 */
     private val rebindChecked = AtomicBoolean(false)
@@ -73,8 +82,75 @@ object OrderAccessibilityHelper {
         }.getOrDefault(false)
     }
 
+    /**
+     * 注册 MyUserService 绑定成功回调：绑定成功后由 system uid=1000 的
+     * UserService 通过代码先停止再重新启动无障碍服务，避免系统不重新绑定。
+     */
+    fun registerUserServiceRestart(context: Context) {
+        val appContext = context.applicationContext ?: context
+        if (!userServiceHookRegistered.compareAndSet(false, true)) return
+        UserServiceClient.addServiceBoundListener(
+            appContext,
+            UserServiceClient.ServiceBoundListener { ctx, service ->
+                restartAccessibilityWhenUserServiceBound(ctx, service)
+            }
+        )
+    }
+
+    private fun restartAccessibilityWhenUserServiceBound(
+        context: Context,
+        service: IMyUserService
+    ) {
+        val uid = runCatching { service.uid }.getOrDefault(-1)
+        AppLog.logI("OrderAccessibilityHelper MyUserService 绑定成功 uid=$uid")
+        if (uid != 1000) {
+            AppLog.logI(
+                "OrderAccessibilityHelper MyUserService uid=$uid 非 system(1000)，" +
+                        "跳过 UserService 重启无障碍服务"
+            )
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        val component = componentName(appContext)
+        var needFallback = false
+        restartingViaUserService = true
+        try {
+            // 先停止再重新启动：由 uid=1000 的 UserService 在特权进程内直接写
+            // 安全设置（移除组件 -> 等待系统解绑 -> 重新加入并开启）。
+            AppLog.logI(
+                "OrderAccessibilityHelper 通过 uid=$uid UserService 重启无障碍服务 " +
+                        "component=${component.flattenToString()}"
+            )
+            val restarted = runCatching {
+                service.restartAccessibilityService(
+                    appContext.packageName,
+                    OrderAccessibilityService::class.java.name
+                )
+            }.onFailure {
+                AppLog.logW("OrderAccessibilityHelper UserService 重启无障碍异常：${it.message}")
+            }.getOrDefault(false)
+            AppLog.logI("OrderAccessibilityHelper UserService 重启无障碍结果=$restarted")
+            if (restarted) {
+                rebindChecked.set(false)
+                scheduleRebindCheckIfNeeded(appContext)
+            } else {
+                needFallback = true
+            }
+        } finally {
+            restartingViaUserService = false
+        }
+        if (needFallback) {
+            lastAttemptAt = 0L
+            ensureEnabled(appContext)
+        }
+    }
+
     fun ensureEnabled(context: Context) {
         val appContext = context.applicationContext
+        if (restartingViaUserService) {
+            scheduleRebindCheckIfNeeded(appContext)
+            return
+        }
         if (isEnabled(appContext)) {
             // 设置项已开启，但覆盖安装 / 强杀后系统可能没有重新绑定服务。
             scheduleRebindCheckIfNeeded(appContext)

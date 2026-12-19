@@ -10,6 +10,7 @@ import com.sven.cardesk.core.log.BuglyCrashReporter
 import com.sven.cardesk.core.privacy.PrivacyConsent
 import com.sven.cardesk.core.system.HiddenApiAccess
 import com.sven.cardesk.data.AppRepository
+import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
 import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.MySuperServerClient
 import com.sven.cardesk.userservice.UserServiceClient
@@ -36,6 +37,8 @@ object AppInitializer {
         // 崩溃上报最先初始化，保证后续 SDK / 定位 / OCR 等初始化过程中的异常也能被捕获。
         BuglyCrashReporter.init(appContext)
         HiddenApiAccess.allow()
+        // MyUserService 绑定成功后由 system uid=1000 的 UserService 重启无障碍服务。
+        OrderAccessibilityHelper.registerUserServiceRestart(appContext)
         if (SystemPrivilege.isEnabled(appContext)) {
             // 系统签名 / priv-app：MyUserService 直接在 APP 进程内实例化，
             // 仍走 IMyUserService / UserServiceClient 原逻辑，只是不经 SuperServer。

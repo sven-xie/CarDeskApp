@@ -3,6 +3,7 @@ package com.sven.cardesk.userservice
 import android.app.ActivityOptions
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.VirtualDisplay
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -49,7 +51,10 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
         const val TAG = "xie"
 
         /** 服务端实现版本标记，用于日志确认常驻进程是否真的加载了新 APK 的代码。 */
-        const val SERVICE_IMPL_VERSION = 18
+        const val SERVICE_IMPL_VERSION = 19
+
+        /** 无障碍服务停止后等待系统断开绑定再重新开启的间隔。 */
+        const val ACCESSIBILITY_RESTART_GAP_MS = 1500L
 
         const val TASK_QUERY_MAX = 30
 
@@ -609,6 +614,156 @@ class MyUserService(private val context: Context?) : IMyUserService.Stub() {
             "$TAG setBluetoothEnabled enable=$enable result=$result uid=${Process.myUid()}"
         )
         return result
+    }
+
+    /**
+     * 通过代码重启无障碍服务：先移除目标组件让系统停止服务并感知状态变化，
+     * 等待片刻后再重新加入并打开无障碍总开关，避免“设置仍为开启但系统不再
+     * 绑定服务”导致无障碍启动失败。
+     */
+    @Synchronized
+    override fun restartAccessibilityService(
+        packageName: String?,
+        serviceClassName: String?
+    ): Boolean {
+        val pkg = packageName?.trim().orEmpty()
+        val cls = serviceClassName?.trim().orEmpty()
+        if (pkg.isEmpty() || cls.isEmpty()) {
+            UserMyLogUtils.logW(
+                "$TAG MyUserService restartAccessibilityService invalid pkg=$pkg cls=$cls"
+            )
+            return false
+        }
+        val target = ComponentName(pkg, cls).flattenToString()
+        val ctx = context
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService restartAccessibilityService uid=${Process.myUid()} " +
+                    "pkg=$pkg cls=$cls contextPkg=${ctx?.packageName}"
+        )
+        if (ctx != null) {
+            val direct = runCatching {
+                restartAccessibilityServiceBySettings(ctx, target)
+            }.onFailure {
+                UserMyLogUtils.logW(
+                    "$TAG MyUserService restartAccessibilityService settings failed",
+                    it
+                )
+            }
+            if (direct.getOrDefault(false)) return true
+        }
+        return restartAccessibilityServiceByShell(target)
+    }
+
+    private fun restartAccessibilityServiceBySettings(
+        context: Context,
+        target: String
+    ): Boolean {
+        val resolver = context.contentResolver
+        val current = Settings.Secure.getString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val others = current.split(':').filter {
+            it.isNotBlank() && !isSameAccessibilityComponent(it, target)
+        }
+        // 1. 先停止：从启用列表移除目标服务；没有其它服务时同时关闭无障碍总开关，
+        //    让 AccessibilityManagerService 明确感知到服务被停止。
+        val stopPut = Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            others.joinToString(":")
+        )
+        if (others.isEmpty()) {
+            Settings.Secure.putInt(
+                resolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0
+            )
+        }
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService restartAccessibilityService stop target=$target " +
+                    "put=$stopPut others=${others.size}"
+        )
+        Thread.sleep(ACCESSIBILITY_RESTART_GAP_MS)
+        // 2. 再启动：重新挂回目标组件并确保总开关开启。
+        val next = (others + target).joinToString(":")
+        val startPut = Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            next
+        )
+        val enabledPut = Settings.Secure.putInt(
+            resolver,
+            Settings.Secure.ACCESSIBILITY_ENABLED,
+            1
+        )
+        val applied = runCatching {
+            val latest = Settings.Secure.getString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val enabled = Settings.Secure.getInt(
+                resolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0
+            ) == 1
+            val containsTarget = latest.split(':').any {
+                isSameAccessibilityComponent(it, target)
+            }
+            enabled && containsTarget
+        }.getOrDefault(false)
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService restartAccessibilityService start target=$target " +
+                    "put=$startPut enabled=$enabledPut applied=$applied"
+        )
+        return applied
+    }
+
+    private fun restartAccessibilityServiceByShell(target: String): Boolean {
+        val current = runCatching {
+            execShell("settings get secure enabled_accessibility_services")
+        }.getOrDefault("")
+        val services = if (current.startsWith("failed") || current.trim() == "null") {
+            emptyList()
+        } else {
+            current.trim().split(':').filter { it.isNotBlank() }
+        }
+        val others = services.filterNot { isSameAccessibilityComponent(it, target) }
+        val removed = shellQuote(others.joinToString(":"))
+        val stopCommand = buildString {
+            append("settings put secure enabled_accessibility_services ").append(removed)
+            if (others.isEmpty()) {
+                append(" && settings put secure accessibility_enabled 0")
+            }
+        }
+        val stopResult = execShell(stopCommand)
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService restartAccessibilityService shell stop target=$target -> $stopResult"
+        )
+        Thread.sleep(ACCESSIBILITY_RESTART_GAP_MS)
+        val next = shellQuote((others + target).joinToString(":"))
+        val startResult = execShell(
+            "settings put secure enabled_accessibility_services $next && " +
+                    "settings put secure accessibility_enabled 1"
+        )
+        UserMyLogUtils.logI(
+            TAG,
+            "MyUserService restartAccessibilityService shell start target=$target -> $startResult"
+        )
+        return !stopResult.startsWith("failed") && !startResult.startsWith("failed")
+    }
+
+    /** 兼容 `pkg/cls` 与 `pkg/.cls` 两种组件写法。 */
+    private fun isSameAccessibilityComponent(value: String, target: String): Boolean {
+        if (value.equals(target, ignoreCase = true)) return true
+        val targetComponent = ComponentName.unflattenFromString(target) ?: return false
+        val valueComponent = runCatching { ComponentName.unflattenFromString(value) }.getOrNull()
+        if (valueComponent != null) return valueComponent == targetComponent
+        return value.equals(targetComponent.flattenToShortString(), ignoreCase = true)
     }
 
     override fun forceStopPackage(packageName: String?): Boolean {

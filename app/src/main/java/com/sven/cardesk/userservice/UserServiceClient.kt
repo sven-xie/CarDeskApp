@@ -9,6 +9,7 @@ import com.sven.cardesk.appservice.MyAppService
 import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.privileged.SystemPrivilege
 import com.sven.cardesk.superserver.MySuperServerClient
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * APP 侧 UserService 客户端。
@@ -23,9 +24,16 @@ import com.sven.cardesk.superserver.MySuperServerClient
 object UserServiceClient {
 
     private const val TAG = "UserServiceClient"
-    private const val USER_SERVICE_VERSION = 10
+    private const val USER_SERVICE_VERSION = 11
 
     private val lock = Any()
+
+    /** MyUserService 绑定成功监听（回调在独立后台线程执行，避免阻塞绑定线程）。 */
+    fun interface ServiceBoundListener {
+        fun onServiceBound(context: Context, service: IMyUserService)
+    }
+
+    private val serviceBoundListeners = CopyOnWriteArrayList<ServiceBoundListener>()
 
     @Volatile
     private var binder: IBinder? = null
@@ -66,11 +74,47 @@ object UserServiceClient {
         }
     }
 
+    /**
+     * 注册 MyUserService 绑定成功监听。
+     * 若当前已经绑定成功，会立即在后台线程补发一次通知。
+     */
+    fun addServiceBoundListener(context: Context, listener: ServiceBoundListener) {
+        val appContext = context.applicationContext ?: context
+        if (!serviceBoundListeners.contains(listener)) {
+            serviceBoundListeners.add(listener)
+        }
+        get()?.let { service ->
+            dispatchServiceBound(appContext, service)
+        }
+    }
+
+    fun removeServiceBoundListener(listener: ServiceBoundListener) {
+        serviceBoundListeners.remove(listener)
+    }
+
+    private fun dispatchServiceBound(context: Context, service: IMyUserService) {
+        if (serviceBoundListeners.isEmpty()) return
+        val appContext = context.applicationContext ?: context
+        val listeners = serviceBoundListeners.toList()
+        Thread({
+            listeners.forEach { listener ->
+                runCatching { listener.onServiceBound(appContext, service) }
+                    .onFailure {
+                        AppLog.logW("$TAG serviceBound listener error: ${it.message}")
+                    }
+            }
+        }, "UserServiceBoundDispatch").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     /** 创建或复用 UserService。 */
     fun bind(
         context: Context,
         className: String = MyUserService::class.java.name
     ): IMyUserService? {
+        val appContext = context.applicationContext ?: context
         if (SystemPrivilege.isEnabled(context)) {
             return bindLocal(context)
         }
@@ -92,10 +136,12 @@ object UserServiceClient {
             ) ?: return null
             runCatching { newBinder.linkToDeath(deathRecipient, 0) }
             binder = newBinder
-            service = IMyUserService.Stub.asInterface(newBinder)
-            runCatching { service?.attachAppBinder(MyAppService) }
+            val created = IMyUserService.Stub.asInterface(newBinder)
+            service = created
+            runCatching { created.attachAppBinder(MyAppService) }
             AppLog.logI("$TAG UserService 已创建：$className key=${serviceVersion(context)}")
-            return service
+            dispatchServiceBound(appContext, created)
+            return created
         }
     }
 
@@ -116,6 +162,7 @@ object UserServiceClient {
             binder = local
             service = local
             AppLog.logI("$TAG 系统签名模式：已创建 APP 进程内 MyUserService uid=${Process.myUid()}")
+            dispatchServiceBound(context.applicationContext ?: context, local)
             return local
         }
     }
@@ -310,6 +357,23 @@ object UserServiceClient {
             userService.forceStopPackage(packageName)
         }.onFailure {
             AppLog.logW("$TAG forceStopPackage error pkg=$packageName: ${it.message}")
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 通过绑定的 MyUserService 重启指定无障碍服务（先停止再重新启动）。
+     * 优先在 system uid=1000 / root / shell 特权进程内直接写安全设置。
+     */
+    fun restartAccessibilityService(
+        context: Context,
+        packageName: String,
+        serviceClassName: String
+    ): Boolean {
+        val userService = get() ?: bind(context) ?: return false
+        return runCatching {
+            userService.restartAccessibilityService(packageName, serviceClassName)
+        }.onFailure {
+            AppLog.logW("$TAG restartAccessibilityService error: ${it.message}")
         }.getOrDefault(false)
     }
 
