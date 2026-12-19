@@ -846,15 +846,38 @@ class VoiceAssistantService : Service() {
         val runnable = Runnable {
             resultRunnable = null
             if (state != State.RESULT) return@Runnable
-            // 打断监听使用 AEC 通道，回答结束后切回普通远场唤醒，立即重新开始监听。
-            stopInterruptWake()
             audioFocus.abandon()
             island.hide()
-            state = State.IDLE
-            scheduleWake(0L)
+            resumeWakeAfterInteraction()
         }
         resultRunnable = runnable
         mainHandler.postDelayed(runnable, holdMs)
+    }
+
+    /**
+     * 交互结束回到唤醒监听。
+     *
+     * <p>识别结束 / 播报期间启动的“打断唤醒”与常驻唤醒都是同一个
+     * [SherpaKwsEngine] 会话（同一唤醒词、灵敏度与回调）；如果它已经在运行，
+     * 直接把状态切回 WAKE 复用，不再先 stop 释放麦克风再 scheduleWake 重启，
+     * 避免结束识别时打印两次“恢复 KWS 唤醒监听”并产生麦克风重启空窗。</p>
+     */
+    private fun resumeWakeAfterInteraction() {
+        interruptWakeRunnable?.let { mainHandler.removeCallbacks(it) }
+        interruptWakeRunnable = null
+        if (interruptWakeRunning && SherpaKwsEngine.isRunning()) {
+            interruptWakeFailures = 0
+            interruptWakeRunning = false
+            interruptWakeRunnable = null
+            startRunnable?.let { mainHandler.removeCallbacks(it) }
+            startRunnable = null
+            state = State.WAKE
+            AppLog.logI("VoiceAssistantService 复用正在运行的 KWS 唤醒监听")
+            return
+        }
+        stopInterruptWake()
+        state = State.IDLE
+        scheduleWake(0L)
     }
 
     /** TTS 未实际播放时提示一次，并让文字回答停留更久，避免“马上就关”。 */
@@ -957,11 +980,9 @@ class VoiceAssistantService : Service() {
         aiJob = null
         commandEngine.stop()
         tts.stop()
-        stopInterruptWake()
         audioFocus.abandon()
         island.hide()
-        state = State.IDLE
-        scheduleWake(0L)
+        resumeWakeAfterInteraction()
     }
 
     /**
