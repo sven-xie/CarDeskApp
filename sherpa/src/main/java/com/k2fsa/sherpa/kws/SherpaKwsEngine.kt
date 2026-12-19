@@ -665,19 +665,19 @@ object SherpaKwsEngine {
         val safeLevel = level.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
         return if (!mediaActive) {
             when (safeLevel) {
-                1 -> 0.14f
-                2 -> 0.10f
-                3 -> 0.06f
-                4 -> 0.04f
-                else -> 0.025f
+                1 -> 0.30f
+                2 -> 0.22f
+                3 -> 0.16f
+                4 -> 0.10f
+                else -> 0.06f
             }
         } else {
             when (safeLevel) {
-                1 -> 0.13f
-                2 -> 0.09f
-                3 -> 0.05f
-                4 -> 0.035f
-                else -> 0.02f
+                1 -> 0.28f
+                2 -> 0.20f
+                3 -> 0.14f
+                4 -> 0.09f
+                else -> 0.05f
             }
         }
     }
