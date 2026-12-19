@@ -381,15 +381,16 @@ class VoiceAssistantService : Service() {
         // “我在”直接播放 xiao_ban_echo.mp3；必须等播完再开麦，
         // 否则平板自己的播报会被 ASR 识别成指令。
         startWakeTtsWatchdog()
+        startCommand()
         tts.speakWake {
             cancelWakeTtsWatchdog()
             // 必须等“我在”真正播放完再开麦，否则尾音会被 ASR 当成指令；
             // 5s watchdog 负责 TTS 异常时兜底开麦。
-            if (state == State.WAKING) {
-                mainHandler.postDelayed({
-                    if (state == State.WAKING) startCommand()
-                }, WAKE_TTS_TAIL_MS)
-            }
+//            if (state == State.WAKING) {
+//                mainHandler.postDelayed({
+//                    if (state == State.WAKING) startCommand()
+//                }, WAKE_TTS_TAIL_MS)
+//            }
         }
     }
 
@@ -527,7 +528,7 @@ class VoiceAssistantService : Service() {
         )
         // 视频 / 音乐继续播放，但识别期间把本机媒体音量静音，避免平板自己的声音进入 ASR。
         // 识别结束后由 restoreLocalAudioAfterAsr() 恢复原音量。
-        muteLocalAudioForAsr()
+//        muteLocalAudioForAsr()
         island.showListening()
         val watchdogMs = if (tailMode) {
             (phoneTailDeadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(5_000L)
