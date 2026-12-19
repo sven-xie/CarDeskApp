@@ -63,6 +63,7 @@ class WindowUiManager(
     private var binderRestartPending = false
     private var pendingInitialRestore = false
     private var pendingLaunch: Pair<Int, AppInfo>? = null
+    private var pendingLaunchIntent: Intent? = null
     private var heightPopup: WindowHeightPopup? = null
 
     /** 当前记录的登录状态；用于从登录页返回后恢复窗口或退出时关闭窗口。 */
@@ -70,6 +71,7 @@ class WindowUiManager(
 
     /** 未登录时被拦截的启动请求；登录成功后自动继续打开。 */
     private var pendingLoginLaunch: Pair<Int, AppInfo>? = null
+    private var pendingLoginLaunchIntent: Intent? = null
 
     /** 登录提示是否已点击“去登录”；避免弹窗 dismiss 时清掉待启动请求。 */
     private var loginPromptConfirmed = false
@@ -257,6 +259,7 @@ class WindowUiManager(
             onCancel = {
                 if (!LoginStore.isLoggedIn(activity)) {
                     pendingLoginLaunch = null
+                    pendingLoginLaunchIntent = null
                 }
             },
             onConfirm = {
@@ -269,6 +272,7 @@ class WindowUiManager(
                     // 用户取消或点击外部关闭弹窗时清理待启动请求；
                     // 点击“去登录”后的 dismiss 不清，登录成功后还要继续打开应用。
                     pendingLoginLaunch = null
+                    pendingLoginLaunchIntent = null
                 }
                 loginPromptConfirmed = false
             }
@@ -279,7 +283,10 @@ class WindowUiManager(
     private fun syncLoginWindowState() {
         val loggedIn = LoginStore.isLoggedIn(activity)
         if (loggedIn == loggedInState) {
-            if (!loggedIn) pendingLoginLaunch = null
+            if (!loggedIn) {
+                pendingLoginLaunch = null
+                pendingLoginLaunchIntent = null
+            }
             return
         }
         loggedInState = loggedIn
@@ -295,6 +302,7 @@ class WindowUiManager(
         } else {
             AppLog.logI("WindowUiManager 登录态失效，关闭所有窗口应用")
             pendingLoginLaunch = null
+            pendingLoginLaunchIntent = null
             pendingInitialRestore = false
             cancelRestoreSequence()
             windowBindings.forEach { window ->
@@ -308,14 +316,18 @@ class WindowUiManager(
 
     private fun launchPendingLoginApp() {
         val pending = pendingLoginLaunch ?: return
+        val launchIntent = pendingLoginLaunchIntent
         pendingLoginLaunch = null
+        pendingLoginLaunchIntent = null
         if (!LoginStore.isLoggedIn(activity)) return
         AppLog.logI(
             "WindowUiManager 登录后继续打开待启动应用 " +
                     "${pending.second.label}(${pending.second.packageName}) " +
                     "窗口=${pending.first + 1}"
         )
-        restoreHandler.post { launchAppToWindow(pending.first, pending.second) }
+        restoreHandler.post {
+            launchAppToWindow(pending.first, pending.second, launchIntent)
+        }
     }
 
     private fun windowResolutionSignature(): String =
@@ -369,8 +381,10 @@ class WindowUiManager(
             windowBindings.forEach { it.appWindowHost.onSuperServerConnected() }
         }
         pendingLaunch?.let { (index, app) ->
+            val launchIntent = pendingLaunchIntent
             pendingLaunch = null
-            launchAppToWindow(index, app)
+            pendingLaunchIntent = null
+            launchAppToWindow(index, app, launchIntent)
         }
     }
 
@@ -594,10 +608,17 @@ class WindowUiManager(
         }
     }
 
-    fun launchAppToWindow(index: Int, app: AppInfo): Boolean {
+    fun isAppOpen(packageName: String): Boolean = findOpenWindow(packageName) >= 0
+
+    fun launchAppToWindow(
+        index: Int,
+        app: AppInfo,
+        launchIntent: Intent? = null
+    ): Boolean {
         val windowIndex = index.coerceIn(0, board.windowCount - 1)
         if (!LoginStore.isLoggedIn(activity)) {
             pendingLoginLaunch = windowIndex to app
+            pendingLoginLaunchIntent = launchIntent
             AppLog.logI(
                 "WindowUiManager 未登录，拦截打开窗口 ${app.packageName} " +
                         "窗口=${windowIndex + 1}"
@@ -610,6 +631,7 @@ class WindowUiManager(
         cancelRestoreSequence()
         if (!MySuperServerClient.isConnected()) {
             pendingLaunch = windowIndex to app
+            pendingLaunchIntent = launchIntent
             AppLog.logI(
                 "WindowUiManager MySuperServer Binder 未就绪，暂缓启动 ${app.packageName} " +
                         "到窗口 ${windowIndex + 1}"
@@ -619,6 +641,16 @@ class WindowUiManager(
         }
         val existingWindow = findOpenWindow(app.packageName)
         if (existingWindow >= 0) {
+            if (launchIntent != null &&
+                windowBindings[existingWindow].appWindowHost.openIntentInCurrentWindow(launchIntent)
+            ) {
+                board.scrollToWindow(existingWindow)
+                AppLog.logI(
+                    "WindowUiManager 复用已打开窗口发送 Intent ${app.packageName} " +
+                            "窗口=${existingWindow + 1}"
+                )
+                return true
+            }
             showAlreadyOpen(existingWindow, app)
             return false
         }
@@ -631,7 +663,11 @@ class WindowUiManager(
         }
         cacheWindowWidth(windowIndex)
         prepareWindowWidth(windowIndex, app.packageName)
-        windowBindings[windowIndex].appWindowHost.launchApp(app.packageName, app.label)
+        windowBindings[windowIndex].appWindowHost.launchApp(
+            app.packageName,
+            app.label,
+            launchIntent
+        )
         board.ensureEmptyWindow()
         preferences.setWindowPackage(windowIndex, app.packageName)
         preferences.pushRecentApp(app.packageName)
@@ -646,15 +682,25 @@ class WindowUiManager(
         return true
     }
 
-    fun launchApp(app: AppInfo): Boolean {
+    fun launchApp(app: AppInfo, launchIntent: Intent? = null): Boolean {
         // 从 Dock 快捷启动 / 应用抽屉直接点击应用时，优先使用空闲窗口，
         // 不能复用当前已有其他应用的窗口，否则会把原来窗口内的 APP 顶掉。
         val existingWindow = findOpenWindow(app.packageName)
         if (existingWindow >= 0) {
+            if (launchIntent != null &&
+                windowBindings[existingWindow].appWindowHost.openIntentInCurrentWindow(launchIntent)
+            ) {
+                board.scrollToWindow(existingWindow)
+                AppLog.logI(
+                    "WindowUiManager 复用已打开窗口发送 Intent ${app.packageName} " +
+                            "窗口=${existingWindow + 1}"
+                )
+                return true
+            }
             showAlreadyOpen(existingWindow, app)
             return false
         }
-        return launchAppToWindow(requestNextWindowIndex(), app)
+        return launchAppToWindow(requestNextWindowIndex(), app, launchIntent)
     }
 
     /** 语音快捷指令：按包名关闭正在窗口中运行的 APP。 */

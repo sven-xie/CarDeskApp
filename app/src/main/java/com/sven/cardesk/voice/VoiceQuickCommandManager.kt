@@ -52,6 +52,12 @@ object VoiceQuickCommandUiBridge {
         suspend fun openApp(query: String): String
         suspend fun closeApp(query: String): String
 
+        /**
+         * 打开已安装的导航应用窗口；[destination] 非空时直接打开到该目的地的
+         * 导航 / 路线规划页面（语音“打开导航”“导航到某某地点”）。
+         */
+        suspend fun openNavigation(destination: String?): String
+
         /** 退出整个车小伴 APP（语音“退出 APP / 退出应用”）。 */
         suspend fun exitApp(): String
     }
@@ -139,11 +145,112 @@ class VoiceQuickCommandManager(
             return true
         }
 
+        // 导航：打开导航应用 / 导航到指定地点（必须放在“打开 XX 应用”之前）。
+        if (handleNavigationCommand(text, normalized, callback)) return true
+
         // 窗口应用打开 / 关闭。
         if (handleAppCommand(normalized, callback)) return true
 
         return false
     }
+
+    // ---------------------------------------------------------------- 导航
+
+    private data class NavigationCommand(
+        val destination: String?,
+        val askDestination: Boolean = false
+    )
+
+    private fun handleNavigationCommand(
+        rawText: String,
+        normalized: String,
+        callback: (VoiceQuickCommandResult) -> Unit
+    ): Boolean {
+        val command = parseNavigationCommand(rawText, normalized) ?: return false
+        if (command.askDestination) {
+            callback(VoiceQuickCommandResult("请告诉我要导航到哪里"))
+            return true
+        }
+        val handler = VoiceQuickCommandUiBridge.handler
+        if (handler == null) {
+            callback(VoiceQuickCommandResult("桌面未就绪，请先打开车小伴"))
+            return true
+        }
+        scope.launch {
+            val reply = runCatching {
+                handler.openNavigation(command.destination)
+            }.getOrElse {
+                AppLog.logW("VoiceQuickCommandManager 导航指令失败：${it.message}")
+                "打开导航失败，请稍后再试"
+            }
+            callback(VoiceQuickCommandResult(reply))
+        }
+        return true
+    }
+
+    /**
+     * 解析“打开导航 / 导航到 XX 地点”指令。
+     *
+     * 返回 null 表示不是导航指令；destination 为 null 表示只打开导航窗口；
+     * askDestination 为 true 表示用户说了“导航到”但没有说目的地。
+     */
+    private fun parseNavigationCommand(
+        rawText: String,
+        normalized: String
+    ): NavigationCommand? {
+        val normalizedKey = normalized.lowercase()
+        if (normalizedKey in OPEN_NAVIGATION_COMMANDS) {
+            return NavigationCommand(destination = null)
+        }
+        if (normalizedKey in EMPTY_NAV_DESTINATION_COMMANDS) {
+            return NavigationCommand(destination = null, askDestination = true)
+        }
+
+        val raw = TraditionalChineseConverter.toSimplified(context, rawText).trim()
+        val cleaned = raw
+            .trim { it.isWhitespace() || it in LEADING_TRAILING_PUNCTUATION }
+            .replace(Regex("^(请|麻烦|帮我|帮忙|给我|我要|我想|想|要)+"), "")
+            .trim()
+        for (prefix in NAVIGATION_DESTINATION_PREFIXES) {
+            if (cleaned.startsWith(prefix)) {
+                val destination = cleanNavigationDestination(cleaned.removePrefix(prefix))
+                return if (destination.isBlank()) {
+                    NavigationCommand(destination = null, askDestination = true)
+                } else {
+                    NavigationCommand(destination = destination)
+                }
+            }
+        }
+        // “导航 + 地点”（没有“到 / 去”介词），例如“导航北京西站”。
+        if (cleaned.startsWith("导航") && cleaned.length > 2) {
+            val destination = cleanNavigationDestination(cleaned.removePrefix("导航"))
+            if (destination.isNotBlank() &&
+                destination.lowercase() !in NAVIGATION_OPEN_SUFFIXES
+            ) {
+                return NavigationCommand(destination = destination)
+            }
+        }
+        // 热词纠正后的文本可能修正了“导航”等关键词，再做一次归一化回退。
+        for (prefix in NAVIGATION_DESTINATION_PREFIXES + "导航") {
+            if (!normalized.startsWith(prefix)) continue
+            val destination = normalized.removePrefix(prefix).trim()
+            if (destination.isBlank()) continue
+            if (prefix == "导航" &&
+                destination.lowercase() in NAVIGATION_OPEN_SUFFIXES
+            ) {
+                continue
+            }
+            return NavigationCommand(destination = destination)
+        }
+        return null
+    }
+
+    private fun cleanNavigationDestination(value: String): String = value
+        .trim()
+        .trim { it.isWhitespace() || it in LEADING_TRAILING_PUNCTUATION }
+        .replace(Regex("(吧|呢|啊|呀|一下|谢谢)+$"), "")
+        .trim()
+        .replace(Regex("\\s+"), " ")
 
     // ---------------------------------------------------------------- 键盘输入
 
@@ -578,6 +685,34 @@ class VoiceQuickCommandManager(
         val EXIT_APP_COMMANDS = setOf(
             "退出app", "退出应用", "退出当前app", "退出当前应用"
         )
+
+        /** “打开导航 / 打开地图”等只打开导航应用窗口的指令。 */
+        val OPEN_NAVIGATION_COMMANDS = setOf(
+            "导航", "打开导航", "开启导航", "启动导航",
+            "打开地图", "开启地图", "启动地图",
+            "打开导航软件", "打开导航应用", "打开导航app", "打开导航地图",
+            "打开地图软件", "打开地图应用", "打开地图app", "打开地图导航",
+            "导航软件", "导航应用", "导航app"
+        )
+
+        /** 只说了“导航到 / 导航去”但没有目的地的指令。 */
+        val EMPTY_NAV_DESTINATION_COMMANDS = setOf(
+            "导航到", "导航去", "导航前往", "导航至",
+            "带我去", "带我到", "前往", "去往"
+        )
+
+        /** 导航到目的地的前缀，按长前缀优先排列。 */
+        val NAVIGATION_DESTINATION_PREFIXES = listOf(
+            "导航前往", "导航到", "导航去", "导航至",
+            "带我去往", "带我到", "带我去", "前往", "去往"
+        )
+
+        /** “打开导航 + 这些词”属于打开导航应用而不是目的地。 */
+        val NAVIGATION_OPEN_SUFFIXES = setOf(
+            "软件", "应用", "app", "地图", "导航", "一下"
+        )
+
+        val LEADING_TRAILING_PUNCTUATION = "，。！？,.!?；;：:\"'“”‘’（）() \t\n".toSet()
 
         val TRANSPORT_KEYWORDS = listOf(
             TransportArrivalRepository.TYPE_FLIGHT to "航班",

@@ -60,6 +60,8 @@ class AppLaunchCoordinator(
     private var requestedLabel: String? = null
     private var currentPackage: String? = null
     private var currentAppResizeable = true
+    /** 本次启动使用的自定义 Intent（如语音“导航到某地”）；为空时使用应用默认启动 Intent。 */
+    private var requestedLaunchIntent: Intent? = null
 
     private var pendingWindowRestore: String? = null
     private var pendingServerRestart = false
@@ -89,8 +91,46 @@ class AppLaunchCoordinator(
 
     // ------------------------------------------------------------------ 对外入口
 
-    fun launchApp(packageName: String, label: String? = null) {
+    fun launchApp(
+        packageName: String,
+        label: String? = null,
+        launchIntent: Intent? = null
+    ) {
+        requestedLaunchIntent = launchIntent?.let { Intent(it) }
         startLaunch(packageName, label)
+    }
+
+    /**
+     * 向当前正在窗口中运行的应用投递一个新的 Intent（例如导航到指定目的地），
+     * 复用现有虚拟屏和任务栈，不重新创建窗口 / 不重启应用进程。
+     */
+    fun openIntentInCurrentWindow(intent: Intent): Boolean {
+        val packageName = currentPackage ?: return false
+        val displayId = display.virtualDisplayDisplayId
+        if (displayId <= 0) return false
+        val target = Intent(intent).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        updateResizeableFlag(target)
+        AppLog.logI(
+            "AppWindowHostView 在当前窗口打开 Intent package=$packageName " +
+                    "displayId=$displayId action=${target.action} data=${target.data}"
+        )
+        launchExecutor.execute {
+            val started = UserServiceClient.startActivity(context, target, displayId)
+            if (started) {
+                AppLog.logI(
+                    "AppWindowHostView 当前窗口 Intent 启动成功 package=$packageName " +
+                            "displayId=$displayId"
+                )
+            } else {
+                AppLog.logW(
+                    "AppWindowHostView 当前窗口 Intent 启动失败 package=$packageName " +
+                            "displayId=$displayId"
+                )
+            }
+        }
+        return true
     }
 
     /**
@@ -101,6 +141,7 @@ class AppLaunchCoordinator(
         val resolvedLabel = label ?: requestedLabel
             ?.takeIf { requestedPackage == packageName }
         ?: resolveLabel(packageName)
+        requestedLaunchIntent = null
         if (display.virtualDisplayDisplayId > 0) {
             stopCurrentApp()
             display.releaseVirtualDisplay()
@@ -127,6 +168,7 @@ class AppLaunchCoordinator(
         stopCurrentApp()
         requestedPackage = null
         requestedLabel = null
+        requestedLaunchIntent = null
         pendingWindowRestore = null
         display.releaseVirtualDisplay()
         if (content.isQuickLaunchEnabled) {
@@ -364,7 +406,8 @@ class AppLaunchCoordinator(
             failLaunch(packageName)
             return
         }
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val launchIntent = requestedLaunchIntent?.let { Intent(it) }
+            ?: packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
             Log.w(TAG, "No launch intent for $packageName")
             failLaunch(packageName)
@@ -495,6 +538,7 @@ class AppLaunchCoordinator(
         // 清空请求，避免窗口尺寸变化 / Surface 重建时又自动创建虚拟屏并重试。
         requestedPackage = null
         requestedLabel = null
+        requestedLaunchIntent = null
         callbacks.onAppChanged(null)
         notifyLaunchSettled()
     }

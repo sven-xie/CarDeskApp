@@ -1,6 +1,7 @@
 package com.sven.cardesk.widget
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -191,9 +192,17 @@ class AppWindowHostView @JvmOverloads constructor(
 
     // ------------------------------------------------------------------ 窗口 API
 
-    fun launchApp(packageName: String, label: String? = null) {
-        launchCoordinator.launchApp(packageName, label)
+    fun launchApp(
+        packageName: String,
+        label: String? = null,
+        launchIntent: Intent? = null
+    ) {
+        launchCoordinator.launchApp(packageName, label, launchIntent)
     }
+
+    /** 向当前窗口内正在运行的应用投递新 Intent（如导航到指定地点）。 */
+    fun openIntentInCurrentWindow(intent: Intent): Boolean =
+        launchCoordinator.openIntentInCurrentWindow(intent)
 
     /** 向当前窗口内的应用发送一次返回键。 */
     fun sendBackKey(): Boolean {

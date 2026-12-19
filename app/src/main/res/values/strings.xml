@@ -642,6 +642,8 @@
     <string name="voice_quick_commands_volume">大声点、小声点、音量调到 50</string>
     <string name="voice_quick_commands_window_label">窗口</string>
     <string name="voice_quick_commands_window">打开 XX 应用（例如：打开微信）、关闭 XX 应用（例如：关闭微信）</string>
+    <string name="voice_quick_commands_navigation_label">导航</string>
+    <string name="voice_quick_commands_navigation">打开导航、导航到 XX 地点（例如：导航到北京西站）</string>
     <string name="voice_quick_commands_keyboard_label">键盘输入</string>
     <string name="voice_quick_commands_keyboard">键盘输入 XXXX 输入内容 （例如：键盘输入你好，请问您可以准时出发吗？）</string>
     <string name="voice_quick_commands_eye_care_label">护眼</string>

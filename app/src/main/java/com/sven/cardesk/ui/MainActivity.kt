@@ -57,6 +57,7 @@ import com.sven.cardesk.ui.settings.VoiceAssistantQuickSettingsDialog
 import com.sven.cardesk.ui.settings.AppearanceQuickSettingsDialog
 import com.sven.cardesk.update.AppUpdatePrompt
 import com.sven.cardesk.utils.ToastUtils
+import com.sven.cardesk.voice.NavigationCommandSupport
 import com.sven.cardesk.voice.VoiceAssistantService
 import com.sven.cardesk.widget.WindowImeInputOverlay
 import com.sven.cardesk.voice.VoiceQuickCommandUiBridge
@@ -589,6 +590,115 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
         }
     }
 
+    override suspend fun openNavigation(destination: String?): String {
+        val dest = destination?.trim().orEmpty()
+        val apps = loadVoiceApps()
+        return withContext(Dispatchers.Main.immediate) {
+            val openNavigationPackage = windowUi.windowBindings.firstNotNullOfOrNull { window ->
+                window.appWindowHost.currentPackageName?.takeIf {
+                    NavigationCommandSupport.isNavigationPackage(it)
+                }
+            }
+            val app = NavigationCommandSupport.selectNavigationApp(
+                apps,
+                openNavigationPackage
+            ) ?: installedNavigationAppInfo()
+            ?: return@withContext "没有找到已安装的导航应用"
+            if (!windowUi.requireLoginForWindow()) {
+                return@withContext "请先登录账号后再打开导航"
+            }
+            if (dest.isBlank()) {
+                val opened = windowUi.launchApp(app)
+                if (opened) {
+                    "正在打开${app.label}"
+                } else {
+                    "${app.label}已经在窗口中打开"
+                }
+            } else {
+                val navigationIntent = NavigationCommandSupport.buildNavigationIntent(
+                    this@MainActivity,
+                    app.packageName,
+                    dest
+                )
+                AppLog.logI(
+                    "语音快捷指令导航到${dest} app=${app.label}(${app.packageName}) " +
+                            "uri=${navigationIntent.data}"
+                )
+                val alreadyOpen = windowUi.isAppOpen(app.packageName)
+                val launched = windowUi.launchApp(app, navigationIntent)
+                when {
+                    launched && alreadyOpen -> "正在导航到$dest"
+                    launched -> "正在打开${app.label}并导航到$dest"
+                    else -> "${app.label}已经在窗口中打开"
+                }
+            }
+        }
+    }
+
+    /**
+     * 应用缓存里没有导航应用时，直接从 PackageManager 兜底构造已知地图应用的 AppInfo。
+     */
+    private fun installedNavigationAppInfo(): AppInfo? {
+        val known = listOf(
+            "com.autonavi.minimap",
+            "com.autonavi.amapauto",
+            "com.baidu.BaiduMap",
+            "com.baidu.BaiduMap.auto",
+            "com.tencent.map",
+            "com.tencent.map.auto",
+            "com.google.android.apps.maps",
+            "com.sogou.map.android"
+        )
+        for (packageName in known) {
+            val info = runCatching {
+                packageManager.getApplicationInfo(packageName, 0)
+            }.getOrNull() ?: continue
+            if (runCatching { packageManager.getLaunchIntentForPackage(packageName) }
+                    .getOrNull() == null
+            ) {
+                continue
+            }
+            val label = runCatching {
+                packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(packageName)
+            val icon = runCatching {
+                com.sven.cardesk.utils.IconUtils.roundedForDisplay(
+                    this,
+                    packageManager.getApplicationIcon(info)
+                )
+            }.getOrNull() ?: android.graphics.drawable.ColorDrawable(0)
+            return AppInfo(packageName = packageName, label = label, icon = icon)
+        }
+        // 未知包名的导航应用：按已安装启动器应用的名称 / 包名兜底筛选。
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        val candidates = runCatching {
+            packageManager.queryIntentActivities(launcherIntent, 0)
+        }.getOrDefault(emptyList()).mapNotNull { resolved ->
+            val info = resolved.activityInfo ?: return@mapNotNull null
+            val label = runCatching {
+                resolved.loadLabel(packageManager).toString()
+            }.getOrDefault(info.packageName)
+            val icon = runCatching {
+                com.sven.cardesk.utils.IconUtils.roundedForDisplay(
+                    this,
+                    resolved.loadIcon(packageManager)
+                )
+            }.getOrNull() ?: android.graphics.drawable.ColorDrawable(0)
+            AppInfo(packageName = info.packageName, label = label, icon = icon)
+        }
+        return NavigationCommandSupport.selectNavigationApp(candidates)
+    }
+
+    private suspend fun loadVoiceApps(): List<AppInfo> = withContext(Dispatchers.IO) {
+        val cached = appDrawerUi.apps
+        if (cached.isNotEmpty()) {
+            cached
+        } else {
+            AppRepository.get(this@MainActivity).loadCachedApps()
+        }
+    }
+
     override suspend fun exitApp(): String = withContext(Dispatchers.Main.immediate) {
         AppLog.logI("语音快捷指令退出车小伴")
         AppExit.exit(this@MainActivity)
@@ -596,12 +706,7 @@ class MainActivity : AppCompatActivity(), DesktopMonitorManager.Listener,
     }
 
     private suspend fun resolveVoiceApp(query: String): AppInfo? = withContext(Dispatchers.IO) {
-        val cached = appDrawerUi.apps
-        val apps = if (cached.isNotEmpty()) {
-            cached
-        } else {
-            AppRepository.get(this@MainActivity).loadCachedApps()
-        }
+        val apps = loadVoiceApps()
         apps.firstOrNull {
             it.label.equals(query, ignoreCase = true) ||
                     it.packageName.equals(query, ignoreCase = true)
