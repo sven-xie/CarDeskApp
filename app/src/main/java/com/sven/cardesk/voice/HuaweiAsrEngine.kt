@@ -50,17 +50,50 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
 
     private val subErrorRegex = Regex("subError code:\\s*(\\d+)")
 
+    /**
+     * 提前创建 MLAsrRecognizer（不开始录音），避免首次开麦时才初始化导致开头丢音。
+     */
+    fun prewarm() {
+        runOnMain {
+            if (releasing || recognizer != null) return@runOnMain
+            ensureRecognizer()
+        }
+    }
+
+    private fun ensureRecognizer(): MLAsrRecognizer? {
+        recognizer?.let { return it }
+        val created = runCatching {
+            MLApplication.getInstance().apiKey = BuildConfig.HUAWEI_ASR_API_KEY
+            MLAsrRecognizer.createAsrRecognizer(appContext)
+        }.onFailure {
+            AppLog.logW("HuaweiAsrEngine 初始化失败：${it.message}")
+        }.getOrNull()
+        if (created != null) {
+            recognizer = created
+        }
+        return created
+    }
+
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
-        val requestId = ++startRequestId
-        mainHandler.post {
-            if (requestId != startRequestId) return@post
+        startRequestId++
+        val requestId = startRequestId
+        // 通常由主线程调用：直接执行，避免 mainHandler.post 额外延迟一帧才开麦。
+        runOnMain { startInternal(requestId, config, listener) }
+    }
+
+    private fun startInternal(
+        requestId: Int,
+        config: VoiceAsrConfig,
+        listener: VoiceAsrListener
+    ) {
+            if (requestId != startRequestId) return
             if (releasing) {
                 // 上一轮 recognizer 还在后台销毁（可能阻塞数秒），稍后重试，
                 // 避免新旧 recognizer 同时抢占麦克风。
                 mainHandler.postDelayed({
                     if (requestId == startRequestId) start(config, listener)
                 }, RELEASE_RETRY_MS)
-                return@post
+                return
             }
             // 正常情况下上一轮已经自然结束（active=false），可复用 recognizer；
             // 若仍处于录音中（异常调用），先彻底停止再等后台销毁完成。
@@ -69,26 +102,17 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                 mainHandler.postDelayed({
                     if (requestId == startRequestId) start(config, listener)
                 }, RELEASE_RETRY_MS)
-                return@post
+                return
             }
             val id = ++sessionId
             active = true
             needsRelease = false
 
-            val created = recognizer ?: run {
-                val newRecognizer = runCatching {
-                    MLApplication.getInstance().apiKey = BuildConfig.HUAWEI_ASR_API_KEY
-                    MLAsrRecognizer.createAsrRecognizer(appContext)
-                }.onFailure {
-                    AppLog.logW("HuaweiAsrEngine 初始化失败：${it.message}")
-                }.getOrNull()
-                if (newRecognizer == null) {
-                    active = false
-                    listener.onError(VoiceAsrErrors.ERROR_INIT, "语音识别初始化失败")
-                    return@post
-                }
-                recognizer = newRecognizer
-                newRecognizer
+            val created = ensureRecognizer()
+            if (created == null) {
+                active = false
+                listener.onError(VoiceAsrErrors.ERROR_INIT, "语音识别初始化失败")
+                return
             }
 
             created.setAsrListener(object : MLAsrListener {
@@ -182,12 +206,11 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
                             "startMute=${config.startMuteMs} endMute=${config.endMuteMs}"
                 )
             }
-        }
     }
 
     override fun stop() {
         startRequestId++
-        mainHandler.post {
+        runOnMain {
             // 自然结束（onResults）后 recognizer 已停止录音，直接保留给下一轮复用。
             // 只有仍在识别或发生过错误时才销毁，避免 5 秒左右的 destroy 延迟。
             if (active || needsRelease) {
@@ -200,7 +223,15 @@ class HuaweiAsrEngine(context: Context) : VoiceAsrEngine {
 
     override fun release() {
         startRequestId++
-        mainHandler.post { stopInternal() }
+        runOnMain { stopInternal() }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 
     override fun isActive(): Boolean = active

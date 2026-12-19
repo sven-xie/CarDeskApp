@@ -8,7 +8,9 @@
 > - 包名：`com.sven.cardesk`（如无特殊原因不得变更）
 > - 视觉参考：`氢桌面APP_1.png`
 > - 目标平台：Android 车机 / 平板（支持横竖屏切换、双屏），`minSdk 29`，以工程当前 `compileSdk` / `targetSdk` 为准
-> - 文档版本：v2.127（语音助手新增“打开音乐 / 我想听某某的歌 / 想听某某歌曲”快捷指令）
+> - 文档版本：v2.128（优化触发语音识别后开头几个音节识别不到的问题）
+
+> **v2.128 变更记录**：优化语音助手触发识别后开头几个音节被截掉的问题。① 根因：唤醒应答“我在”播放结束后固定延迟 `WAKE_TTS_TAIL_MS=300ms` 才开麦，且首次识别才创建华为 `MLAsrRecognizer` / 加载本地 sherpa 模型；`VoiceMicSession` 在 `AudioRecord.startRecording()` 之前同步创建 AEC / NS / AGC 音效，`SherpaAsrEngine` 也在启动录音前重置解码器；同时 `startCommand()` 在启动 ASR 前同步静音本机音频与刷新灵动岛，这些初始化耗时叠加导致用户紧接着说出的前几个字丢失。② `HuaweiAsrEngine` 新增 `prewarm()` 提前创建识别器（不开始录音），`start()` 在主线程直接执行不再 `mainHandler.post` 额外延迟一帧；`VoiceAssistantService.triggerWake()` / 手机尾号提示播报期间预热识别器，`onCreate()` 后台预热本地模型。③ `WAKE_TTS_TAIL_MS` 由 300ms 降为 50ms；`startCommand()` 调整为先启动 ASR 采集，再静音本机音频与显示监听状态，减少开麦前的同步阻塞。④ `SherpaAsrEngine` 新增 `prewarm()` 在后台加载模型（`ensureModel()` 加锁避免并发重复加载）；`runSession()` 改为先创建并启动 `AudioRecord` 再重置解码器；`VoiceMicSession` 改为先 `record.startRecording()` 启动硬件缓冲，再挂载 AEC / NS / AGC 音效，避免音效创建期间丢音。⑤ 验证：`:app:compileDebugKotlin`、`:app:compileDebugJavaWithJavac`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；真机待验证多轮唤醒 / 方向盘唤醒后开头指令完整识别。
 
 > **v2.127 变更记录**：语音助手快捷操作新增音乐指令。① `VoiceQuickCommandManager` 新增“打开音乐”与点歌解析：“打开音乐 / 开启音乐 / 打开音乐应用 / 打开播放器 / 我想听歌 / 来首歌”等打开音乐应用窗口；“我想听周杰伦的歌 / 想听某某歌曲 / 播放某某的歌”等解析歌手或歌曲名（“某某的歌”标记 artistOnly 并去掉“的歌”后缀），支持只表达想听未说歌名时追问“请告诉我想听什么歌”；`VoiceQuickCommandUiBridge.Handler` 新增 `openMusic(query, artistOnly)`。② 新增 `MusicCommandSupport`：优先第三方音乐 App（网易云音乐、QQ音乐、酷狗、酷我、汽水、咪咕、YouTube Music、Spotify、喜马拉雅等），第三方都未安装才回退系统音乐；已打开音乐窗口优先复用。③ 指定歌曲时优先通过搜索接口解析歌曲 ID 并用官方 URI 直接播放：网易云 `orpheus://song/{id}/?autoplay=1`、QQ 音乐 `qqmusic://qq.com/media/playSonglist?p=...`；Spotify 使用 `spotify:search:`；其它应用依次尝试 `MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH`、`Intent.ACTION_SEARCH`，不支持搜索播放时回退普通打开窗口并提示在应用内搜索。④ `MainActivity.openMusic()` 复用语音窗口打开 / 已打开窗口投递 Intent 流程（含登录检查与自定义 Intent 透传）。⑤ 更新 `VoiceCommandHotwords` / `sherpa hotwords.txt` 音乐热词及设置页快捷指令文案示例。⑥ 验证：`:app:compileDebugKotlin`、`:app:compileDebugJavaWithJavac`、`:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；真机待验证网易云 / QQ 音乐等实际点歌播放效果。
 

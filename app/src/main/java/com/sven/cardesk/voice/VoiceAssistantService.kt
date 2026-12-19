@@ -164,6 +164,8 @@ class VoiceAssistantService : Service() {
             return
         }
         AppLog.logI("VoiceAssistantService 启动，开始本地唤醒监听")
+        // 提前预热在线识别器与本地兜底模型，唤醒后开麦不用再等待初始化和模型加载。
+        commandEngine.prewarm()
         scheduleWake(START_DELAY_MS)
     }
 
@@ -373,6 +375,8 @@ class VoiceAssistantService : Service() {
         SherpaKwsEngine.stop()
         stopInterruptWake()
         island.showReplying()
+        // “我在”播放期间预热识别器，播完立即开麦时不再花时间创建识别器。
+        commandEngine.prewarm()
         rememberSpoken(VoiceAssistantConfig.TTS_WAKE_REPLY)
         // “我在”直接播放 xiao_ban_echo.mp3；必须等播完再开麦，
         // 否则平板自己的播报会被 ASR 识别成指令。
@@ -478,6 +482,7 @@ class VoiceAssistantService : Service() {
         SherpaKwsEngine.stop()
         island.showReplying()
         audioFocus.request()
+        commandEngine.prewarm()
         phoneTailCommandMode = true
         phoneTailDeadlineAt = SystemClock.elapsedRealtime() +
                 VoiceAssistantConfig.PHONE_TAIL_TOTAL_TIMEOUT_MS
@@ -510,18 +515,20 @@ class VoiceAssistantService : Service() {
             scheduleWake(0L)
             return
         }
-        // 视频 / 音乐继续播放，但识别期间把本机媒体音量静音，避免平板自己的声音进入 ASR。
-        // 识别结束后由 restoreLocalAudioAfterAsr() 恢复原音量。
-        muteLocalAudioForAsr()
         val tailMode = phoneTailCommandMode
         state = State.COMMAND
         // 若 TTS / 等待期间焦点被其他应用抢走，这里重新争取一次。
         audioFocus.request()
-        island.showListening()
+        // 先启动 ASR 采集，尽早开始录音，避免把头几个音节丢在初始化 / 静音操作之前；
+        // 紧接着静音本机媒体流，此时采集刚启动，仍能避免本机声音进入识别。
         commandEngine.start(
             if (tailMode) phoneTailSessionConfig else commandSessionConfig,
             commandListener
         )
+        // 视频 / 音乐继续播放，但识别期间把本机媒体音量静音，避免平板自己的声音进入 ASR。
+        // 识别结束后由 restoreLocalAudioAfterAsr() 恢复原音量。
+        muteLocalAudioForAsr()
+        island.showListening()
         val watchdogMs = if (tailMode) {
             (phoneTailDeadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(5_000L)
         } else {
@@ -1249,8 +1256,8 @@ class VoiceAssistantService : Service() {
         private const val INTERRUPT_WAKE_RETRY_MS = 200L
         private const val EXTERNAL_MIC_RESUME_DELAY_MS = 300L
 
-        /** “我在”播放结束后，留一点余音再开麦，避免 TTS 尾音被识别。 */
-        private const val WAKE_TTS_TAIL_MS = 300L
+        /** “我在”播放结束后仅留极小余量立即开麦；过长会让用户开头几个字被截掉。 */
+        private const val WAKE_TTS_TAIL_MS = 50L
 
         /** 识别期间静音本机媒体流，识别结束后恢复。 */
         private const val COMMAND_AUDIO_GUARD_MS = 300L

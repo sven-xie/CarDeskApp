@@ -31,6 +31,22 @@ class VoiceAsrRouter(context: Context) : VoiceAsrEngine {
         SherpaAsrEngine.initialize(context)
     }
 
+    /**
+     * 预热识别引擎：在线识别器提前创建，本地兜底模型后台加载。
+     * 避免唤醒后第一次开麦时才开始初始化，导致开头几个音节丢失。
+     */
+    fun prewarm() {
+        huaweiEngine.prewarm()
+        SherpaAsrEngine.prewarm(
+            appContext,
+            VoiceAsrConfig(
+                startMuteMs = VoiceAssistantConfig.COMMAND_START_MUTE_MS,
+                endMuteMs = VoiceAssistantConfig.COMMAND_END_MUTE_MS,
+                punctuation = true
+            )
+        )
+    }
+
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
         this.config = config
         this.listener = listener

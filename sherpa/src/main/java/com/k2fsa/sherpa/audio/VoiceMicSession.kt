@@ -35,14 +35,15 @@ class VoiceMicSession private constructor(
 ) {
 
     fun start() {
+        // 先启动录音，让硬件缓冲区在挂载 AEC / NS / AGC 音效期间就开始收集
+        // 音频；否则创建音效耗时会让用户开头几个音节直接丢失。
         record.startRecording()
-        // 少数设备必须在录音启动后才能挂载输入音效，这里补一次尝试。
         synchronized(effects) {
             if (effects.isEmpty()) {
                 val lateEffects = attachEffects(record.audioSessionId, mediaActive)
                 if (lateEffects.isNotEmpty()) {
                     effects.addAll(lateEffects)
-                    Log.i(TAG, "录音启动后补充音效 effects=${lateEffects.size}")
+                    Log.i(TAG, "录音启动后挂载音效 effects=${lateEffects.size}")
                 }
             }
         }
@@ -138,11 +139,12 @@ class VoiceMicSession private constructor(
                     runCatching { record.release() }
                     continue
                 }
-                val effects = attachEffects(record.audioSessionId, mediaActive)
+                // 音效延迟到 start() 里、record.startRecording() 之后挂载，
+                // 避免音效创建阻塞录音启动导致开头音频丢失。
+                val effects = mutableListOf<AudioEffect>()
                 Log.i(
                     TAG,
-                    "录音初始化 source=${sourceName(source)} mediaActive=$mediaActive " +
-                            "effects=${effects.size}"
+                    "录音初始化 source=${sourceName(source)} mediaActive=$mediaActive"
                 )
                 return VoiceMicSession(record, effects, mediaActive, source)
             }

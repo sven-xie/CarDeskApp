@@ -35,7 +35,10 @@ object SherpaAsrEngine : VoiceAsrEngine {
     private val stateLock = Object()
 
     private var appContext: Context? = null
+    @Volatile
     private var model: SherpaNcnn? = null
+    @Volatile
+    private var prewarming = false
     private var worker: Thread? = null
     private var listener: VoiceAsrListener? = null
     private var config: VoiceAsrConfig? = null
@@ -52,6 +55,31 @@ object SherpaAsrEngine : VoiceAsrEngine {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+    }
+
+    /**
+     * 后台预热本地识别模型。华为在线识别失败时通常已经过去几十毫秒，
+     * 若此时才开始加载模型会再延迟数百毫秒甚至更久，导致用户开头语音被截断。
+     */
+    fun prewarm(context: Context, config: VoiceAsrConfig) {
+        appContext = context.applicationContext
+        if (model != null || prewarming) return
+        prewarming = true
+        Thread({
+            try {
+                val ctx = appContext
+                if (ctx != null && model == null) {
+                    ensureModel(ctx, config)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "本地 ASR 模型预热失败：${t.message}")
+            } finally {
+                prewarming = false
+            }
+        }, "SherpaAsrPrewarm").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     override fun start(config: VoiceAsrConfig, listener: VoiceAsrListener) {
@@ -136,7 +164,6 @@ object SherpaAsrEngine : VoiceAsrEngine {
             return
         }
         if (!isCurrent(id)) return
-        engine.reset(true)
 
         val mic = VoiceMicSession.create(context, SAMPLE_RATE, BUFFER_SAMPLES)
         if (mic == null) {
@@ -148,7 +175,13 @@ object SherpaAsrEngine : VoiceAsrEngine {
             releaseMicSession()
             return
         }
+        // 先启动录音让硬件缓冲开始攒音频，再重置解码器，避免开头字节丢失。
         mic.start()
+        engine.reset(true)
+        if (!isCurrent(id)) {
+            releaseMicSession()
+            return
+        }
         postToMain { listener?.onListening() }
         Log.i(TAG, "麦克风已开始录音 source=${mic.source} mediaActive=${mic.mediaActive}")
 
@@ -292,6 +325,7 @@ object SherpaAsrEngine : VoiceAsrEngine {
 
     // ---------------------------------------------------------------- 模型
 
+    @Synchronized
     private fun ensureModel(context: Context, config: VoiceAsrConfig): SherpaNcnn? {
         model?.let { return it }
         val engine = runCatching { createModel(context, config) }
