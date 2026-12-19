@@ -1029,6 +1029,7 @@ class WindowDisplayController(
             callbackOrientationChanged(false)
         }
         val releaseDisplayId = virtualDisplayDisplayId
+        clearCurrentTouchDisplayId(releaseDisplayId)
         displayCreateGeneration++
         virtualDisplayDisplayId = -1
         creatingVirtualDisplay = false
@@ -1071,6 +1072,7 @@ class WindowDisplayController(
      * 这里只复位本地状态，不能再用旧 binder。
      */
     fun releaseForServerRestart() {
+        clearCurrentTouchDisplayId(virtualDisplayDisplayId)
         displayCreateGeneration++
         creatingVirtualDisplay = false
         virtualDisplayDisplayId = -1
@@ -1342,8 +1344,32 @@ class WindowDisplayController(
         callbacks.onWindowOrientationChanged(landscape)
     }
 
-    private companion object {
-        const val TAG = "AppWindowHost"
+    companion object {
+        /**
+         * 用户最近一次触摸的窗口虚拟屏 displayId。
+         *
+         * <p>由窗口板 / 窗口宿主在收到 DOWN 触摸时更新，虚拟屏释放时清理；
+         * 语音“键盘输入”等全局能力据此定位用户当前正在操作的窗口。</p>
+         */
+        @Volatile
+        var currentTouchDisplayId: Int = -1
+            private set
+
+        /** 记录一次真实触摸落在哪个窗口虚拟屏上。 */
+        fun updateCurrentTouchDisplayId(displayId: Int) {
+            if (displayId > 0) {
+                currentTouchDisplayId = displayId
+            }
+        }
+
+        /** 虚拟屏释放时清理与它绑定的当前触控 displayId。 */
+        fun clearCurrentTouchDisplayId(displayId: Int) {
+            if (displayId > 0 && currentTouchDisplayId == displayId) {
+                currentTouchDisplayId = -1
+            }
+        }
+
+        private const val TAG = "AppWindowHost"
         const val DISPLAY_ORIENTATION_DEBOUNCE_MS = 50L
         const val ORIENTATION_CHANGE_COOLDOWN_MS = 800L
 

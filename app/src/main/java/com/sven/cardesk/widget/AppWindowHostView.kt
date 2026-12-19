@@ -322,6 +322,11 @@ class AppWindowHostView @JvmOverloads constructor(
         // 各拿到半条手势（例如 DOWN 被占位页消费、后续 MOVE 又注入到应用）。
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             forwardingTouchGesture = canForwardTouchToApp()
+            if (forwardingTouchGesture) {
+                WindowDisplayController.updateCurrentTouchDisplayId(
+                    displayController.virtualDisplayDisplayId
+                )
+            }
         }
         if (!forwardingTouchGesture) {
             return super.dispatchTouchEvent(ev)

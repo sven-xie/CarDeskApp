@@ -2,14 +2,10 @@ package com.sven.cardesk.voice
 
 import android.content.Context
 import com.sven.cardesk.core.log.AppLog
-import com.sven.cardesk.core.system.AppClipboard
-import com.sven.cardesk.orderassistant.OrderAccessibilityHelper
-import com.sven.cardesk.orderassistant.OrderAccessibilityService
 import com.sven.cardesk.superserver.ShizukuApiHelper
+import com.sven.cardesk.widget.host.WindowDisplayController
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 语音快捷指令“键盘输入”的文本注入。
@@ -52,29 +48,29 @@ object VoiceKeyboardInput {
         if (content.isEmpty()) return "请说出要输入的内容"
 
         return withContext(Dispatchers.IO) {
-            var service = OrderAccessibilityService.instance
-            if (service == null) {
-                OrderAccessibilityHelper.ensureEnabled(context)
-                service = withTimeoutOrNull(ACCESSIBILITY_READY_TIMEOUT_MS) {
-                    var instance = OrderAccessibilityService.instance
-                    while (instance == null) {
-                        delay(ACCESSIBILITY_POLL_INTERVAL_MS)
-                        instance = OrderAccessibilityService.instance
-                    }
-                    instance
-                }
-                if (service == null) {
-                    AppLog.logW("VoiceKeyboardInput 无障碍服务未就绪，无法定位输入窗口")
-                    return@withContext "键盘输入暂不可用，请稍后再试"
-                }
-            }
-
-            // 无障碍服务用于定位目标显示器；shell 不可用时才用它的 ACTION_PASTE 兜底。
-            val displayId = service.findInputDisplayId()
-//            if (displayId < 0) {
-//                AppLog.logW("VoiceKeyboardInput 未找到可输入的显示器")
-//                return@withContext "没有找到可输入的输入框，请先点击输入框"
+//            var service = OrderAccessibilityService.instance
+//            if (service == null) {
+//                OrderAccessibilityHelper.ensureEnabled(context)
+//                service = withTimeoutOrNull(ACCESSIBILITY_READY_TIMEOUT_MS) {
+//                    var instance = OrderAccessibilityService.instance
+//                    while (instance == null) {
+//                        delay(ACCESSIBILITY_POLL_INTERVAL_MS)
+//                        instance = OrderAccessibilityService.instance
+//                    }
+//                    instance
+//                }
+//                if (service == null) {
+//                    AppLog.logW("VoiceKeyboardInput 无障碍服务未就绪，无法定位输入窗口")
+//                    return@withContext "键盘输入暂不可用，请稍后再试"
+//                }
 //            }
+
+            // 取用户最近一次触摸的窗口虚拟屏 displayId（窗口板 / 窗口宿主触摸时更新）。
+            val displayId = WindowDisplayController.currentTouchDisplayId
+            if (displayId <= 0) {
+                AppLog.logW("VoiceKeyboardInput 当前没有触控窗口 displayId=$displayId")
+                return@withContext "没有找到可输入的输入框，请先点击输入框"
+            }
 
             // 1) 主链路：MySuperServer shell 进程。写剪贴板后执行
             //    `input -d <displayId> keyevent 279`；ASCII 内容直接 `input text`。
@@ -96,15 +92,15 @@ object VoiceKeyboardInput {
             // 2) shell 不可用时的兜底：APP 进程写剪贴板 + 无障碍 ACTION_PASTE。
             //    写剪贴板不需要 root（Android 只限制后台读取），粘贴由目标应用
             //    执行，它在该虚拟屏上是焦点应用，读取不会被拦截。
-            if (AppClipboard.writeText(context, content) && service.pasteToFocusedInput()) {
-                AppLog.logI(
-                    "VoiceKeyboardInput 无障碍粘贴成功 displayId=$displayId " +
-                            "length=${content.length}"
-                )
-                return@withContext "已输入到输入框"
-            }
+//            if (AppClipboard.writeText(context, content) && service.pasteToFocusedInput()) {
+//                AppLog.logI(
+//                    "VoiceKeyboardInput 无障碍粘贴成功 displayId=$displayId " +
+//                            "length=${content.length}"
+//                )
+//                return@withContext "已输入到输入框"
+//            }
 
-            AppLog.logW("VoiceKeyboardInput 输入失败 displayId=$displayId")
+//            AppLog.logW("VoiceKeyboardInput 输入失败 displayId=$displayId")
             "键盘输入暂不可用，请稍后再试"
         }
     }

@@ -30,6 +30,7 @@ import com.sven.cardesk.core.log.AppLog
 import com.sven.cardesk.data.AppInfo
 import com.sven.cardesk.databinding.WindowAppBinding
 import com.sven.cardesk.utils.DisplayUtils
+import com.sven.cardesk.widget.host.WindowDisplayController
 import com.sven.cardesk.data.BaseBean
 import kotlin.math.abs
 import kotlin.math.min
@@ -404,8 +405,11 @@ class WindowBoardView @JvmOverloads constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // 用户开始操作时立即结束演示并回到演示前的位置，避免抢手势。
             cancelThreeFingerSwipeDemo(restore = true)
-            windowIndexAt(event.x, event.y).takeIf { it >= 0 }?.let {
-                lastTouchedWindowIndex = it
+            windowIndexAt(event.x, event.y).takeIf { it >= 0 }?.let { index ->
+                lastTouchedWindowIndex = index
+                items.getOrNull(index)?.binding?.appWindowHost?.orderDisplayId
+                    ?.takeIf { it > 0 }
+                    ?.let { WindowDisplayController.updateCurrentTouchDisplayId(it) }
             }
         }
         if (isPortraitGrid()) {

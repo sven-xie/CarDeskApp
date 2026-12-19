@@ -55,17 +55,16 @@ object InProcessInputHelper {
         displayId: Int
     ): Boolean {
         if (displayId < 0) return false
-        val content = text
-        if (content.isEmpty() && keyCode < 0) return false
+        if (text.isEmpty() && keyCode < 0) return false
         val appContext = context.applicationContext ?: context
         keyboardExecutor.execute {
-            val result = injectDirect(content, keyCode, displayId) { value ->
+            val result = injectDirect(text, keyCode, displayId) { value ->
                 AppClipboard.writeText(appContext, value)
             }
             if (!result.success) {
                 AppLog.logW(
                     "$TAG keyboardInput 失败 displayId=$displayId keyCode=$keyCode " +
-                            "length=${content.length} anyInjected=${result.anyEventInjected}"
+                            "length=${text.length} anyInjected=${result.anyEventInjected}"
                 )
             }
         }
@@ -84,24 +83,29 @@ object InProcessInputHelper {
         displayId: Int,
         writeClipboard: (String) -> Boolean
     ): InjectResult {
-        if (displayId < 0) return InjectResult(false, false)
-        val content = text
-        if (content.isEmpty() && keyCode < 0) return InjectResult(false, false)
+        if (displayId < 0) return InjectResult(success = false, anyEventInjected = false)
+        if (text.isEmpty() && keyCode < 0) return InjectResult(
+            success = false,
+            anyEventInjected = false
+        )
         return runCatching {
             when {
-                content.isNotEmpty() && isAsciiInput(content) ->
-                    typeAscii(content, displayId, writeClipboard)
-                content.isNotEmpty() ->
-                    pasteText(content, displayId, writeClipboard)
+                text.isNotEmpty() && isAsciiInput(text) ->
+                    typeAscii(text, displayId, writeClipboard)
+
+                text.isNotEmpty() ->
+                    pasteText(text, displayId, writeClipboard)
+
                 keyCode >= 0 ->
                     pressKey(keyCode, displayId)
-                else -> InjectResult(false, false)
+
+                else -> InjectResult(success = false, anyEventInjected = false)
             }
         }.getOrElse {
             AppLog.logW(
                 "$TAG injectDirect error displayId=$displayId keyCode=$keyCode: ${it.message}"
             )
-            InjectResult(false, false)
+            InjectResult(success = false, anyEventInjected = false)
         }
     }
 
@@ -131,7 +135,7 @@ object InProcessInputHelper {
         AppLog.logI(
             "$TAG keyboardInput ASCII displayId=$displayId length=${text.length} direct=true"
         )
-        return InjectResult(true, true)
+        return InjectResult(success = true, anyEventInjected = true)
     }
 
     private fun pasteText(
@@ -141,7 +145,7 @@ object InProcessInputHelper {
     ): InjectResult {
         if (!writeClipboard(text)) {
             AppLog.logW("$TAG keyboardInput 写剪贴板失败 length=${text.length}")
-            return InjectResult(false, false)
+            return InjectResult(success = false, anyEventInjected = false)
         }
         val result = pressKey(KEYCODE_PASTE, displayId)
         AppLog.logI(
@@ -158,11 +162,14 @@ object InProcessInputHelper {
         // 表现为中文剪贴板粘贴（KEYCODE_PASTE=279）/ 删除 / 回车没有反应。
         val down = buildKeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode)
         if (!UserTouchHelper.injectInputEvent(down, displayId)) {
-            return InjectResult(false, false)
+            return InjectResult(success = false, anyEventInjected = false)
         }
         val up = buildKeyEvent(now, now + KEY_TAP_DURATION_MS, KeyEvent.ACTION_UP, keyCode)
         val upOk = UserTouchHelper.injectInputEvent(up, displayId)
-        return if (upOk) InjectResult(true, true) else InjectResult(false, true)
+        return if (upOk) InjectResult(success = true, anyEventInjected = true) else InjectResult(
+            success = false,
+            anyEventInjected = true
+        )
     }
 
     private fun buildKeyEvent(
